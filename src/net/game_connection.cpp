@@ -4948,7 +4948,15 @@ void GameConnection::handle_combat(Op op, const AppPacket& p) {
     switch (op) {
     case Op::MobHealth:
         if (auto h = decode_mob_health(p))
-            if (auto* s = spawn(h->spawn_id)) { s->hp_percent = h->percent; s->hp_known = h->percent <= 100; }
+            if (auto* s = spawn(h->spawn_id)) {
+                s->hp_percent = h->percent;
+                s->hp_known = h->percent <= 100;
+                // EQEmu truncates (cur_hp * 100 / max_hp) for OP_MobHealth, so 100 means full HP on the server.
+                // Reconcile pstatus_.hp if a local prediction left it below max_hp while the server reports 100%.
+                if (h->spawn_id == me && h->percent == 100 && !pstatus_.dead && pstatus_.max_hp > 0 &&
+                    pstatus_.hp < pstatus_.max_hp)
+                    pstatus_.hp = pstatus_.max_hp;
+            }
         break;
     case Op::HPUpdate:
         if (auto h = decode_hp_update(p)) {
