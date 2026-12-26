@@ -2071,8 +2071,8 @@ What the timeline shows:
 - **GPU passes** (Vulkan only): the performance window's "GPU passes", placed on the CPU's timeline through
   `VK_EXT_calibrated_timestamps`. They are timed while a viewer is connected. They are handed over a frame or two late,
   so the "CPU" times Tracy gives a GPU zone, and its delay between the two, mean nothing here; the GPU times do.
-  Besides the existing passes there are `clouds` (within `sky prepare (clouds)`) and `ray lighting` (within
-  `frame start, uploads`).
+  A pass's time runs from the mark before it. So `clouds` (the volumetric clouds) holds what the sky prepares before
+  them too, and `sky prepare (clouds)` what is left after them; `ray lighting` follows `frame start, uploads`.
 - **Pixels and triangles a pass** (Vulkan only): the plots `pixels: <pass>` and `triangles: <pass>`, under the GPU
   passes' names, while a viewer is connected. Pixels are the fragment shader's runs: a pixel drawn over is counted each
   time, a multisampled one once. Triangles are those sent in, before any is thrown away. Work outside a rendering

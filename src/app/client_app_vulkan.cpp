@@ -235,6 +235,7 @@ void ClientApp::record_scene(const SceneFrame& input, render::FrameInfo& target,
                 settle_frame_.shadow_builds = point_builds.size();
                 // Behind the loading screen every cube draws its six faces a frame, so loading does not wait longer.
                 point_shadows_.set_all_faces_per_frame(zone_settling());
+                vk_.gpu_mark(*f, "frame start, uploads"); // as the zone viewer's: "ray lighting" is timed alone
                 if (zone_renderer_) {
                     zone_renderer_->update_ray_light(*f, lighting);
                     zone_renderer_->set_lighting(lighting);
