@@ -197,6 +197,7 @@ add_library(hailstone_runtime SHARED
   src/assets/spell_effects.cpp
   src/assets/texture.cpp
   src/assets/texture_overrides.cpp
+  src/assets/cloth_sheet.cpp
   src/assets/wld.cpp
   src/assets/wld_detail.cpp
   src/assets/wld_particles.cpp

@@ -6,10 +6,12 @@
 #include <cmath>
 #include <cstring>
 #include <string>
+#include <utility>
 #include <doctest/doctest.h>
 
 #include <glm/gtc/matrix_transform.hpp>
 
+#include "assets/cloth_sheet.h"
 #include "assets/texture.h"
 #include "assets/ground_refine.h"
 #include "assets/zone.h"
@@ -285,7 +287,7 @@ TEST_CASE("banners: the wall behind one limits its swing, and a closed room its 
     CHECK(inside.back == doctest::Approx(hung.back));
 }
 
-TEST_CASE("flags: the zone build cuts a placed flag's cloth, and a banner's less finely") {
+TEST_CASE("flags: the zone build cuts a placed flag's cloth, and a banner's by how tall its cells are") {
     assets::Zone zone;
     zone.objects["POKFLAG500_ACTORDEF"] = flag_model();
     assets::Placement p;
@@ -299,7 +301,65 @@ TEST_CASE("flags: the zone build cuts a placed flag's cloth, and a banner's less
     CHECK(triangles() == 2 + 8 * 16);
     auto& mesh = zone.objects.at("POKFLAG500_ACTORDEF");
     for (std::size_t i = 0; i < 4; ++i) mesh.vertices[i].position.x = i % 2 ? 26.0f : -2.0f;
-    CHECK(triangles() == 2 + 8 * 4);
+    CHECK(triangles() == 2 + 8 * 64); // one cell from bar to hem: in eight
+    // Three rows, as the game's animated ones have or more: in two.
+    mesh.vertices.resize(4);
+    mesh.cloth.resize(4);
+    mesh.indices.resize(6);
+    for (int row = 0; row < 4; ++row)
+        for (float x : {0.0f, 24.0f}) {
+            assets::Vertex v;
+            v.position = {x, 0.0f, 30.0f - 4.0f * static_cast<float>(row)};
+            mesh.vertices.push_back(v);
+            mesh.cloth.push_back(1);
+        }
+    for (std::uint32_t c : {4u, 6u, 8u})
+        for (std::uint32_t i : {c, c + 1, c + 3, c, c + 3, c + 2}) mesh.indices.push_back(i);
+    mesh.parts[1].index_count = 18;
+    CHECK(triangles() == 2 + 6 * 4);
+}
+
+TEST_CASE("banners: without an animation the cloth is the thin upright sheet among the materials") {
+    auto model = banner_model();
+    const auto expected = std::exchange(model.cloth, {});
+    CHECK(assets::cloth_sheet(model) == expected);
+    model.cloth = expected;
+    CHECK(render::flag_cloth(model));
+    model.cloth.clear();
+
+    // A bar's flat end cap is no cloth.
+    auto capped = model;
+    assets::MeshPart cap;
+    cap.first_index = static_cast<std::uint32_t>(capped.indices.size());
+    cap.index_count = 3;
+    cap.material = 2;
+    capped.materials.emplace_back();
+    const auto first = static_cast<std::uint32_t>(capped.vertices.size());
+    for (const glm::vec3 at : {glm::vec3(26, 0, 30), glm::vec3(27, 0, 30), glm::vec3(26, 0, 31)}) {
+        assets::Vertex v;
+        v.position = at;
+        capped.vertices.push_back(v);
+    }
+    for (std::uint32_t i = 0; i < 3; ++i) capped.indices.push_back(first + i);
+    capped.parts.push_back(cap);
+    auto with_cap = expected;
+    with_cap.resize(capped.vertices.size(), 0);
+    CHECK(assets::cloth_sheet(capped) == with_cap);
+
+    // Nothing but sheets, as the banners held at top and bottom are, or a single material: which holds which is not known.
+    auto sheets = model;
+    for (std::size_t i = 0; i < 4; ++i) sheets.vertices[i].position.z = i < 2 ? 18.0f : 30.0f;
+    CHECK(assets::cloth_sheet(sheets).empty());
+    auto one = model;
+    one.parts.erase(one.parts.begin());
+    CHECK(assets::cloth_sheet(one).empty());
+    // No sheet: a thick one.
+    auto thick = model;
+    thick.vertices[5].position.y = 12.0f;
+    CHECK(assets::cloth_sheet(thick).empty());
+    auto damaged = model;
+    damaged.indices.back() = 1000;
+    CHECK(assets::cloth_sheet(damaged).empty());
 }
 
 TEST_CASE("West Karana: only the floating willows share an extended generated model") {

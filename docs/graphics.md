@@ -3678,8 +3678,8 @@ Butcherblock, the Ocean of Tears, South Karana and some other zones. The look is
 of the Plane of Knowledge's (docs/formats/wld.md, "0x2F and 0x37 mesh animation") moves the cloth by about a hundredth of
 its length, and is not played.
 
-- **Which:** an object named a flag whose file animates some of its vertices. Those are its cloth
-  (`assets::Mesh::cloth`). `render::flag_cloth` takes it when the cloth stands out sideways from an upright pole at one
+- **Which:** an object named a flag whose cloth is known (`assets::Mesh::cloth`): the vertices its file animates, or as a
+  banner's below. `render::flag_cloth` takes it when the cloth stands out sideways from an upright pole at one
   end. One placed on its side stands still.
 - **The mesh:** each cloth triangle is cut in 16, with vertices of its own for each side of the cloth and the resting
   sheet's normal on them (also in the classic lighting). A Plane of Knowledge flag's cloth is 2,304 triangles.
@@ -3694,11 +3694,15 @@ its length, and is not played.
 
 **Banners** and flags that hang from a bar sway in it from their top edge, among them the Plane of Knowledge's 128:
 
-- **Which:** an object named a flag, banner, pennant or tapestry whose file animates its cloth, when something still runs
-  along the cloth's top over most of its width. Those the file does not animate stand still. A pennant on a pole ripples as
-  a flag does.
+- **Which:** an object named a flag, banner, pennant or tapestry whose cloth is known, when something still runs along the
+  cloth's top over most of its width. A pennant on a pole ripples as a flag does.
+- **Its cloth** is what the file animates. Where it animates nothing, it is the thin upright sheet among the object's
+  materials (`assets::cloth_sheet`): 28 more objects, among them Karnor's Castle's flags, the Halls of Honor's banners and
+  Taelosia's tapestries.
+- **Still:** the banners held at their top and bottom (the Planes of Thunder, Fire and Torment, the Gulf of Gunthak), those
+  whose cloth and bar share one material (Takish-Hiz), and all in EQG zones.
 - **The sway:** `banner_wave` in `shaders/lighting.glsl`, a slow swing and ripples running down the cloth. Each triangle is
-  cut in 4.
+  cut in 4, or in up to 64 where the cloth is only a cell or two high.
 - **Its room:** most hang a unit or two before a wall or pole. `render::ClothSurroundings` (`src/render/cloth_room.h`)
   measures at load how far each may swing to either side, at most 18 % of its height, and it keeps to that.
 - **Its shelter:** the same class casts 33 rays level and upwards from the cloth's middle. With a quarter of them free for

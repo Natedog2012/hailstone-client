@@ -337,6 +337,25 @@ std::optional<FlagCloth> flag_cloth(const assets::Mesh& mesh) {
         flag.sources.push_back(c.vertex[nearest]);
         return entry->second;
     };
+    // The same number of cuts for every triangle, so edges meet. The animated cloths are regular grids. A flag's, 6 to 8
+    // cells long, needs about 24 for the ripple's shorter wave. A hanging one's are longer: 10 do. The ones the file holds
+    // still are often one cell from bar to hem.
+    std::uint32_t cuts = 4;
+    if (flag.hangs) {
+        float tallest = 0.0f;
+        for (const auto& part : mesh.parts)
+            for (std::uint32_t i = 0; i + 2 < part.index_count; i += 3) {
+                Range cell;
+                bool cloth = true;
+                for (std::uint32_t k = 0; k < 3; ++k) {
+                    const std::uint32_t v = mesh.indices[part.first_index + i + k];
+                    cloth = cloth && v < count && mesh.cloth[v];
+                    if (cloth) cell.add(mesh.vertices[v].position.z);
+                }
+                if (cloth) tallest = std::max(tallest, cell.span() / flag.length);
+            }
+        cuts = tallest <= 0.4f ? 2u : std::min(static_cast<std::uint32_t>(std::ceil(tallest * 8.0f)), 8u);
+    }
     for (std::size_t p = 0; p < mesh.parts.size(); ++p) {
         const auto& part = mesh.parts[p];
         auto& cut = flag.mesh.parts[p];
@@ -349,20 +368,17 @@ std::optional<FlagCloth> flag_cloth(const assets::Mesh& mesh) {
                 flag.mesh.indices.insert(flag.mesh.indices.end(), v.begin(), v.end());
                 continue;
             }
-            // The same number of cuts for every triangle, so edges meet: the game's cloths are regular grids, 6 to 8
-            // cells long, and need about 24 for the ripple's shorter wave. A hanging one's are longer: 10 do.
-            const std::uint32_t kCuts = flag.hangs ? 2 : 4;
             const auto position = [&](std::size_t k) { return mesh.vertices[v[k]].position; };
             const glm::vec3 turned = glm::cross(position(1) - position(0), position(2) - position(0));
             const bool front = (glm::dot(turned, face) >= 0.0f) == mesh.front_ccw; // WLD: clockwise from the front
             const auto at = [&](std::uint32_t b, std::uint32_t c) {
-                return corner(v, {kCuts - b - c, b, c}, kCuts, front);
+                return corner(v, {cuts - b - c, b, c}, cuts, front);
             };
-            for (std::uint32_t c = 0; c < kCuts; ++c)
-                for (std::uint32_t b = 0; b + c < kCuts; ++b) {
+            for (std::uint32_t c = 0; c < cuts; ++c)
+                for (std::uint32_t b = 0; b + c < cuts; ++b) {
                     const std::array<std::uint32_t, 3> lower{at(b, c), at(b + 1, c), at(b, c + 1)};
                     flag.mesh.indices.insert(flag.mesh.indices.end(), lower.begin(), lower.end());
-                    if (b + c + 1 == kCuts) continue;
+                    if (b + c + 1 == cuts) continue;
                     const std::array<std::uint32_t, 3> upper{at(b + 1, c), at(b + 1, c + 1), at(b, c + 1)};
                     flag.mesh.indices.insert(flag.mesh.indices.end(), upper.begin(), upper.end());
                 }
