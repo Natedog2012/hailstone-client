@@ -725,7 +725,7 @@ private:
     // Waits for the frame fences of the frames in flight before a resize, without waiting for the whole device.
     bool wait_resize_frames();
     void create_frames();
-    void release_old_swapchains(std::chrono::steady_clock::time_point deadline);
+    void release_old_swapchains();
     void consume_acquires(std::uint32_t slot, bool generated);
     void create_scene_targets();
     void create_water_copy();
@@ -867,22 +867,22 @@ private:
     bool surface_maintenance_khr_ = false;
     bool present_fences_enabled_ = false;
     std::vector<PresentFence> present_fences_;
-    // Unsignalled presentation fences replaced by a fresh one on reuse; they travel with the swapchain on retirement.
-    std::vector<VkFence> older_present_fences_;
+    // Unsignalled presentation fences replaced by a fresh one on reuse; they travel with the swapchain on retirement
+    // and keep whether the failed reuse was an OUT_OF_DATE (may_stall) fence.
+    std::vector<PresentFence> older_present_fences_;
     struct RetiredSwapchain {
         VkSwapchainKHR chain = VK_NULL_HANDLE;
         std::vector<VkSemaphore> semaphores;
         std::vector<PresentFence> fences;
-        std::vector<VkFence> older_fences;
+        std::vector<PresentFence> older_fences;
     };
-    // Bounded cleanup: waits for pending presentation fences with one shared deadline, polling may_stall fences
-    // once. False when a fence does not settle; the handles are then left to the device and cleared.
-    bool destroy_present_fences(std::vector<PresentFence>& fences, std::chrono::steady_clock::time_point deadline);
-    // Older presentation fences: poll non-blocking, and bounded destruction with the same deadline. Unsettled older
-    // fences are forgotten with their chain; never destroy a chain while one is still unsignalled.
-    bool poll_older_fences(std::vector<VkFence>& fences);
-    bool destroy_older_fences(std::vector<VkFence>& fences, std::chrono::steady_clock::time_point deadline);
-    void release_retired_swapchain(RetiredSwapchain& old, std::chrono::steady_clock::time_point deadline);
+    // Final teardown (after the device is idle or lost): waits without limit for ordinary pending presentation
+    // fences, logging once after 2 s; skips the wait for may_stall fences and destroys every handle anyway.
+    // During play this runs only through release_retired_swapchain, after polling showed every fence signalled.
+    void destroy_present_fences(std::vector<PresentFence>& fences);
+    // Older presentation fences (same PresentFence shape with may_stall preserved): poll non-blocking during play.
+    bool poll_older_fences(std::vector<PresentFence>& fences);
+    void release_retired_swapchain(RetiredSwapchain& old);
     void collect_old_swapchains();
     std::vector<RetiredSwapchain> old_swapchains_;
     std::vector<RetiredSwapchain> quarantined_swapchains_;
