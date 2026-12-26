@@ -2523,13 +2523,52 @@ bool VkContext::destroy_present_fences(std::vector<PresentFence>& fences,
     return true;
 }
 
+bool VkContext::poll_older_fences(std::vector<VkFence>& fences) {
+    bool signalled = true;
+    for (auto it = fences.begin(); it != fences.end();) {
+        const VkResult r = vkGetFenceStatus(device_, *it);
+        if (r == VK_NOT_READY) {
+            signalled = false;
+            ++it;
+            continue;
+        }
+        vk_check(r, "poll older presentation fence");
+        vkDestroyFence(device_, *it, nullptr);
+        it = fences.erase(it);
+    }
+    return signalled;
+}
+
+bool VkContext::destroy_older_fences(std::vector<VkFence>& fences, std::chrono::steady_clock::time_point deadline) {
+    while (!fences.empty()) {
+        const VkFence f = fences.back();
+        const auto remaining =
+            std::chrono::duration_cast<std::chrono::nanoseconds>(deadline - std::chrono::steady_clock::now()).count();
+        const VkResult r = vkWaitForFences(device_, 1, &f, VK_TRUE,
+                                           remaining > 0 ? static_cast<std::uint64_t>(remaining) : 0);
+        if (r == VK_SUCCESS || r == VK_ERROR_DEVICE_LOST) {
+            vkDestroyFence(device_, f, nullptr);
+            fences.pop_back();
+            continue;
+        }
+        log::warn("swapchain: an older presentation fence did not finish within 1 s; leaving fences, semaphores and "
+                  "swapchain to the device");
+        fences.clear();
+        return false;
+    }
+    return true;
+}
+
 void VkContext::release_retired_swapchain(RetiredSwapchain& old, std::chrono::steady_clock::time_point deadline) {
-    if (destroy_present_fences(old.fences, deadline)) {
+    const bool fences_settled = destroy_present_fences(old.fences, deadline);
+    const bool older_settled = destroy_older_fences(old.older_fences, deadline);
+    if (fences_settled && older_settled) {
         for (VkSemaphore s : old.semaphores) vkDestroySemaphore(device_, s, nullptr);
         core::profile::gpu_memory_freed(old.chain);
         if (old.chain) vkDestroySwapchainKHR(device_, old.chain, nullptr);
     }
     old.semaphores.clear();
+    old.older_fences.clear();
     old.chain = VK_NULL_HANDLE;
 }
 
@@ -2549,6 +2588,7 @@ void VkContext::collect_old_swapchains() {
             f.pending = false;
             f.may_stall = false;
         }
+        signalled = poll_older_fences(it->older_fences) && signalled;
         if (!signalled) {
             ++it;
             continue;
@@ -2582,6 +2622,7 @@ void VkContext::collect_old_swapchains() {
             }
             vk_check(r, "poll retired presentation");
         }
+        if (!stalled && !poll_older_fences(it->older_fences)) stalled = true;
         if (stalled) {
             if (quarantined_swapchains_.size() >= ReplacementGate::limit)
                 throw SurfaceChanged("swapchain replacements cannot finish presentation");
@@ -2609,16 +2650,17 @@ void VkContext::destroy_swapchain() {
     for (auto& old : quarantined_swapchains_) release_retired_swapchain(old, deadline);
     quarantined_swapchains_.clear();
     const bool fences_settled = destroy_present_fences(present_fences_, deadline);
+    const bool older_settled = destroy_older_fences(older_present_fences_, deadline);
     destroy_scene_targets();
     destroy_hud_cache();
-    if (fences_settled) {
+    if (fences_settled && older_settled) {
         for (VkSemaphore s : render_finished_) vkDestroySemaphore(device_, s, nullptr);
     }
     render_finished_.clear();
     for (VkImageView v : views_) vkDestroyImageView(device_, v, nullptr);
     views_.clear();
     images_.clear();
-    if (fences_settled) {
+    if (fences_settled && older_settled) {
         core::profile::gpu_memory_freed(swapchain_);
         if (swapchain_) vkDestroySwapchainKHR(device_, swapchain_, nullptr);
     }
@@ -2651,6 +2693,7 @@ bool VkContext::recreate_swapchain() {
         retired.chain = swapchain_;
         retired.semaphores.swap(render_finished_);
         retired.fences.swap(present_fences_);
+        retired.older_fences.swap(older_present_fences_);
     }
     VkSwapchainKHR old = std::exchange(swapchain_, VK_NULL_HANDLE);
     destroy_scene_targets();
@@ -5188,10 +5231,29 @@ void VkContext::end_frame_impl(const FrameInfo& frame, FrameOutcome& outcome) {
         if (present_fences_enabled_) {
             auto& fence = present_fences_[index];
             if (fence.pending) {
-                wait_fence(fence.handle, "reuse presentation fence");
-                fence.pending = false;
-                fence.may_stall = false;
-                vk_check(vkResetFences(device_, 1, &fence.handle), "reset presentation fence");
+                VkResult ready = VK_SUCCESS;
+                if (fence.may_stall) {
+                    ready = vkGetFenceStatus(device_, fence.handle);
+                    if (ready == VK_NOT_READY) ready = VK_TIMEOUT;
+                } else {
+                    const core::profile::Zone zone("reuse presentation fence");
+                    ready = vkWaitForFences(device_, 1, &fence.handle, VK_TRUE, 1'000'000'000);
+                }
+                if (presentation_fence_needs_replacement(ready)) {
+                    log::warn("swapchain: presentation fence did not signal; presenting with a fresh fence");
+                    VkFenceCreateInfo fi{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+                    VkFence fresh = VK_NULL_HANDLE;
+                    vk_check(vkCreateFence(device_, &fi, nullptr, &fresh), "replace presentation fence");
+                    older_present_fences_.push_back(fence.handle);
+                    fence.handle = fresh;
+                    fence.pending = false;
+                    fence.may_stall = false;
+                } else {
+                    vk_check(ready, "reuse presentation fence");
+                    fence.pending = false;
+                    fence.may_stall = false;
+                    vk_check(vkResetFences(device_, 1, &fence.handle), "reset presentation fence");
+                }
             }
             fence_info.swapchainCount = 1;
             fence_info.pFences = &fence.handle;

@@ -116,6 +116,57 @@ struct CountDeviceWaitIdle {
     ~CountDeviceWaitIdle() { vkDeviceWaitIdle = real; }
 };
 
+struct UnsignalledPresentFence {
+    static inline PFN_vkQueuePresentKHR present;
+    static inline VkDevice device;
+    static inline bool done;
+    static inline bool redirected;
+
+    static VKAPI_ATTR VkResult VKAPI_CALL on_present(VkQueue q, const VkPresentInfoKHR* info) {
+        if (done) return present(q, info);
+        done = true;
+        const auto* fence_info = reinterpret_cast<const VkSwapchainPresentFenceInfoKHR*>(info->pNext);
+        if (!fence_info || fence_info->sType != VK_STRUCTURE_TYPE_SWAPCHAIN_PRESENT_FENCE_INFO_KHR ||
+            fence_info->swapchainCount != 1 || !fence_info->pFences || !fence_info->pFences[0])
+            return present(q, info);
+        VkFence dummy = VK_NULL_HANDLE;
+        VkFenceCreateInfo create{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+        if (vkCreateFence(device, &create, nullptr, &dummy) != VK_SUCCESS) return present(q, info);
+        VkSwapchainPresentFenceInfoKHR copy = *fence_info;
+        copy.pFences = &dummy;
+        VkPresentInfoKHR cloned = *info;
+        cloned.pNext = &copy;
+        const VkResult r = present(q, &cloned);
+        if (r == VK_SUCCESS || r == VK_SUBOPTIMAL_KHR) redirected = true;
+        return r;
+    }
+    explicit UnsignalledPresentFence(VkDevice d) {
+        present = vkQueuePresentKHR;
+        device = d;
+        done = redirected = false;
+        vkQueuePresentKHR = &on_present;
+    }
+    ~UnsignalledPresentFence() { vkQueuePresentKHR = present; }
+};
+
+struct ReplacePresentationFenceWait {
+    static inline PFN_vkWaitForFences real;
+    static inline unsigned calls;
+    static VKAPI_ATTR VkResult VKAPI_CALL on_wait(VkDevice device, std::uint32_t count, const VkFence* fences,
+                                                  VkBool32 wait_all, std::uint64_t timeout) {
+        ++calls;
+        if (calls <= 2) return VK_TIMEOUT;
+        if (calls == 3) return VK_ERROR_DEVICE_LOST;
+        return real(device, count, fences, wait_all, timeout);
+    }
+    ReplacePresentationFenceWait() {
+        real = vkWaitForFences;
+        calls = 0;
+        vkWaitForFences = &on_wait;
+    }
+    ~ReplacePresentationFenceWait() { vkWaitForFences = real; }
+};
+
 // An upscaler as a renderer has built in: it fills its output with green and the frames between with blue, until it
 // makes no more of those.
 struct FillUpscaler final : hailstone::render::UpscalerProvider {
@@ -566,4 +617,71 @@ TEST_CASE("Vulkan renderer: an OUT_OF_DATE present fence that never signals does
     vk.reset();
     const auto teardown = std::chrono::steady_clock::now() - teardown_start;
     CHECK(teardown < std::chrono::milliseconds(900));
+}
+
+TEST_CASE("Vulkan renderer: an unsignalled presentation fence on reuse gets a fresh fence"
+          * doctest::skip(!std::getenv("HAILSTONE_TEST_SHADER_DIR"))) {
+    const std::filesystem::path shaders(std::getenv("HAILSTONE_TEST_SHADER_DIR"));
+    test::ScratchDir dir("swapchain-reuse-fence");
+    struct ResetPaths {
+        ~ResetPaths() {
+            core::file_writer().flush();
+            platform::set_data_dir_for_tests({});
+        }
+    } reset;
+    platform::set_data_dir_for_tests(dir.path());
+    platform::WindowDesc desc;
+    desc.hidden = true;
+    desc.width = 320;
+    desc.height = 240;
+    platform::Window window(desc);
+    auto vk = std::make_unique<render::VkContext>(window, true);
+    render::SceneOptions options;
+    options.light_shadows = 0;
+    options.shadow_size = 512;
+    vk->set_scene_options(options, shaders);
+    UnsignalledPresentFence stale(vk->device());
+    auto draw = [&]() -> std::pair<std::optional<render::FrameInfo>, std::optional<render::FrameOutcome>> {
+        if (!window.poll_events()) return {std::nullopt, std::nullopt};
+        auto frame = vk->begin_frame(glm::vec4(0.25f, 0.5f, 0.75f, 1.0f));
+        if (!frame) return {std::nullopt, std::nullopt};
+        return {frame, vk->end_frame(*frame)};
+    };
+    const auto first = draw();
+    REQUIRE(first.first.has_value());
+    REQUIRE(first.second.has_value());
+    CHECK(UnsignalledPresentFence::redirected);
+    CHECK(first.second->submitted);
+    CHECK(first.second->presented);
+    const std::uint32_t first_image = first.first->image_index;
+    const auto second = draw();
+    REQUIRE(second.first.has_value());
+    REQUIRE(second.second.has_value());
+    CHECK(second.first->image_index != first_image);
+    CHECK(second.second->presented);
+    bool tried = false;
+    for (unsigned i = 0; i < 16 && !tried; ++i) {
+        if (!window.poll_events()) break;
+        auto frame = vk->begin_frame(glm::vec4(0.25f, 0.5f, 0.75f, 1.0f));
+        REQUIRE(frame);
+        if (frame->image_index != first_image) {
+            CHECK(vk->end_frame(*frame).presented);
+            continue;
+        }
+        tried = true;
+        {
+            ReplacePresentationFenceWait wait;
+            const auto outcome = vk->end_frame(*frame);
+            CHECK(ReplacePresentationFenceWait::calls == 1);
+            CHECK(outcome.submitted);
+            CHECK(outcome.presented);
+            CHECK_FALSE(vk->device_lost());
+            CHECK_FALSE(vk->restart_requested());
+        }
+    }
+    CHECK(tried);
+    const auto teardown_start = std::chrono::steady_clock::now();
+    vk.reset();
+    const auto teardown = std::chrono::steady_clock::now() - teardown_start;
+    CHECK(teardown < std::chrono::milliseconds(2000));
 }

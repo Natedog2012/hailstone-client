@@ -37,6 +37,12 @@ constexpr bool presentation_fence_blocks_retirement(bool pending, bool may_stall
     return pending && !may_stall;
 }
 
+// A bounded wait that timed out cannot prove presentation finished. Any other result is either reusable or an
+// error for vk_check (DeviceLost or another failure), never a replacement.
+constexpr bool presentation_fence_needs_replacement(VkResult result) {
+    return result == VK_TIMEOUT;
+}
+
 inline void check_surface(VkResult result, const char* operation) {
     if (result == VK_ERROR_SURFACE_LOST_KHR) throw SurfaceChanged(operation);
     vk_check(result, operation);

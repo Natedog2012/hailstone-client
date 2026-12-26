@@ -1173,13 +1173,16 @@ are sized against the limits for the full descriptor layout and the available up
 Previews start with smaller buffers, grow on demand and use the same sampled-image binding after a resize.
 
 A swapchain replacement keeps the current format whenever possible. Where swapchain maintenance is supported,
-each image has a presentation fence. Otherwise the old presentation semaphores survive
-until a replacement image has been presented, acquired again and its acquire wait completed. Consecutive
-resizes carry that obligation forward. An OUT_OF_DATE present can leave its fence unsignalled on some
-drivers, so a retired chain with such a fence is quarantined and polled without blocking replacements until
-all its fences signal; other retired chains wait until every fence signals. At teardown, pending fences share
-a one-second deadline, an OUT_OF_DATE fence is only polled, and a chain that does not settle is left to the
-device. A new format or a lost surface rebuilds all consumers together.
+each image has a presentation fence. When an image is presented again before its fence has signalled, the
+wait is bounded to one second: a timeout, or an OUT_OF_DATE fence that has not signalled, gives that present
+a fresh fence and the old one stays with the chain until it signals. Otherwise the old presentation semaphores
+survive until a replacement image has been presented, acquired again and its acquire wait completed. Consecutive
+resizes carry that obligation forward. An OUT_OF_DATE present can leave its fence unsignalled on some drivers,
+so a retired chain with such a fence, or with an unsignalled older fence, is quarantined and polled without
+blocking replacements until all its fences signal; other retired chains wait until every fence signals. At
+teardown, pending fences share a one-second deadline, an OUT_OF_DATE fence is only polled, and a chain with an
+older fence still unsignalled is not destroyed; fences, semaphores and swapchain are left to the device. A new
+format or a lost surface rebuilds all consumers together.
 If an external upscaler fails, the current scene still supplies the picture. History is reset and that frame
 skips generation.
 
@@ -1798,7 +1801,8 @@ it does not stall the frame.
 A replacement uses the same framebuffer size checked before handing off `oldSwapchain`. Before rebuilding it
 waits only for the frame fences of the two frames in flight, at most a second each: a timeout skips the frame
 with the old swapchain still in place, and uploads in flight are not waited for. Retired chains wait for
-presentation fences or for a replacement's presented image to be acquired again and its submission completed.
+presentation fences, including any older fence replaced on reuse, or for a replacement's presented image to be
+acquired again and its submission completed. A retired chain with an unsignalled older fence is quarantined too.
 An OUT_OF_DATE presentation fence is only polled, and its chain is quarantined instead of holding up others.
 After three pending replacements the window size and presentation options must hold for four polls before another
 rebuild. More than twelve quarantined chains, or twelve chains waiting to retire, restart the renderer through
