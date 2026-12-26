@@ -27,6 +27,16 @@ constexpr bool presentation_enqueued(VkResult result) {
            result == VK_ERROR_SURFACE_LOST_KHR || result == VK_ERROR_FULL_SCREEN_EXCLUSIVE_MODE_LOST_EXT;
 }
 
+// An OUT_OF_DATE presentation may enqueue its fence yet leave it unsignalled (NVIDIA 610.57.04). Such a fence
+// must not block retirement or be waited for forever; only that result can stall its fence.
+constexpr bool presentation_fence_may_stall(VkResult result) {
+    return result == VK_ERROR_OUT_OF_DATE_KHR;
+}
+
+constexpr bool presentation_fence_blocks_retirement(bool pending, bool may_stall) {
+    return pending && !may_stall;
+}
+
 inline void check_surface(VkResult result, const char* operation) {
     if (result == VK_ERROR_SURFACE_LOST_KHR) throw SurfaceChanged(operation);
     vk_check(result, operation);

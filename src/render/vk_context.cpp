@@ -1577,7 +1577,8 @@ void VkContext::create_scene_targets() {
                                   VK_SAMPLE_COUNT_1_BIT, VK_IMAGE_ASPECT_COLOR_BIT, shafts_extent_);
     constexpr VkImageUsageFlags kUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
     // An upscaler provider that failed, or cannot upscale between these sizes, gives way to the client's own
-    // temporal upscaler: its targets are made below instead. Every caller has the device idle.
+    // temporal upscaler: its targets are made below instead. Every caller has waited for the frames in flight
+    // (uploads do not touch these targets), so nothing still uses the old ones.
     if (scene_options_.upscaler == Upscaler::External) {
         if (provider_failed_)
             drop_provider("it failed");
@@ -1619,7 +1620,7 @@ void VkContext::create_scene_targets() {
                                      VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
                                          (external ? VkImageUsageFlags{VK_IMAGE_USAGE_TRANSFER_DST_BIT} : VkImageUsageFlags{0}),
                                      VK_SAMPLE_COUNT_1_BIT, VK_IMAGE_ASPECT_COLOR_BIT, view_extent_);
-        if (fsr3) fsr3_->resize(scene_extent_, view_extent_); // every caller has the device idle
+        if (fsr3) fsr3_->resize(scene_extent_, view_extent_); // every caller has waited for the frames in flight
     }
     if (frame_gen_ && (taa || fsr3 || external)) {
         // Frame generation's pictures at the view's size, and the UI's image at the window's.
@@ -2477,45 +2478,125 @@ VkDescriptorSet VkContext::draw_far_history(const FrameInfo& frame, const glm::m
     return far_post_sets_[write];
 }
 
-void VkContext::collect_old_swapchains() {
-    if (old_swapchains_.empty()) return;
-    if (!present_fences_enabled_) {
-        if (presentation_.completed(frames_done_)) release_old_swapchains();
-        return;
-    }
-    for (auto& old : old_swapchains_) {
-        for (auto& f : old.fences) {
-            if (!f.pending) continue;
-            const auto result = vkGetFenceStatus(device_, f.handle);
-            if (result == VK_NOT_READY) return;
-            vk_check(result, "poll retired presentation");
+// Like the frame wait on acquire: one second for cleanup to settle pending presentation fences.
+constexpr std::uint64_t kPresentCleanupWaitNs = 1'000'000'000;
+
+bool VkContext::destroy_present_fences(std::vector<PresentFence>& fences,
+                                       std::chrono::steady_clock::time_point deadline) {
+    bool settled = true;
+    for (auto& f : fences) {
+        if (!f.pending || !f.handle) continue;
+        if (f.may_stall) {
+            // Some drivers never signal an OUT_OF_DATE presentation fence: poll once, never wait for it.
+            const VkResult r = vkGetFenceStatus(device_, f.handle);
+            if (r == VK_SUCCESS) {
+                f.pending = false;
+                f.may_stall = false;
+                continue;
+            }
+            if (r == VK_ERROR_DEVICE_LOST) continue;
+            settled = false;
+            break;
+        }
+        const auto remaining =
+            std::chrono::duration_cast<std::chrono::nanoseconds>(deadline - std::chrono::steady_clock::now()).count();
+        const VkResult r = vkWaitForFences(device_, 1, &f.handle, VK_TRUE,
+                                           remaining > 0 ? static_cast<std::uint64_t>(remaining) : 0);
+        if (r == VK_SUCCESS) {
             f.pending = false;
+            f.may_stall = false;
+            continue;
         }
+        if (r == VK_ERROR_DEVICE_LOST) continue;
+        settled = false;
+        break;
     }
-    release_old_swapchains();
-}
-
-void VkContext::destroy_present_fences(std::vector<PresentFence>& fences) {
-    for (const auto& f : fences) {
-        // Only final teardown can reach here with pending presentations. Even a simulated loss or
-        // surface restart needs real completion. A genuinely lost device ends the wait immediately.
-        while (f.pending) {
-            const auto r = vkWaitForFences(device_, 1, &f.handle, VK_TRUE, UINT64_MAX);
-            if (r == VK_SUCCESS || r == VK_ERROR_DEVICE_LOST) break;
-            std::this_thread::sleep_for(std::chrono::milliseconds(50));
-        }
+    if (!settled) {
+        log::warn("swapchain: presentation did not finish within 1 s; leaving fences, semaphores and swapchain to "
+                  "the device");
+        fences.clear();
+        return false;
+    }
+    for (const auto& f : fences)
         if (f.handle) vkDestroyFence(device_, f.handle, nullptr);
-    }
     fences.clear();
+    return true;
 }
 
-void VkContext::release_old_swapchains() {
-    for (auto& old : old_swapchains_) {
-        destroy_present_fences(old.fences);
+void VkContext::release_retired_swapchain(RetiredSwapchain& old, std::chrono::steady_clock::time_point deadline) {
+    if (destroy_present_fences(old.fences, deadline)) {
         for (VkSemaphore s : old.semaphores) vkDestroySemaphore(device_, s, nullptr);
         core::profile::gpu_memory_freed(old.chain);
-        vkDestroySwapchainKHR(device_, old.chain, nullptr);
+        if (old.chain) vkDestroySwapchainKHR(device_, old.chain, nullptr);
     }
+    old.semaphores.clear();
+    old.chain = VK_NULL_HANDLE;
+}
+
+void VkContext::collect_old_swapchains() {
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::nanoseconds(kPresentCleanupWaitNs);
+    // Quarantined chains never block a replacement: poll them and release those whose fences all signalled.
+    for (auto it = quarantined_swapchains_.begin(); it != quarantined_swapchains_.end();) {
+        bool signalled = true;
+        for (auto& f : it->fences) {
+            if (!f.pending) continue;
+            const VkResult r = vkGetFenceStatus(device_, f.handle);
+            if (r == VK_NOT_READY) {
+                signalled = false;
+                continue;
+            }
+            vk_check(r, "poll quarantined presentation");
+            f.pending = false;
+            f.may_stall = false;
+        }
+        if (!signalled) {
+            ++it;
+            continue;
+        }
+        release_retired_swapchain(*it, deadline);
+        it = quarantined_swapchains_.erase(it);
+    }
+    if (old_swapchains_.empty()) return;
+    if (!present_fences_enabled_) {
+        if (presentation_.completed(frames_done_)) release_old_swapchains(deadline);
+        return;
+    }
+    bool blocked = false;
+    for (auto it = old_swapchains_.begin(); it != old_swapchains_.end();) {
+        bool stalled = false, chain_blocked = false;
+        for (auto& f : it->fences) {
+            if (!f.pending) continue;
+            const VkResult r = vkGetFenceStatus(device_, f.handle);
+            if (r == VK_SUCCESS) {
+                f.pending = false;
+                f.may_stall = false;
+                continue;
+            }
+            if (r == VK_NOT_READY) {
+                if (presentation_fence_blocks_retirement(f.pending, f.may_stall)) chain_blocked = true;
+                else {
+                    stalled = true;
+                    break;
+                }
+                continue;
+            }
+            vk_check(r, "poll retired presentation");
+        }
+        if (stalled) {
+            if (quarantined_swapchains_.size() >= ReplacementGate::limit)
+                throw SurfaceChanged("swapchain replacements cannot finish presentation");
+            quarantined_swapchains_.push_back(std::move(*it));
+            it = old_swapchains_.erase(it);
+            continue;
+        }
+        blocked |= chain_blocked;
+        ++it;
+    }
+    if (!blocked) release_old_swapchains(deadline);
+}
+
+void VkContext::release_old_swapchains(std::chrono::steady_clock::time_point deadline) {
+    for (auto& old : old_swapchains_) release_retired_swapchain(old, deadline);
     old_swapchains_.clear();
 }
 
@@ -2523,17 +2604,24 @@ void VkContext::destroy_swapchain() {
     // Only at device teardown. A failed or unsubmitted capture has no readable pixels.
     if (!device_lost_) drain_screenshots();
     for (auto& frame : frames_) finish_readback(frame.readback, false);
-    release_old_swapchains();
-    destroy_present_fences(present_fences_);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::nanoseconds(kPresentCleanupWaitNs);
+    release_old_swapchains(deadline);
+    for (auto& old : quarantined_swapchains_) release_retired_swapchain(old, deadline);
+    quarantined_swapchains_.clear();
+    const bool fences_settled = destroy_present_fences(present_fences_, deadline);
     destroy_scene_targets();
     destroy_hud_cache();
-    for (VkSemaphore s : render_finished_) vkDestroySemaphore(device_, s, nullptr);
-    for (VkImageView v : views_) vkDestroyImageView(device_, v, nullptr);
+    if (fences_settled) {
+        for (VkSemaphore s : render_finished_) vkDestroySemaphore(device_, s, nullptr);
+    }
     render_finished_.clear();
+    for (VkImageView v : views_) vkDestroyImageView(device_, v, nullptr);
     views_.clear();
     images_.clear();
-    core::profile::gpu_memory_freed(swapchain_);
-    if (swapchain_) vkDestroySwapchainKHR(device_, swapchain_, nullptr);
+    if (fences_settled) {
+        core::profile::gpu_memory_freed(swapchain_);
+        if (swapchain_) vkDestroySwapchainKHR(device_, swapchain_, nullptr);
+    }
     swapchain_ = VK_NULL_HANDLE;
 }
 
@@ -2547,11 +2635,11 @@ bool VkContext::recreate_swapchain() {
     window_.framebuffer_size(framebuffer.width, framebuffer.height);
     if (surface_paused(caps, framebuffer)) return false;
     collect_old_swapchains();
+    if (!wait_resize_frames()) return false;
+    collect_old_swapchains();
     if (!replacement_gate_.ready(old_swapchains_.size(),
             {{framebuffer.width, framebuffer.height}, {caps.currentExtent.width, caps.currentExtent.height},
              static_cast<int>(vsync_), scene_options_.frame_gen})) return false;
-    if (!wait_idle("wait idle (resize)")) return false;
-    collect_old_swapchains();
     // A surface that repeatedly becomes unusable before even one reacquire
     // needs the normal surface restart. Never discard pending presentation waits.
     if (old_swapchains_.size() >= ReplacementGate::limit)
@@ -2676,6 +2764,21 @@ bool VkContext::wait_idle(const char* what) {
     frames_done_ = recording_ ? frames_begun_ - 1 : frames_begun_;
     if (!recording_) last_idle_frame_ = frames_done_;
     uploads_.all_done([this](const Upload& u) { recycle_upload(u); });
+    retired_.collect({frames_done_, uploads_.completed()});
+    drain_screenshots();
+    return !device_lost_;
+}
+
+bool VkContext::wait_resize_frames() {
+    if (recording_ || device_lost_) return false;
+    constexpr std::uint64_t kResizeFenceWaitNs = 1'000'000'000; // 1 s, like acquire
+    const core::profile::Zone zone("vkWaitForFences (resize)");
+    for (const auto& frame : frames_) {
+        const VkResult r = vkWaitForFences(device_, 1, &frame.in_flight, VK_TRUE, kResizeFenceWaitNs);
+        if (r == VK_TIMEOUT) return false; // skip the frame; nothing is destroyed and resize_pending_ stays set
+        vk_check(r, "vkWaitForFences (resize)");
+    }
+    frames_done_ = frames_begun_;
     retired_.collect({frames_done_, uploads_.completed()});
     drain_screenshots();
     return !device_lost_;
@@ -5087,6 +5190,7 @@ void VkContext::end_frame_impl(const FrameInfo& frame, FrameOutcome& outcome) {
             if (fence.pending) {
                 wait_fence(fence.handle, "reuse presentation fence");
                 fence.pending = false;
+                fence.may_stall = false;
                 vk_check(vkResetFences(device_, 1, &fence.handle), "reset presentation fence");
             }
             fence_info.swapchainCount = 1;
@@ -5095,7 +5199,11 @@ void VkContext::end_frame_impl(const FrameInfo& frame, FrameOutcome& outcome) {
         }
         const core::profile::Zone zone(zone_name);
         const VkResult result = vkQueuePresentKHR(queue_, &present);
-        if (present_fences_enabled_) present_fences_[index].pending = presentation_enqueued(result);
+        if (present_fences_enabled_) {
+            auto& fence = present_fences_[index];
+            fence.pending = presentation_enqueued(result);
+            fence.may_stall = fence.pending && presentation_fence_may_stall(result);
+        }
         if (result == VK_ERROR_OUT_OF_DATE_KHR) {
             resize_pending_ = true;
         } else {

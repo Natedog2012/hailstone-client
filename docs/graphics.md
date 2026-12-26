@@ -1175,7 +1175,11 @@ Previews start with smaller buffers, grow on demand and use the same sampled-ima
 A swapchain replacement keeps the current format whenever possible. Where swapchain maintenance is supported,
 each image has a presentation fence. Otherwise the old presentation semaphores survive
 until a replacement image has been presented, acquired again and its acquire wait completed. Consecutive
-resizes carry that obligation forward. A new format or a lost surface rebuilds all consumers together.
+resizes carry that obligation forward. An OUT_OF_DATE present can leave its fence unsignalled on some
+drivers, so a retired chain with such a fence is quarantined and polled without blocking replacements until
+all its fences signal; other retired chains wait until every fence signals. At teardown, pending fences share
+a one-second deadline, an OUT_OF_DATE fence is only polled, and a chain that does not settle is left to the
+device. A new format or a lost surface rebuilds all consumers together.
 If an external upscaler fails, the current scene still supplies the picture. History is reset and that frame
 skips generation.
 
@@ -1791,10 +1795,13 @@ What a frame in flight (or an upload) may still use goes to `VkContext::retire`,
 done (`render/retire_queue.h`); the UI's textures take one more frame. A `ZoneRenderer` is let go this way, so freeing
 it does not stall the frame.
 
-A replacement uses the same framebuffer size checked before handing off `oldSwapchain`. Retired chains wait for
+A replacement uses the same framebuffer size checked before handing off `oldSwapchain`. Before rebuilding it
+waits only for the frame fences of the two frames in flight, at most a second each: a timeout skips the frame
+with the old swapchain still in place, and uploads in flight are not waited for. Retired chains wait for
 presentation fences or for a replacement's presented image to be acquired again and its submission completed.
+An OUT_OF_DATE presentation fence is only polled, and its chain is quarantined instead of holding up others.
 After three pending replacements the window size and presentation options must hold for four polls before another
-rebuild. If twelve chains still cannot retire after waiting for the GPU, the client restarts the renderer through
+rebuild. More than twelve quarantined chains, or twelve chains waiting to retire, restart the renderer through
 the surface recovery path. A graphics queue wait alone cannot prove presentation has finished.
 
 The ImGui textures (`src/ui/imgui_vk_textures.h`: UI art, icon sheets, browser tabs) come from the client's own

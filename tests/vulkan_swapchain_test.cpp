@@ -2,10 +2,12 @@
 #include <doctest/doctest.h>
 
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <cstdlib>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <utility>
 
 #include "app/window_icon.h"
@@ -47,6 +49,71 @@ struct LoseSurface {
         vkAcquireNextImageKHR = acquire;
         vkQueuePresentKHR = present;
     }
+};
+
+struct OutOfDatePresent {
+    static inline PFN_vkQueuePresentKHR present;
+    static inline VkDevice device;
+    static inline VkQueue queue;
+    static inline VkFence app_fence;
+    static inline bool redirected;
+    static inline bool done;
+
+    static VKAPI_ATTR VkResult VKAPI_CALL on_present(VkQueue q, const VkPresentInfoKHR* info) {
+        if (done) return present(q, info);
+        done = true;
+        const auto* fence_info = reinterpret_cast<const VkSwapchainPresentFenceInfoKHR*>(info->pNext);
+        if (!fence_info || fence_info->sType != VK_STRUCTURE_TYPE_SWAPCHAIN_PRESENT_FENCE_INFO_KHR ||
+            fence_info->swapchainCount != 1 || !fence_info->pFences || !fence_info->pFences[0])
+            return present(q, info);
+        VkFence dummy = VK_NULL_HANDLE;
+        VkFenceCreateInfo create{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+        if (vkCreateFence(device, &create, nullptr, &dummy) != VK_SUCCESS) return present(q, info);
+        app_fence = fence_info->pFences[0];
+        VkSwapchainPresentFenceInfoKHR copy = *fence_info;
+        copy.pFences = &dummy;
+        VkPresentInfoKHR cloned = *info;
+        cloned.pNext = &copy;
+        const VkResult r = present(q, &cloned);
+        if (r != VK_SUCCESS && r != VK_SUBOPTIMAL_KHR) return r;
+        redirected = true;
+        queue = q;
+        return VK_ERROR_OUT_OF_DATE_KHR;
+    }
+    explicit OutOfDatePresent(VkDevice d) {
+        present = vkQueuePresentKHR;
+        device = d;
+        queue = VK_NULL_HANDLE;
+        app_fence = VK_NULL_HANDLE;
+        redirected = done = false;
+        vkQueuePresentKHR = &on_present;
+    }
+    // Without the repair teardown waits forever on the app fence the driver never signals. Signal it so the test
+    // reports its failed checks instead of hanging.
+    void signal_app_fence() const {
+        if (!app_fence || !queue) return;
+        VkSubmitInfo2 submit{VK_STRUCTURE_TYPE_SUBMIT_INFO_2};
+        vkQueueSubmit2(queue, 1, &submit, app_fence);
+    }
+    ~OutOfDatePresent() {
+        vkQueuePresentKHR = present;
+        // The dummy fence and the app fence belong to the device; its destruction releases them.
+    }
+};
+
+struct CountDeviceWaitIdle {
+    static inline PFN_vkDeviceWaitIdle real;
+    static inline unsigned calls;
+    static VKAPI_ATTR VkResult VKAPI_CALL on_wait_idle(VkDevice) {
+        ++calls;
+        return VK_ERROR_DEVICE_LOST;
+    }
+    CountDeviceWaitIdle() {
+        real = vkDeviceWaitIdle;
+        calls = 0;
+        vkDeviceWaitIdle = &on_wait_idle;
+    }
+    ~CountDeviceWaitIdle() { vkDeviceWaitIdle = real; }
 };
 
 // An upscaler as a renderer has built in: it fills its output with green and the frames between with blue, until it
@@ -373,6 +440,20 @@ TEST_CASE("Vulkan renderer: swapchain replacement, screenshot retirement and sur
         CHECK(outcome.images() == 1);
         CHECK(vk.restart_requested());
     }
+    SUBCASE("A resize waits for the frame fences instead of waiting for the whole device") {
+        // Leave the idle cache behind: otherwise the old wait_idle() could return without calling the device.
+        draw();
+        CountDeviceWaitIdle guard;
+        vk.set_vsync(render::VkContext::Vsync::Off);
+        REQUIRE(window.poll_events());
+        const auto frame = vk.begin_frame(glm::vec4(0.25f, 0.5f, 0.75f, 1.0f));
+        REQUIRE(frame);
+        const auto outcome = vk.end_frame(*frame);
+        CHECK(CountDeviceWaitIdle::calls == 0);
+        CHECK(outcome.submitted);
+        CHECK(outcome.presented);
+        CHECK_FALSE(vk.device_lost());
+    }
     SUBCASE("Frame sinks take the real image while generated screenshots are selected") {
         options.upscaler = render::Upscaler::Taa;
         options.frame_gen = true;
@@ -425,4 +506,64 @@ TEST_CASE("Vulkan renderer: swapchain replacement, screenshot retirement and sur
         }
         CHECK_FALSE(vk.device_lost());
     }
+}
+
+TEST_CASE("Vulkan renderer: an OUT_OF_DATE present fence that never signals does not stall replacement"
+          * doctest::skip(!std::getenv("HAILSTONE_TEST_SHADER_DIR"))) {
+    const std::filesystem::path shaders(std::getenv("HAILSTONE_TEST_SHADER_DIR"));
+    test::ScratchDir dir("swapchain-oud");
+    struct ResetPaths {
+        ~ResetPaths() {
+            core::file_writer().flush();
+            platform::set_data_dir_for_tests({});
+        }
+    } reset;
+    platform::set_data_dir_for_tests(dir.path());
+    platform::WindowDesc desc;
+    desc.hidden = true;
+    desc.width = 320;
+    desc.height = 240;
+    platform::Window window(desc);
+    auto vk = std::make_unique<render::VkContext>(window, true);
+    render::SceneOptions options;
+    options.light_shadows = 0;
+    options.shadow_size = 512;
+    vk->set_scene_options(options, shaders);
+    OutOfDatePresent oud(vk->device());
+    const auto draw = [&]() -> std::optional<render::FrameOutcome> {
+        if (!window.poll_events()) return std::nullopt;
+        auto frame = vk->begin_frame(glm::vec4(0.25f, 0.5f, 0.75f, 1.0f));
+        if (!frame) return std::nullopt;
+        return vk->end_frame(*frame);
+    };
+    const auto first = draw();
+    CHECK(first.has_value());
+    CHECK(OutOfDatePresent::redirected);
+    if (first) {
+        CHECK(first->submitted);
+        CHECK_FALSE(first->presented);
+    }
+    bool ok = first.has_value() && OutOfDatePresent::redirected && first->submitted;
+    for (int i = 0; i < 14 && ok; ++i) {
+        vk->set_vsync(i % 2 == 0 ? render::VkContext::Vsync::Off : render::VkContext::Vsync::On);
+        const auto outcome = draw();
+        if (!outcome) {
+            CHECK(outcome.has_value());
+            CHECK_FALSE(vk->restart_requested());
+            CHECK_FALSE(vk->device_lost());
+            ok = false;
+            break;
+        }
+        CHECK(outcome->submitted);
+        CHECK(outcome->presented);
+        CHECK_FALSE(vk->restart_requested());
+        CHECK_FALSE(vk->device_lost());
+        ok = outcome->submitted && outcome->presented && !vk->restart_requested() && !vk->device_lost();
+    }
+    if (!ok) oud.signal_app_fence();
+    CHECK(ok);
+    const auto teardown_start = std::chrono::steady_clock::now();
+    vk.reset();
+    const auto teardown = std::chrono::steady_clock::now() - teardown_start;
+    CHECK(teardown < std::chrono::milliseconds(900));
 }

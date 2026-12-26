@@ -722,8 +722,10 @@ private:
     // False, with nothing let go and resize_pending_ left set, while the surface has no size to make one at
     // (render/swapchain_size.h surface_extent_empty): the frame is skipped.
     bool recreate_swapchain();
+    // Waits for the frame fences of the frames in flight before a resize, without waiting for the whole device.
+    bool wait_resize_frames();
     void create_frames();
-    void release_old_swapchains();
+    void release_old_swapchains(std::chrono::steady_clock::time_point deadline);
     void consume_acquires(std::uint32_t slot, bool generated);
     void create_scene_targets();
     void create_water_copy();
@@ -859,19 +861,24 @@ private:
     struct PresentFence {
         VkFence handle{};
         bool pending = false;
+        bool may_stall = false;
     };
     bool surface_maintenance_ext_ = false;
     bool surface_maintenance_khr_ = false;
     bool present_fences_enabled_ = false;
     std::vector<PresentFence> present_fences_;
-    void destroy_present_fences(std::vector<PresentFence>& fences);
-    void collect_old_swapchains();
     struct RetiredSwapchain {
         VkSwapchainKHR chain = VK_NULL_HANDLE;
         std::vector<VkSemaphore> semaphores;
         std::vector<PresentFence> fences;
     };
+    // Bounded cleanup: waits for pending presentation fences with one shared deadline, polling may_stall fences
+    // once. False when a fence does not settle; the handles are then left to the device and cleared.
+    bool destroy_present_fences(std::vector<PresentFence>& fences, std::chrono::steady_clock::time_point deadline);
+    void release_retired_swapchain(RetiredSwapchain& old, std::chrono::steady_clock::time_point deadline);
+    void collect_old_swapchains();
     std::vector<RetiredSwapchain> old_swapchains_;
+    std::vector<RetiredSwapchain> quarantined_swapchains_;
     PresentationProgress presentation_;
     ReplacementGate replacement_gate_;
     SuboptimalSurface suboptimal_;

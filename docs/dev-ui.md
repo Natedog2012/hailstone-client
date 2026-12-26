@@ -1993,9 +1993,9 @@ What the timeline shows:
 
 - **Frames**: the main loop's, as the performance window counts them.
 - **Zones**: `core::frame_sections::Timed` (scripts' and plugins' pulses), the waits for the GPU and the display
-  (`vkWaitForFences (frame)`, `vkAcquireNextImageKHR`), the submit, and the larger parts of drawing (`zone draw`,
-  `actors prepare`, `shadow maps`). The GPU idle waits carry the name of their caller: `wait idle (frame generation)`,
-  `wait idle (fsr3)`, `wait idle (shadow)`, `wait idle (smaa)`, `wait idle (scene options)`, `wait idle (resize)`,
+  (`vkWaitForFences (frame)`, `vkWaitForFences (resize)`, `vkAcquireNextImageKHR`), the submit, and the larger parts
+  of drawing (`zone draw`, `actors prepare`, `shadow maps`). The GPU idle waits carry the name of their caller:
+  `wait idle (frame generation)`, `wait idle (fsr3)`, `wait idle (shadow)`, `wait idle (smaa)`, `wait idle (scene options)`,
   `wait idle (renderer restart)`, `wait idle (simulate loss)`, `wait idle (scene-resize)`, `wait idle (bloom)`,
   `wait idle (water)`, `wait idle (cloud-resize)` and `wait idle (upload piece)`; without a name `wait idle`. The
   upload submit is `vkQueueSubmit2 (upload)`, and the presents are `vkQueuePresentKHR (generated)` and
