@@ -229,8 +229,9 @@ struct Mesh {
     // sway_plant): a generated tree's branch, its needle sprays and its clump move as one piece (texpack/trees.h).
     bool sway_heights = false;
     // A flag's or banner's cloth: one per vertex, 1 for those the file's own animation moves (wld::MeshAnimation), or
-    // without one the sheet's (assets/cloth_sheet.h), 0 for the pole's or bar's. Empty for every other mesh. The wind
-    // ripples it (render/zone_geometry.h flag_cloth).
+    // without one (and in every EQG zone) the sheet's (assets/cloth_sheet.h), 0 for the pole's or bar's. Empty for every other mesh, but a
+    // terrain mesh has it for the banners built into it (built_in_cloth). The wind ripples it (render/zone_geometry.h
+    // flag_cloth, built_in_cloths).
     std::vector<std::uint8_t> cloth;
 };
 

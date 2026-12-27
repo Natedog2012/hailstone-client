@@ -319,6 +319,111 @@ TEST_CASE("flags: the zone build cuts a placed flag's cloth, and a banner's by h
     CHECK(triangles() == 2 + 6 * 4);
 }
 
+// A wall with two banners built into it, each of two sides on vertices of their own, below a bar; EQG winding.
+assets::Mesh banner_wall() {
+    assets::Mesh m;
+    m.front_ccw = true;
+    m.materials.resize(2);
+    m.materials[0].frames = {"wall.dds"};
+    m.materials[1].frames = {"dz_shortbanner_c.dds"};
+    for (auto& material : m.materials) material.multipass_lighting = true;
+    const auto quad = [&](float x, float y, float z, float width, float height, bool back) {
+        const auto first = static_cast<std::uint32_t>(m.vertices.size());
+        for (const glm::vec2 c : {glm::vec2(0, 0), glm::vec2(1, 0), glm::vec2(1, 1), glm::vec2(0, 1)}) {
+            assets::Vertex v;
+            v.position = {x + c.x * width, y, z + c.y * height};
+            v.color = 0xff405060u;
+            m.vertices.push_back(v);
+        }
+        for (std::uint32_t i : {0u, 1u, 2u, 0u, 2u, 3u}) m.indices.push_back(first + (back ? 3 - i : i));
+    };
+    const auto part = [&](std::uint32_t material, std::uint32_t from) {
+        assets::MeshPart p;
+        p.first_index = from;
+        p.index_count = static_cast<std::uint32_t>(m.indices.size()) - from;
+        p.material = material;
+        m.parts.push_back(p);
+    };
+    quad(-200, 20, 0, 400, 100, false);
+    for (float x : {-62.0f, 38.0f}) quad(x, 0, 60, 24, 1, false); // the bars
+    part(0, 0);
+    const auto from = static_cast<std::uint32_t>(m.indices.size());
+    for (float x : {-60.0f, 40.0f})
+        for (bool back : {false, true}) quad(x, 0, 20, 20, 40, back);
+    part(1, from);
+    return m;
+}
+
+TEST_CASE("banners: those built into the terrain are found by their texture and hang from its bars") {
+    auto wall = banner_wall();
+    wall.cloth = assets::built_in_cloth(wall);
+    REQUIRE(wall.cloth.size() == wall.vertices.size());
+    for (std::size_t v = 0; v < wall.cloth.size(); ++v) CHECK(wall.cloth[v] == (v < 12 ? 0 : 1));
+    const auto built = render::built_in_cloths(wall);
+    REQUIRE(built.cloths.size() == 2);
+    CHECK(built.triangles == std::vector<std::uint8_t>{0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1});
+    for (const auto& cloth : built.cloths) {
+        CHECK(cloth.hangs);
+        CHECK(cloth.hoist == 60.0f);
+        CHECK(cloth.length == 40.0f);
+        CHECK(cloth.mesh.indices.size() == 3 * 4 * 64);
+    }
+
+    // No bar over the second: it stays with the terrain.
+    auto bare = wall;
+    for (std::size_t v = 8; v < 12; ++v) bare.vertices[v].position.z -= 60.0f;
+    const auto one = render::built_in_cloths(bare);
+    CHECK(one.cloths.size() == 1);
+    CHECK(one.triangles == std::vector<std::uint8_t>{0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0});
+
+    // The texture on a drape that is no flat sheet as well, or sewn to the wall: none move.
+    auto drape = wall;
+    for (std::size_t v : {21u, 25u}) drape.vertices[v].position.y += 15.0f;
+    CHECK(assets::built_in_cloth(drape).empty());
+    auto sewn = wall;
+    sewn.indices[0] = 12;
+    CHECK(assets::built_in_cloth(sewn).empty());
+    auto plain = wall;
+    plain.materials[1].frames = {"flagstone.dds"};
+    CHECK(assets::built_in_cloth(plain).empty());
+    auto damaged = wall;
+    damaged.indices.back() = 1000;
+    CHECK(assets::built_in_cloth(damaged).empty());
+}
+
+TEST_CASE("banners: the zone build draws a built-in one once, swaying, whatever the lights") {
+    assets::Zone zone;
+    zone.from_eqg = true;
+    zone.terrain.push_back(banner_wall());
+    const auto triangles = [&](const render::ZoneBuild& built) {
+        std::size_t n = 0;
+        for (const auto& d : built.draws) n += d.index_count / 3;
+        return n;
+    };
+    render::ZoneRenderOptions options;
+    SUBCASE("alone") {}
+    SUBCASE("with the point lights of multi-pass lighting") {
+        options.multipass_lighting = true;
+        assets::PointLight light;
+        light.position = {0, -10, 40};
+        light.color = glm::vec3(1.0f);
+        light.radius = 300.0f;
+        zone.lights.push_back(light);
+    }
+    render::ZoneBuild still;
+    REQUIRE(render::build_zone(still, zone, options, 64));
+    CHECK(triangles(still) == 14);
+    zone.terrain[0].cloth = assets::built_in_cloth(zone.terrain[0]);
+    render::ZoneBuild moving;
+    REQUIRE(render::build_zone(moving, zone, options, 64));
+    CHECK(triangles(moving) == 6 + 2 * 4 * 64);
+    std::size_t swaying = 0;
+    for (const auto& v : moving.vertices) swaying += v.sway().z <= -2.0f;
+    CHECK(swaying > 0);
+    for (const auto& d : moving.draws)
+        if (d.index_count / 3 > 6) CHECK_FALSE(d.multipass);
+}
+
 TEST_CASE("banners: without an animation the cloth is the thin upright sheet among the materials") {
     auto model = banner_model();
     const auto expected = std::exchange(model.cloth, {});
@@ -345,6 +450,44 @@ TEST_CASE("banners: without an animation the cloth is the thin upright sheet amo
     auto with_cap = expected;
     with_cap.resize(capped.vertices.size(), 0);
     CHECK(assets::cloth_sheet(capped) == with_cap);
+
+    // Nor are the flat things a cloth hangs from: a carved board wider than it, or chains, even taller ones.
+    for (const float height : {24.0f, 60.0f}) {
+        CAPTURE(height);
+        auto held = model;
+        const auto at_vertex = static_cast<std::uint32_t>(held.vertices.size());
+        assets::MeshPart board;
+        board.first_index = static_cast<std::uint32_t>(held.indices.size());
+        board.index_count = 6;
+        board.material = 2;
+        held.materials.emplace_back();
+        for (const float z : {31.0f, 31.0f + height})
+            for (const float x : {-4.0f, 28.0f}) {
+                assets::Vertex v;
+                v.position = {x, 0.0f, z};
+                held.vertices.push_back(v);
+            }
+        for (std::uint32_t i : {0u, 1u, 3u, 0u, 3u, 2u}) held.indices.push_back(at_vertex + i);
+        held.parts.push_back(board);
+        auto with_board = expected;
+        with_board.resize(held.vertices.size(), 0);
+        CHECK(assets::cloth_sheet(held) == with_board);
+        // As wide as the cloth and as thin, it is a part of it.
+        for (std::size_t i = at_vertex; i < held.vertices.size(); ++i)
+            held.vertices[i].position.x = held.vertices[i].position.x < 0.0f ? 0.0f : 24.0f;
+        std::fill(with_board.begin() + at_vertex, with_board.end(), std::uint8_t{1});
+        CHECK(assets::cloth_sheet(held) == with_board);
+    }
+
+    // By the actor's name.
+    for (const char* name : {"KNFLAG101_ACTORDEF", "OBP_DZ_BANNER01.MOD", "OBJ_POSTBANRA.MOD", "PENNANT1_ACTORDEF"}) {
+        CAPTURE(name);
+        CHECK(assets::named_cloth_sheet(name, model) == expected);
+    }
+    for (const char* name : {"BANDIT1_ACTORDEF", "SNWBANKTWR200_ACTORDEF", "OBJ_CURTAIN.MOD"}) {
+        CAPTURE(name);
+        CHECK(assets::named_cloth_sheet(name, model).empty());
+    }
 
     // Nothing but sheets, as the banners held at top and bottom are, or a single material: which holds which is not known.
     auto sheets = model;

@@ -21,6 +21,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 #include "assets/client_scene.h"
+#include "assets/cloth_sheet.h"
 #include "assets/eqg.h"
 #include "assets/flora.h"
 #include "assets/model_overrides.h"
@@ -449,8 +450,10 @@ void load_binary(Zone& zone, const Source& src, std::span<const std::byte> zon_d
                     auto colors = lighting_colors(parse_lit(*lit_data), mesh);
                     for (std::size_t v = 0; v < colors.size(); ++v) mesh.vertices[v].color = colors[v];
                 }
+                mesh.cloth = built_in_cloth(mesh);
                 zone.terrain.push_back(std::move(mesh));
             } else {
+                mesh.cloth = named_cloth_sheet(key, mesh);
                 zone.objects.emplace(key, std::move(mesh));
                 keys[i] = key;
             }
@@ -1011,7 +1014,9 @@ void load_heightmap(Zone& zone, const Source& src, std::span<const std::byte> zo
                     models.emplace(file, Unresolved{glm::vec3(p.transform[3]), "not found in the zone archive"});
                     continue;
                 }
-                zone.objects.emplace(key, eqg::build_mesh(eqg::parse_model(*data, false), key, stats));
+                Mesh mesh = eqg::build_mesh(eqg::parse_model(*data, false), key, stats);
+                mesh.cloth = named_cloth_sheet(key, mesh);
+                zone.objects.emplace(key, std::move(mesh));
             } catch (const std::exception& e) {
                 models.emplace(file, Unresolved{glm::vec3(p.transform[3]), e.what()});
                 continue;

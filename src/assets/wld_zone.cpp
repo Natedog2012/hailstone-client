@@ -505,14 +505,10 @@ void make_jungle_leaves_passable(std::string_view actor, Mesh& mesh) {
 // plants and fountains have such animations too.
 std::vector<std::uint8_t> flag_vertices(std::string_view actor, const wld::WldFile& w, const wld::MeshDef& def,
                                         const Mesh& built) {
+    if (!def.animation) return named_cloth_sheet(actor, built);
     static constexpr std::string_view kWords[] = {"FLAG", "BAN", "BNR", "PENN", "TAPEST"};
-    // By the shape alone the name must say more: BANDIT1 is a tent, SNWBANKTWR200 a bank's tower.
-    static constexpr std::string_view kStillWords[] = {"FLAG", "BANNER", "BANR", "BNR", "PENNANT", "TAPEST"};
-    const auto named = [&](const auto& words) {
-        return std::ranges::any_of(words, [&](std::string_view word) { return actor.find(word) != std::string_view::npos; });
-    };
-    if (!named(kWords)) return {};
-    if (!def.animation) return named(kStillWords) ? cloth_sheet(built) : std::vector<std::uint8_t>{};
+    if (std::ranges::none_of(kWords, [&](std::string_view word) { return actor.find(word) != std::string_view::npos; }))
+        return {};
     const auto* ref = w.get<wld::MeshAnimationRef>(def.animation);
     const auto* animation = ref ? w.get<wld::MeshAnimation>(ref->animation) : nullptr;
     if (!animation || animation->moves.size() != def.positions.size()) return {};

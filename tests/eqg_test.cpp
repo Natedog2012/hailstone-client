@@ -14,6 +14,7 @@
 #include <map>
 #include <random>
 #include <string>
+#include <utility>
 #include <vector>
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -30,6 +31,7 @@
 #include "game/revamped_zone.h"
 #include "game_files.h"
 #include "pfs_fixtures.h"
+#include "render/zone_geometry.h"
 #include "scratch_dir.h"
 
 using namespace hailstone;
@@ -1609,6 +1611,95 @@ TEST_CASE("binary ZON: only the two missing Dranik's Catacombs A banners accept 
         REQUIRE_FALSE(mesh.parts.empty());
         CHECK(mesh.parts[0].solid == exact);
         CHECK(zone.placements[0].vertex_colors.empty());
+    }
+}
+
+TEST_CASE("binary ZON: a banner's cloth is marked, a like-shaped object's of another name is not") {
+    Strings s;
+    const std::int32_t files_at[] = {s.add("obj_banner.mod"), s.add("obj_curtain.mod")};
+    const auto placement = s.add("placed");
+    ByteWriter w;
+    w.le<std::uint32_t>(eqg::kZonMagic);
+    w.le<std::uint32_t>(1);
+    w.le<std::uint32_t>(static_cast<std::uint32_t>(s.bytes.size()));
+    w.le<std::uint32_t>(2);
+    w.le<std::uint32_t>(2);
+    w.le<std::uint32_t>(0);
+    w.le<std::uint32_t>(0);
+    w.bytes(s.bytes);
+    for (auto id : files_at) w.le(id);
+    for (int i = 0; i < 2; ++i) {
+        w.le<std::int32_t>(i);
+        w.le(placement);
+        vec3(w, 1, 2, 3);
+        vec3(w, 0, 0, 0);
+        w.f32(1.0f);
+    }
+    // A bar one unit deep and high, and a cloth of one cell below it.
+    const auto model = make_model(
+        false, 1, {{"bar", "Opaque_MaxCB1.fx", "metal.dds"}, {"cloth", "Opaque_MaxCB1.fx", "cloth.dds"}},
+        {{-1, -0.5f, 0}, {9, 0.5f, 0}, {9, -0.5f, 1}, {-1, 0.5f, 1}, {0, 0, 0}, {8, 0, 0}, {8, 0, -20}, {0, 0, -20}},
+        {{0, 0}, {1, 0}, {1, 1}, {0, 1}, {0, 0}, {1, 0}, {1, 1}, {0, 1}},
+        {{0, 1, 2, 0, 0}, {0, 2, 3, 0, 0}, {4, 5, 6, 1, 0}, {4, 6, 7, 1, 0}});
+    const auto archive = hailstone::test::pfs_fixtures::make_pfs(
+        {{"clothzone.zon", w.take()}, {"obj_banner.mod", model}, {"obj_curtain.mod", model}});
+    hailstone::test::ScratchDir dir("eqg_cloth");
+    {
+        std::ofstream f(dir.path() / "clothzone.eqg", std::ios::binary);
+        f.write(reinterpret_cast<const char*>(archive.data()), static_cast<std::streamsize>(archive.size()));
+    }
+    const auto zone = load_zone(GameDir(dir.path()), "clothzone");
+    REQUIRE(zone.objects.size() == 2);
+    const auto& banner = zone.objects.at("OBJ_BANNER.MOD");
+    CHECK(banner.cloth == std::vector<std::uint8_t>{0, 0, 0, 0, 1, 1, 1, 1});
+    const auto flag = hailstone::render::flag_cloth(banner);
+    REQUIRE(flag);
+    CHECK(flag->hangs);
+    CHECK(zone.objects.at("OBJ_CURTAIN.MOD").cloth.empty());
+}
+
+TEST_CASE("EQG zones: the cloth of the game's banners is found and hangs" *
+          doctest::skip(!hailstone::test::game_dir())) {
+    struct Case {
+        const char* zone;
+        const char* actor;
+        const char* still; // a texture that is no cloth, though flat
+    };
+    for (const Case& c : {Case{"dranik", "OBP_DZ_LBANNER01A.MOD", "rob_metal_grn_c.dds"},
+                          Case{"dranik", "OBJ_BANNERP01.MOD", "rob_metal_grn_c.dds"},
+                          Case{"dranikcatacombsa", "OBP_DZ_LBANNER0)_00.MOD", "rob_metal_grn_c.dds"},
+                          Case{"thulelibrary", "OBJ_HL_BANNERA.MOD", "di_libry_wood_trim02alt.dds"},
+                          Case{"convorteum", "OBJ_BANNERCNEWLONG.MOD", "ab_chainlink_c.dds"}}) {
+        CAPTURE(c.zone);
+        CAPTURE(c.actor);
+        const auto zone = load_zone(*hailstone::test::game_dir(), c.zone);
+        const auto it = zone.objects.find(c.actor);
+        REQUIRE(it != zone.objects.end());
+        const auto& mesh = it->second;
+        const auto flag = hailstone::render::flag_cloth(mesh);
+        REQUIRE(flag);
+        CHECK(flag->hangs);
+        bool found = false;
+        for (const auto& part : mesh.parts) {
+            const auto& frames = mesh.materials[part.material].frames;
+            if (frames.empty() || frames[0] != c.still) continue;
+            found = true;
+            for (std::uint32_t i = 0; i < part.index_count; ++i)
+                REQUIRE(mesh.cloth[mesh.indices[part.first_index + i]] == 0);
+        }
+        CHECK(found);
+    }
+}
+
+TEST_CASE("EQG zones: the banners built into the city walls are found" *
+          doctest::skip(!hailstone::test::game_dir())) {
+    // East Freeport's banner textures are on drapes as well: none of those move.
+    for (const auto& [name, banners] : {std::pair("dranik", 75u), std::pair("somnium", 48u), std::pair("freeporteast", 0u)}) {
+        CAPTURE(name);
+        const auto zone = load_zone(*hailstone::test::game_dir(), name);
+        std::size_t found = 0;
+        for (const auto& mesh : zone.terrain) found += hailstone::render::built_in_cloths(mesh).cloths.size();
+        CHECK(found == banners);
     }
 }
 

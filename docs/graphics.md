@@ -3698,9 +3698,16 @@ its length, and is not played.
   cloth's top over most of its width. A pennant on a pole ripples as a flag does.
 - **Its cloth** is what the file animates. Where it animates nothing, it is the thin upright sheet among the object's
   materials (`assets::cloth_sheet`): 28 more objects, among them Karnor's Castle's flags, the Halls of Honor's banners and
-  Taelosia's tapestries.
+  Taelosia's tapestries. Every EQG zone goes by this rule, as in Dranik, Erillion and the rebuilt East Freeport.
+- **Several sheets:** the one hanging lowest is the cloth, with those as wide and thin as it (a second half, the other side,
+  an emblem). Carved boards, chains and feathers stay with the bar.
+- **Built into the walls:** 75 of Dranik's banners and 48 of Sanctum Somnium's are part of the zone's own mesh
+  (`assets::built_in_cloth`). They are known by their texture's name, and only a texture whose every piece is a thin sheet
+  counts: East Freeport's and Bertoxxulous' temple's are on drapes too. The build draws them like placed ones and leaves
+  their triangles out of the terrain (`render::built_in_cloths`). Collision keeps them where the file has them.
 - **Still:** the banners held at their top and bottom (the Planes of Thunder, Fire and Torment, the Gulf of Gunthak), those
-  whose cloth and bar share one material (Takish-Hiz), and all in EQG zones.
+  whose cloth and bar share one material (Takish-Hiz, Crescent Reach, Thundercrest), and solid ones such as skulls on a
+  wall.
 - **The sway:** `banner_wave` in `shaders/lighting.glsl`, a slow swing and ripples running down the cloth. Each triangle is
   cut in 4, or in up to 64 where the cloth is only a cell or two high.
 - **Its room:** most hang a unit or two before a wall or pole. `render::ClothSurroundings` (`src/render/cloth_room.h`)

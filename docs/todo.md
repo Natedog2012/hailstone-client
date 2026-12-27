@@ -786,7 +786,10 @@ Fog, weather, sky, EQG surfaces, lighting and spell particles are a look-and-fee
   - [x] Flags and banners hanging from a bar (the Plane of Knowledge's 128 banners): a gentler sway from the top edge, hardly any indoors.
   - [x] Those the files do not animate, where the cloth has a material of its own (28 objects).
   - [ ] Look at those live: the bar and pole keep still, and no stiff sign sways.
-  - [ ] Takish-Hiz's banners (cloth and bar in one material) and the flags and banners of EQG zones: still.
+  - [x] EQG zones, by the same rule: about 1,960 placed in 53 zones of the binary format, and those of the other format.
+  - [x] Those built into an EQG zone's own mesh: 75 in Dranik, 48 in Sanctum Somnium.
+  - [ ] Look at EQG zones live: Dranik (a placed one sways), Sanctum Somnium, the Library (its carved boards keep still), Erillion.
+  - [ ] Those with cloth and bar in one material (Takish-Hiz, Crescent Reach, Thundercrest, the rebuilt West Freeport): still.
 - [ ] EQG `AddAlpha` HDR gain: decide whether the modern lighting's 2.5x applies to every EQG zone's additive surfaces or only where it was checked (Forgotten Halls).
 - [ ] **Indoor lighting: tune Forgotten Halls' overall readability** (docs/graphics.md "Modern lighting"). Terrain lighting and packed material channels are restored: lamp pools back, sunlit bands gone, but the room is darker overall. Then check other indoor and outdoor zones.
 - [x] Spell particles: the EDD billboard modes (flat and axis), animation-started actor emitters (look-surfaces; billboard meanings read from names, not traced).

@@ -16,6 +16,7 @@
 
 #include <meshoptimizer.h>
 
+#include "assets/cloth_sheet.h"
 #include "assets/texture.h"
 #include "assets/zone.h"
 #include "core/ascii_case.h"
@@ -388,6 +389,98 @@ std::optional<FlagCloth> flag_cloth(const assets::Mesh& mesh) {
     if (flag.added.empty()) return std::nullopt;
     flag.mesh.cloth.clear(); // cut: its vertices are no longer the file's
     return flag;
+}
+
+BuiltInCloths built_in_cloths(const assets::Mesh& terrain) {
+    BuiltInCloths out;
+    const std::size_t count = terrain.vertices.size();
+    if (terrain.cloth.size() != count || count == 0) return out;
+    std::vector<std::uint8_t> holds(count, 0); // drawn, and no cloth
+    std::map<std::uint32_t, std::vector<std::uint32_t>> cloth; // its triangles by material
+    for (const auto& part : terrain.parts) {
+        if (part.material >= terrain.materials.size() ||
+            std::size_t{part.first_index} + part.index_count > terrain.indices.size())
+            return {};
+        if (terrain.materials[part.material].blend == assets::BlendMode::Invisible) continue;
+        for (std::uint32_t i = part.first_index; i + 3 <= part.first_index + part.index_count; i += 3) {
+            const std::array<std::uint32_t, 3> v{terrain.indices[i], terrain.indices[i + 1], terrain.indices[i + 2]};
+            if (v[0] >= count || v[1] >= count || v[2] >= count) continue;
+            if (terrain.cloth[v[0]] && terrain.cloth[v[1]] && terrain.cloth[v[2]]) {
+                cloth[part.material].push_back(i);
+            } else {
+                for (const std::uint32_t k : v) holds[k] = !terrain.cloth[k];
+            }
+        }
+    }
+    struct Piece {
+        assets::Mesh mesh;
+        std::vector<std::uint32_t> triangles;
+        glm::vec3 low{std::numeric_limits<float>::max()}, high{std::numeric_limits<float>::lowest()};
+    };
+    std::vector<Piece> pieces;
+    for (const auto& [material, list] : cloth)
+        for (auto& triangles : assets::joined_pieces(terrain, list)) {
+            Piece piece;
+            piece.mesh.front_ccw = terrain.front_ccw;
+            piece.mesh.materials.push_back(terrain.materials[material]);
+            std::unordered_map<std::uint32_t, std::uint32_t> copy;
+            for (const std::uint32_t t : triangles)
+                for (std::uint32_t k = 0; k < 3; ++k) {
+                    const std::uint32_t v = terrain.indices[t + k];
+                    const auto [entry, fresh] =
+                        copy.try_emplace(v, static_cast<std::uint32_t>(piece.mesh.vertices.size()));
+                    if (fresh) {
+                        piece.mesh.vertices.push_back(terrain.vertices[v]);
+                        piece.low = glm::min(piece.low, terrain.vertices[v].position);
+                        piece.high = glm::max(piece.high, terrain.vertices[v].position);
+                    }
+                    piece.mesh.indices.push_back(entry->second);
+                }
+            assets::MeshPart part;
+            part.index_count = static_cast<std::uint32_t>(piece.mesh.indices.size());
+            piece.mesh.parts.push_back(part);
+            piece.mesh.cloth.assign(piece.mesh.vertices.size(), 1);
+            piece.triangles = std::move(triangles);
+            // Where flag_cloth looks for the bar, and a little past the cloth's sides.
+            const glm::vec3 size = piece.high - piece.low;
+            const float past = 0.35f * glm::length(glm::vec2(size));
+            piece.low = {piece.low.x - past, piece.low.y - past, piece.high.z - 0.15f * size.z};
+            piece.high = {piece.high.x + past, piece.high.y + past, piece.high.z + 0.15f * size.z};
+            pieces.push_back(std::move(piece));
+        }
+    // The terrain's vertices there. The pieces are in squares, as a city has many of both.
+    constexpr float kSquare = 128.0f;
+    const auto square = [](float v) { return static_cast<std::int64_t>(std::floor(v / kSquare)); };
+    const auto key = [](std::int64_t x, std::int64_t y) { return (x << 32) ^ (y & 0xffffffffLL); };
+    std::unordered_map<std::int64_t, std::vector<std::uint32_t>> squares;
+    for (std::uint32_t n = 0; n < pieces.size(); ++n) {
+        const Piece& piece = pieces[n];
+        if (!(std::abs(piece.low.x) + std::abs(piece.low.y) + std::abs(piece.high.x) + std::abs(piece.high.y) < 4e5f) ||
+            piece.high.x - piece.low.x > 4096.0f || piece.high.y - piece.low.y > 4096.0f)
+            continue; // no banner
+        for (auto y = square(piece.low.y); y <= square(piece.high.y); ++y)
+            for (auto x = square(piece.low.x); x <= square(piece.high.x); ++x) squares[key(x, y)].push_back(n);
+    }
+    for (std::size_t v = 0; v < count; ++v) {
+        if (!holds[v]) continue;
+        const glm::vec3& p = terrain.vertices[v].position;
+        if (!(std::abs(p.x) + std::abs(p.y) < 4e5f)) continue;
+        const auto near = squares.find(key(square(p.x), square(p.y)));
+        if (near == squares.end()) continue;
+        for (const std::uint32_t n : near->second)
+            if (glm::all(glm::greaterThanEqual(p, pieces[n].low)) && glm::all(glm::lessThanEqual(p, pieces[n].high))) {
+                pieces[n].mesh.vertices.push_back(terrain.vertices[v]);
+                pieces[n].mesh.cloth.push_back(0);
+            }
+    }
+    out.triangles.assign(terrain.indices.size() / 3, 0);
+    for (const Piece& piece : pieces) {
+        auto flag = flag_cloth(piece.mesh);
+        if (!flag || !flag->hangs) continue; // it is drawn with the terrain, still
+        for (const std::uint32_t t : piece.triangles) out.triangles[t / 3] = 1;
+        out.cloths.push_back(std::move(*flag));
+    }
+    return out;
 }
 
 void wave_flag(const FlagCloth& flag, const glm::mat4& transform, std::span<ZoneGpuVertex> vertices,
