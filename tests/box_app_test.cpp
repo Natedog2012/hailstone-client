@@ -832,7 +832,7 @@ TEST_CASE("box: a line while a box is shown: the box runs it, but the display's 
     // the debug and client hooks.
     for (const char* line : {"/viewport 0 0 800 600", "/loadskin default 1", "/LOADSKIN default", "/showgrass off",
                              "/clearchat", "/map", "/mousespeed 3", "/debug_hudstats", "/perf", " /screenshot",
-                             "/camera", "/foreground"})
+                             "/camera", "/foreground", "/settingsprofiles"})
         CHECK_MESSAGE(home(line) == H::Display, line);
     // The box's: chat, the game's commands, a plugin's or script's, the window's two that change the box, and the
     // windows' commands (its windows are the box's).
@@ -844,6 +844,7 @@ TEST_CASE("box: a line while a box is shown: the box runs it, but the display's 
         CHECK_MESSAGE(home(line) == H::Box, line);
     CHECK(app::display_client_handler("Cmd_viewport"));
     CHECK(app::display_client_handler("Hailstone_camera"));
+    CHECK(app::display_client_handler("Hailstone_settingsprofiles"));
     CHECK_FALSE(app::display_client_handler("Hailstone_finditem"));
     CHECK_FALSE(app::display_client_handler("Cmd_note"));
     // Every handler kept on the display is one of the table's, so a typed word reaches it.

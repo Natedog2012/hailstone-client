@@ -395,6 +395,42 @@ A shared key still in a character's file moves into `hailstone.ini` when the cha
 UI packs' script settings (`ui/settings/<pack>.txt`) are shared too; the window layout is per character
 (`ui-<pack>.txt`).
 
+#### Settings profiles
+
+Open **Settings Profiles** with `/settingsprofiles`, **Options → Interface** in Modern or **More** in Gamepad.
+The window shows the active character and compares saved values with that character's current values.
+
+1. On the first character, choose **New profile**. Expand a category to choose individual settings, enter a
+   name and choose **Save profile**. Names can have up to 48 letters, digits, spaces, underscores or hyphens.
+2. On another character using the same interface, select the saved profile, check the differences and choose
+   **Apply selected**. To copy without saving first, select another character in the same world under
+   **Copy from** and choose **Copy selected**. A quick group remembers which fields to select on this
+   character. A profile remembers their values.
+3. For another client, choose **Share → Create code → Copy code**. In Settings Profiles on the receiving
+   client, choose **Import → Paste code → Preview import**. Check the settings, name the local copy and
+   save it. Applying it is a separate step. Use the same interface pack on both clients.
+
+Codes contain the profile name and selected portable values. Anyone with a code can read it. Choose a
+name you are comfortable sharing. No server or online lookup is involved. A code can carry layout,
+chat routing and filters, selected key bindings, game options, graphics, audio and alerts. Hotbar assignments,
+plain socials, other key bindings and supported add-on window positions stay local. Socials start unchecked.
+Hover to inspect their command lines. A slot occupied by a Lua social cannot be overwritten. Profiles exclude
+scripts, add-on activation, credentials, private chat text and shared client settings. Some graphics changes
+take effect with the usual graphics Apply or the next start.
+
+Under **Triggers**, choose a saved profile and a selection for login, joining or leaving a group, or joining
+or leaving a raid. Each character has one rule per event. Choose **Disabled**, **Ask before applying** or
+**Apply automatically**. Only audio and a limited set of visual options qualify for automatic use.
+**Test saved trigger** opens a preview. Replacing a profile with different settings requires reviewing and
+saving its trigger again. Neither quick groups nor triggers travel in a code. Zoning alone does not replay login,
+and the group and raid the server sends again after each zone-in do not count as joining. Leaving either during a
+zone change is noticed about ten seconds after you arrive.
+
+The library lives under `settings-profiles/<pack>/` in the Hailstone data folder. Each character keeps
+`settings-profiles-<pack>.hsgrp` and the last apply's backup in `settings-profile-backups/<pack>/`.
+**Undo** restores the affected files if they still match the result of that apply. This backup is separate
+from the ones for `/import` and Layout Profiles.
+
 #### Named layout profiles
 
 Open **Layout Profiles** from the Modern EQ menu, **More** or **All Windows** in the Gamepad main menu, or with

@@ -702,6 +702,10 @@ add_library(hailstone_engine STATIC
   src/app/actions_ui_sets.cpp
   src/app/actions_ui_import.cpp
   src/app/character_import_ui.cpp
+  src/app/settings_profile_fields.cpp
+  src/app/settings_profile_session.cpp
+  src/app/settings_profile_store.cpp
+  src/app/settings_profiles_ui.cpp
   src/app/group_ui.cpp
   src/app/social_ui.cpp
   src/ui/social_windows.cpp
@@ -1347,6 +1351,7 @@ target_sources(hailstone PRIVATE src/app/client_app_chat_bubbles.cpp
   src/app/client_app_vulkan.cpp src/app/client_app_portable.cpp
   src/app/zone_viewer.cpp src/app/zone_viewer_vulkan.cpp)
 target_sources(hailstone PRIVATE src/app/client_app_import.cpp)
+target_sources(hailstone PRIVATE src/app/client_app_profiles.cpp)
 target_compile_options(hailstone PRIVATE ${HAILSTONE_WARNINGS})
 # Windows: a Release (or MinSizeRel) client is a GUI program, so no console window opens beside it; main() stays the
 # entry point. Other builds keep the console for the log. Errors that stop a start are shown in a dialog either way
@@ -1997,6 +2002,10 @@ if(HAILSTONE_BUILD_TESTS)
     tests/character_import_transaction_test.cpp
     tests/character_import_test.cpp
     tests/character_import_ui_test.cpp
+    tests/settings_profile_fields_test.cpp
+    tests/settings_profile_session_test.cpp
+    tests/settings_profile_store_test.cpp
+    tests/settings_profiles_ui_test.cpp
     tests/character_look_test.cpp
     tests/clipped_rows_test.cpp
     tests/actions_ui_import_test.cpp

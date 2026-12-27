@@ -1269,6 +1269,11 @@ changes, not flashes), and the packs' small pulses (a trade's accept, a new tell
 
 - **LoadskinWnd** (`/loadskin`): this client's user interfaces, Keep your layout.
 - **LayoutCopyWindow** (`/copylayout`), **VideoModesWindow** (EQ menu; the modern Options' Resolution list does the same).
+- **Settings Profiles** (`/settingsprofiles`) uses a shared native window in both packs. Its source lists and
+  comparison rows are built on demand. The reader thread loads event rules and profile previews, and the file
+  thread commits changes through the character import transaction. The UI receives field IDs, values and
+  labels. Only the client resolves destinations. Codes use a bounded, versioned, compressed snapshot with a
+  checksum and a separate allowlist for portable values. See [Settings profiles](layout.md#settings-profiles).
 - **Import character settings** (`/import`) lists the source INIs, offers direct import or a preview with per-file and per-setting checkboxes, and requires confirmation before replacing existing values or restoring a backup. The preview and overwrite lists draw only the rows in view (`ui/clipped_rows.h`: one frame measures every wrapped row, later ones stand a spacer in for the rest until the width, font or list changes).
 - **NameChangeWnd** / **NameChangePetWnd** / **NameChangeMercWnd** (`/changename`, `/changepetname`, `/changemercname`): one script, `namechange.lua`.
 
