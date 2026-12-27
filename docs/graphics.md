@@ -2566,7 +2566,7 @@ keeps bare). Lines are read in order; the first matching ground line wins.
   A speck of rock in the grass, of up to eight texels (`fill_rock_specks`; some 12 units each in Dranik), grows it too,
   in the colour of the grass round it: it would leave a hole and thin the lawn about it. Paths, pits and larger rocks
   stay bare.
-- `max_slope` (degrees; the Slope Limit option above 45 takes its place, and `/debug_flora_slope` tries another in play, docs/commands.md); `scale <min> <max>` (scattered plants' sizes); `lawn_height <min> <max>` (lawn blades, 1.8
+- `max_slope` (degrees; the Slope Limit option above 45 takes its place); `scale <min> <max>` (scattered plants' sizes); `lawn_height <min> <max>` (lawn blades, 1.8
   to 3 units by default; the grasslands' grow 2.4 to 4).
 - `include <name>`: another file's lines in place. A zone file puts its exceptions first, then `include default`;
   East Commonlands adds desert plants from `commonlands.eqg` on its sand that way. Includes nest four deep at most,
@@ -2665,8 +2665,6 @@ there.
   They splay any way, flat side up, and grow out of the ground one after another (`lawn_fill_growth`), so nothing that
   stood there moves. The zoom is the one asked for, so a wall behind the player does not change the grass
   (`ClientApp::flora_zoom`). Until 2026-12-26 it went by how steeply the camera looked down on each blade.
-
-`/debug_flora_look` tries all four, unsaved, and shows the look before them (not the edges, which are grown) (docs/commands.md).
 
 #### Zone flora: the lawn's blades
 

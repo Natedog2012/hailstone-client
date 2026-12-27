@@ -1381,7 +1381,6 @@ std::optional<int> ClientApp::display_option(std::string_view name) const {
     if (name == "grass_length_far") return grass_length_far_;
     // The Grass preset the sliders match (option_choices "grass_tweaks"), its size Custom.
     if (name == "grass_tweaks") return static_cast<int>(grass_tweak_preset(grass_tweaks()));
-    // The Grass sliders show what is drawn, /debug_flora_look's numbers too.
     if (auto look = lawn_look_; const float* share = render::lawn_look_option(name, look).share)
         return static_cast<int>(std::lround(*share * 100.0f));
     // Hailstone: the tier this computer is (render/graphics_tier.h): 0 Low, 1 Medium, 2 High; Options > Graphics'
@@ -1568,10 +1567,8 @@ bool ClientApp::set_display_option(std::string_view name, int value) {
         save_config_soon();
         return true;
     }
-    if (const auto o = render::lawn_look_option(name, saved_lawn_look_); o.share) {
+    if (const auto o = render::lawn_look_option(name, lawn_look_); o.share) {
         *o.share = std::clamp(static_cast<float>(value) / 100.0f, o.least, o.most);
-        *render::lawn_look_option(name, lawn_look_).share = *o.share;
-        lawn_look_.before = false;
         config_.set_int("display." + std::string(name), static_cast<int>(std::lround(*o.share * 100.0f)));
         save_config_soon();
         return true;
@@ -1608,7 +1605,6 @@ bool ClientApp::set_display_option(std::string_view name, int value) {
     }
     if (name == "grass_slope_limit") {
         grass_slope_limit_ = assets::flora_slope_limit(value);
-        flora_slope_.reset(); // the player's choice now, not /debug_flora_slope's
         config_.set_int("display.grass_slope_limit", grass_slope_limit_);
         save_config_soon();
         return true;

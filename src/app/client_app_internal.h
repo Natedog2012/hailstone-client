@@ -715,41 +715,6 @@ public:
             conn_->ui_message(std::format("[debug_weather_show] {} at intensity {} until /debug_weather_show off{}.",
                                           w->kind == 1 ? "Snow" : "Rain", w->intensity, where));
         });
-        // /debug_flora_slope <degrees> | off: the steepest ground that grows grass, in place of the rules files'
-        // max_slope (assets/zone_flora.h), to find one that looks right. The smoothed ground the grass stands on is
-        // let go of after a zone's load, so the zone is loaded again in place, as after a lost GPU device; that reads
-        // the rules files again too. The player's alone.
-        automation_->hooks().add_command(plugin::Hooks::kClient, "/debug_flora_slope", [this](std::string_view args) {
-            if (!conn_) return;
-            if (!plugin::caller_name().empty())
-                return conn_->ui_message(std::format("[MQ] {}: /debug_flora_slope is the player's", plugin::caller_name()));
-            const auto choice = assets::parse_flora_slope(args);
-            if (!choice)
-                return conn_->ui_message(std::format(
-                    "Usage: /debug_flora_slope <0 to 90 degrees> | off (now {})",
-                    flora_slope_ ? std::format("{:g}", *flora_slope_) : std::string("the rules files' max_slope")));
-            flora_slope_ = choice->degrees;
-            flora_reload_ = true;
-            conn_->ui_message(flora_slope_
-                                  ? std::format("[debug_flora_slope] Grass on ground up to {:g} degrees steep. The zone "
-                                                "is loaded again.", *flora_slope_)
-                                  : std::string("[debug_flora_slope] Back to the rules files' max_slope. The zone is "
-                                                "loaded again."));
-        });
-        // /debug_flora_look: how the lawn leans and thickens on slopes, turns to the camera and fills in under it, and
-        // `before` for the look without those and without its blended colours, to compare from one spot (render::LawnLook). At once: nothing is loaded again.
-        automation_->hooks().add_command(plugin::Hooks::kClient, "/debug_flora_look", [this](std::string_view args) {
-            if (!conn_) return;
-            const auto look = render::parse_lawn_look(args, lawn_look_, saved_lawn_look_);
-            if (look) lawn_look_ = *look;
-            const std::string now = std::format("{}lean {:g} %, thick {:g} %, face {:g} %, fill {:g} %",
-                                                lawn_look_.before ? "before; after is " : "after, ", lawn_look_.lean * 100.0f,
-                                                lawn_look_.thicken * 100.0f, lawn_look_.face * 100.0f,
-                                                lawn_look_.fill * 100.0f);
-            conn_->ui_message(look ? std::format("[debug_flora_look] Showing {}.", now)
-                                   : std::format("Usage: /debug_flora_look before | after | lean <-300-300> | thick <0-1000> "
-                                                 "| face <0-100> | fill <0-700> | reset (now {})", now));
-        });
         // /debug_animinfo: the target's (or your own) model, the clips its bone groups play, the bones left at rest
         // (render::describe_pose) and the bones head tracking turns (a debugging aid of Hailstone's), with whichever
         // renderer draws it.
@@ -3201,18 +3166,13 @@ private:
     // Close Grass Length and Far Grass Length (display.grass_length, display.grass_length_far; percent, render::lawn_length).
     int grass_length_ = GrassTweaks{}.length, grass_length_far_ = GrassTweaks{}.length_far;
     int grass_moss_height_ = GrassTweaks{}.moss_height; // display.grass_moss_height, percent (render::moss_grass_height)
-    // The lawn on slopes and from above: as the Options window's Grass sliders have it, and as drawn now
-    // (/debug_flora_look tries other numbers and the look before, not saved).
-    render::LawnLook saved_lawn_look_, lawn_look_;
-    // /debug_flora_slope: the steepest ground that grows plants, in place of the rules files' max_slope, until `off`
-    // or the client ends; and that the zone is to be loaded again in place to grow by it (frame loop).
-    std::optional<float> flora_slope_;
-    bool flora_reload_ = false;
+    render::LawnLook lawn_look_; // the lawn on slopes and from above (render::kLawnLookOptions)
     // Hailstone's Slope Limit (display.grass_slope_limit, degrees), and the limit the loaded zone's grass was grown by:
-    // where they differ, Apply loads the zone again (Option "apply_graphics").
+    // where they differ, Apply (Option "apply_graphics") has the frame loop load the zone again in place.
     int grass_slope_limit_ = GrassTweaks{}.slope_limit;
     std::optional<float> flora_slope_grown_;
-    std::optional<float> flora_slope_now() const { return assets::flora_max_slope(flora_slope_, grass_slope_limit_); }
+    bool flora_reload_ = false;
+    std::optional<float> flora_slope_now() const { return assets::flora_max_slope(grass_slope_limit_); }
     bool flora_slope_waits() const;
     ZoneParticles::Replacements saved_emitters_; // retain timed changes through a device rebuild
     std::size_t authored_lights_ = 0;

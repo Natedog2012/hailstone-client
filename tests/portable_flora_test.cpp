@@ -105,8 +105,8 @@ TEST_CASE("Portable flora: the Vulkan renderer's plants, lighting, frame and dra
     CHECK(f->texture_count == 1);
     CHECK(f->textures[0].id != 0);
 
-    // /debug_flora_look before: the blades upright again.
-    flora.set_lawn_look({.before = true});
+    // Slope Lean and Face Camera at 0: the blades upright, turned as they grew.
+    flora.set_lawn_look({.lean = 0.0f, .face = 0.0f});
     f = flora.build(view_proj(eye), eye, 12.5, lighting, false, false);
     REQUIRE(f);
     std::memcpy(&push, f->push, sizeof(push));

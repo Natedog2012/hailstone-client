@@ -1467,7 +1467,7 @@ void ClientApp::update_connection() {
         flora_reload_ = false; // grown by it already
     } else if (flora_reload_ && conn_->state() == S::InZone && screen_ == Screen::InGame && player_ready_ &&
                !zone_settling()) {
-        // /debug_flora_slope: the same zone again behind the loading screen, as recover_device loads it.
+        // A new Slope Limit: the same zone again behind the loading screen, as recover_device loads it.
         flora_reload_ = false;
         if (zone_) {
             const std::string name = loaded_zone_name_; // unload_zone clears it

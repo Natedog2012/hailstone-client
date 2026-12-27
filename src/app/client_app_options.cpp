@@ -507,12 +507,12 @@ GrassTweaks ClientApp::grass_tweaks() const {
     now.density = grass_density_;
     now.full_distance = grass_full_distance_;
     now.slope_limit = grass_slope_limit_;
-    now.slope_thickness = percent(saved_lawn_look_.thicken);
+    now.slope_thickness = percent(lawn_look_.thicken);
     now.slope_fade = grass_slope_fade_;
-    now.lean = percent(saved_lawn_look_.lean);
-    now.fill = percent(saved_lawn_look_.fill);
+    now.lean = percent(lawn_look_.lean);
+    now.fill = percent(lawn_look_.fill);
     now.fill_angle = grass_fill_angle_;
-    now.face = percent(saved_lawn_look_.face);
+    now.face = percent(lawn_look_.face);
     now.moss_height = grass_moss_height_;
     now.fade_amount = grass_fade_amount_;
     now.fade_length = grass_fade_length_;
@@ -1351,16 +1351,15 @@ void ClientApp::apply_settings() {
     // Saved before there were two: one density was both.
     grass_density_far_ = render::grass_far_density_percent(
         config_.get_int("display.grass_density_far", unset_density_far(saved("display.grass_density", grass_density_))));
-    saved_lawn_look_ = {.lean = static_cast<float>(grass.lean) / 100.0f,
+    lawn_look_ = {.lean = static_cast<float>(grass.lean) / 100.0f,
                         .thicken = static_cast<float>(grass.slope_thickness) / 100.0f,
                         .face = static_cast<float>(grass.face) / 100.0f,
                         .fill = static_cast<float>(grass.fill) / 100.0f};
     for (const auto name : render::kLawnLookOptions) {
-        const auto o = render::lawn_look_option(name, saved_lawn_look_);
+        const auto o = render::lawn_look_option(name, lawn_look_);
         const int percent = config_.get_int("display." + std::string(name), static_cast<int>(std::lround(*o.share * 100.0f)));
         *o.share = std::clamp(static_cast<float>(percent) / 100.0f, o.least, o.most);
     }
-    lawn_look_ = saved_lawn_look_;
     grass_slope_limit_ = assets::flora_slope_limit(config_.get_int("display.grass_slope_limit", grass.slope_limit));
     grass_fade_amount_ = render::grass_fade_percent(config_.get_int("display.grass_fade_amount", grass.fade_amount));
     grass_fade_length_ = render::grass_fade_percent(config_.get_int("display.grass_fade_length", grass.fade_length));

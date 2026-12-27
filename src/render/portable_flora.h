@@ -32,7 +32,7 @@ public:
     void set_reach(float reach) { selection_.set_reach(reach); }
     float reach() const { return selection_.reach(); }
     void set_density(LawnDensity density) { selection_.set_density(density); }
-    // How the lawn looks on slopes (/debug_flora_look).
+    // How the lawn looks on slopes and from above.
     void set_lawn_look(const LawnLook& look) { selection_.set_lawn_look(look); }
     void set_moss_height(float share) { selection_.set_moss_height(share); }
     void set_length(float full, float far_off) { selection_.set_length(full, far_off); }

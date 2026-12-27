@@ -6,8 +6,6 @@
 #include <cmath>
 
 #include "assets/zone_flora.h"
-#include "core/ascii_case.h"
-#include "core/float_chars.h"
 
 namespace hailstone::render {
 
@@ -121,47 +119,6 @@ float lawn_patch_side(std::uint32_t patch_stride, float d, float wide_at) {
     if (patch_stride >= 4) side += 2.0f * smooth(four - kLawnStrideBand, four, d);
     if (patch_stride >= 8) side += 4.0f * smooth(kLawnFarStart, kLawnFarEnd, d);
     return side * assets::kLawnCell;
-}
-
-std::optional<LawnLook> parse_lawn_look(std::string_view args, const LawnLook& now, const LawnLook& saved) {
-    LawnLook look = now;
-    const auto next = [&]() -> std::string_view {
-        const auto start = args.find_first_not_of(" \t");
-        if (start == std::string_view::npos) return args = {};
-        const auto end = std::min(args.find_first_of(" \t", start), args.size());
-        const std::string_view word = args.substr(start, end - start);
-        args = args.substr(end);
-        return word;
-    };
-    bool any = false;
-    for (std::string_view word = next(); !word.empty(); word = next()) {
-        any = true;
-        if (iequals(word, "before")) look.before = true;
-        else if (iequals(word, "after")) look.before = false;
-        else if (iequals(word, "reset")) look = saved;
-        else {
-            float* const share = iequals(word, "lean")    ? &look.lean
-                                 : iequals(word, "thick") ? &look.thicken
-                                 : iequals(word, "face")  ? &look.face
-                                 : iequals(word, "fill")  ? &look.fill
-                                                          : nullptr;
-            if (!share) return std::nullopt;
-            const std::string_view value = next();
-            float percent = 0.0f;
-            const auto r = float_from_chars(value.data(), value.data() + value.size(), percent);
-            const float most = 100.0f * (share == &look.lean      ? kMaxLawnLean
-                                         : share == &look.thicken ? kMaxLawnThicken
-                                         : share == &look.fill    ? kMaxLawnFill
-                                                                  : 1.0f);
-            const float least = share == &look.lean ? -most : 0.0f;
-            if (r.ec != std::errc() || r.ptr != value.data() + value.size() || !(percent >= least && percent <= most))
-                return std::nullopt;
-            *share = percent / 100.0f;
-            look.before = false;
-        }
-    }
-    if (!any) return std::nullopt;
-    return look;
 }
 
 LawnLookOption lawn_look_option(std::string_view name, LawnLook& look) {

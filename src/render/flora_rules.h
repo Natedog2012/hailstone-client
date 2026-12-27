@@ -131,7 +131,7 @@ inline constexpr int kMinMossHeight = 25;
 inline int moss_grass_height(int percent) { return percent < kMinMossHeight ? kMinMossHeight : percent > 100 ? 100 : percent; }
 
 // How the lawn looks on slopes and from above (Hailstone's own): the Options window's Grass sliders (display.grass_lean,
-// grass_slope_thickness, grass_face and grass_fill, in percent). /debug_flora_look tries others, not saved.
+// grass_slope_thickness, grass_face and grass_fill, in percent).
 struct LawnLook {
     // How far the blades lean with the slope, by its steepness (lawn_slope_angle, shaders/lawn_shape.glsl): 0 upright
     // whatever the ground; over 0 uphill, closer to lying along the ground the steeper it is; under 0 downhill. None on
@@ -147,19 +147,10 @@ struct LawnLook {
     // How many times over the lawn is filled in round the player as the camera zooms out and looks down, with new
     // blades that grow and shrink away again: 0 none (lawn_fill_layers, lawn_fill_view).
     float fill = 3.0f;
-    // The look before all four, and before the patches' colours were blended (FloraInstance::own_color), for comparing.
-    bool before = false;
-    float shown_lean() const { return before ? 0.0f : lean; }
-    float shown_thicken() const { return before ? 0.0f : thicken; }
-    float shown_face() const { return before ? 0.0f : face; }
-    float shown_fill() const { return before ? 0.0f : fill; }
     bool operator==(const LawnLook&) const = default;
 };
 // The lean goes as far under 0.
 inline constexpr float kMaxLawnLean = 3.0f, kMaxLawnThicken = 10.0f, kMaxLawnFill = 7.0f;
-// /debug_flora_look's words over `now`: `before`, `after`, `reset` (to `saved`), `lean <percent>`, `thick <percent>`,
-// `face <percent>` and `fill <percent>` (the last four show the new look), any of them together; nullopt for none or anything else.
-std::optional<LawnLook> parse_lawn_look(std::string_view args, const LawnLook& now, const LawnLook& saved = {});
 // The part of `look` a display option (without its "display.") sets, and the least and most it takes; null for another name.
 struct LawnLookOption {
     float* share = nullptr;

@@ -200,7 +200,7 @@ FloraSelection::Selected FloraSelection::select(const glm::mat4& view_proj, cons
     for (auto& step : lawn_) step.clear();
     std::size_t lawn_count = 0;
     std::uint32_t count = 0;
-    from_ = player_ && !look_.before ? *player_ : camera;
+    from_ = player_ ? *player_ : camera;
     const float reach = reach_;
     const float reach2 = reach * reach;
     const Frustum frustum = frustum_from(view_proj);
@@ -270,17 +270,16 @@ FloraSelection::Selected FloraSelection::select(const glm::mat4& view_proj, cons
                     : span * (p.width / assets::kLawnCell);
                 // Grow tiles in all directions for camera turns. Only visible patches need the draw's
                 // instance budget and up to 735 vertices each at the default density.
-                const float length = look_.before ? 1.0f : lawn_length(past, length_.x, length_.y);
+                const float length = lawn_length(past, length_.x, length_.y);
                 const bool seen = box_in_frustum(frustum, lawn_patch_bounds(p, side, widest_blade, length));
                 if (!seen && !counting_) continue;
                 const float fade = flora_edge_fade(off, lawn_end, fade_);
                 if (fade <= 0.0f) continue;
                 FloraPlant g;
                 g.position_turn = glm::vec4(p.position, 0.0f);
-                // Moss Grass Height; the look before has none.
-                const float moss = look_.before ? 1.0f : 1.0f + (moss_height_ - 1.0f) * p.moss;
+                const float moss = 1.0f + (moss_height_ - 1.0f) * p.moss;
                 g.size = glm::vec4(side, p.height * length * moss * fade * thin, p.slope.x, p.slope.y);
-                g.color = look_.before ? p.own_color : p.color;
+                g.color = p.color;
                 const auto of_255 = [](float share) {
                     return static_cast<std::uint32_t>(std::lround(std::clamp(share, 0.0f, 1.0f) * 255.0f));
                 };
@@ -298,8 +297,8 @@ FloraSelection::Selected FloraSelection::select(const glm::mat4& view_proj, cons
                 put(step);
                 // Steep ground, and round the player as the camera zooms out: the patch again with other blades, the
                 // last time with a share of them. A slope's stand whole out to Slope Fade Distance.
-                const float layers = lawn_slope_layers(p.slope, look_.shown_thicken(), tuning_.slope_start);
-                const float fill = lawn_fill_layers(off, zoom_, look_.shown_fill() * fill_share_,
+                const float layers = lawn_slope_layers(p.slope, look_.thicken, tuning_.slope_start);
+                const float fill = lawn_fill_layers(off, zoom_, look_.fill * fill_share_,
                                                     tuning_.fill_per_zoom, tuning_.fill_zoom);
                 if (layers <= 0.0f && fill <= 0.0f) continue;
                 const auto again = [&](float times, bool filling, float tall) {
@@ -382,11 +381,11 @@ FloraPush FloraSelection::push(const glm::mat4& view_proj, double seconds, doubl
     const double before = std::fmod(seconds_before, 4096.0) <= wrapped ? std::fmod(seconds_before, 4096.0) : wrapped;
     return FloraPush{view_proj, glm::vec4(static_cast<float>(wrapped), static_cast<float>(before), tuning_.far_widening,
                                            tuning_.slope_start),
-                     glm::vec4(0.0f), glm::vec4(curve_, look_.shown_lean()),
+                     glm::vec4(0.0f), glm::vec4(curve_, look_.lean),
                      glm::vec4(static_cast<float>(lawn_lod_blades(0, density_)),
                                static_cast<float>(lawn_lod_blades(1, density_)),
                                static_cast<float>(lawn_lod_blades(2, density_)),
-                               look_.shown_face() + (zone_.native_world ? kNativeLawn : 0.0f))};
+                               look_.face + (zone_.native_world ? kNativeLawn : 0.0f))};
 }
 
 LawnLod FloraSelection::lawn_draw_of(std::size_t step, bool same_eye) const {

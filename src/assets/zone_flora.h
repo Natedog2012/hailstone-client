@@ -120,13 +120,6 @@ ZoneFloraRules parse_zone_flora_rules(std::string_view text, std::vector<std::st
 std::optional<ZoneFloraRules> load_zone_flora_rules(const std::filesystem::path& rules_dir, std::string_view zone,
                                                     bool outdoor, std::string* source = nullptr);
 
-// /debug_flora_slope's argument: the steepest ground that grows plants, in degrees (0 to 90), in place of the rules
-// files' max_slope, or `off` (no value) for theirs; nullopt for anything else.
-struct FloraSlopeChoice {
-    std::optional<float> degrees;
-};
-std::optional<FloraSlopeChoice> parse_flora_slope(std::string_view args);
-
 // The tiles the plants grow by (ZoneFlora::tiles), in units.
 inline constexpr float kZoneFloraTile = 128.0f;
 // The lawn's squares (a patch of blades each), in units: world-aligned, kZoneFloraTile / 40, so a tile holds 40 x 40.
@@ -367,9 +360,9 @@ bool flora_kind_matches(std::string_view kind, std::string_view definition);
 // leaves each zone its file's own; more takes its place.
 inline constexpr int kRulesSlope = 45;
 inline int flora_slope_limit(int degrees) { return degrees < kRulesSlope ? kRulesSlope : degrees > 90 ? 90 : degrees; }
-// What make_zone_flora's `max_slope` is: /debug_flora_slope's `tried` before the option's `limit`.
-inline std::optional<float> flora_max_slope(std::optional<float> tried, int limit) {
-    if (tried || limit <= kRulesSlope) return tried;
+// What make_zone_flora's `max_slope` is for the option's `limit`.
+inline std::optional<float> flora_max_slope(int limit) {
+    if (limit <= kRulesSlope) return std::nullopt;
     return static_cast<float>(flora_slope_limit(limit));
 }
 

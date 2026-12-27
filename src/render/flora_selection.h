@@ -99,7 +99,7 @@ public:
     // How thick the lawn is, near and far off: kMinGrassDensity .. kMaxGrassDensity (render::LawnDensity).
     void set_density(LawnDensity density) { density_ = density; }
     LawnDensity density() const { return density_; }
-    // How the lawn looks on slopes (/debug_flora_look).
+    // How the lawn looks on slopes and from above.
     void set_lawn_look(const LawnLook& look) { look_ = look; }
     // How tall moss grass stands, as a share of other grass (FloraInstance::moss; moss_grass_height).
     void set_moss_height(float share) { moss_height_ = share; }
@@ -120,7 +120,7 @@ public:
     // The rest of its numbers (the finer grass sliders).
     void set_tuning(const LawnTuning& tuning);
     // Where the player stands: the tufts thin by the distance from there, so zooming out
-    // changes nothing round the player and first person costs no more. None: from the camera (as the look before does).
+    // changes nothing round the player and first person costs no more. None: from the camera.
     void set_player(std::optional<glm::vec3> feet) { player_ = feet; }
     // How far the camera is zoomed out, 0 in first person, and the share of the filling layers for how far it looks down
     // (lawn_fill_layers, lawn_fill_view).

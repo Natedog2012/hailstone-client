@@ -1409,8 +1409,8 @@ void grow_lawn(const ZoneFloraGrower::Data& d, const ZoneFloraGrower::Piece& t, 
             patch.position = p;
             patch.width = kLawnCell;
             patch.height = d.rules.lawn_min + (d.rules.lawn_max - d.rules.lawn_min) * lawn_height_noise(q);
-            patch.own_color = under ? 0xff000000u | (texels.lawn_tint(uv, *under) & 0xffffffu) : 0xff3f6b3au;
-            patch.color = !under || d.native_world ? patch.own_color : grass_colour(ground, *under, [&](glm::vec2 o) {
+            const std::uint32_t at_centre = under ? 0xff000000u | (texels.lawn_tint(uv, *under) & 0xffffffu) : 0xff3f6b3au;
+            patch.color = !under || d.native_world ? at_centre : grass_colour(ground, *under, [&](glm::vec2 o) {
                 // The piece's texture mapping carried past its edges, as for +green's majority.
                 const glm::vec2 r = q + o;
                 const float ou = ((r.x - a.x) * (c.y - a.y) - (c.x - a.x) * (r.y - a.y)) / det;
@@ -1614,7 +1614,7 @@ void fill_lone_squares(const ZoneFloraGrower::Data& d, LawnSquares& squares, std
         if (!square_is_open(d, t, b.q, std::nullopt, patch.position, patch.slope, extra, squares.built, tally)) continue;
         patch.width = kLawnCell;
         patch.height = d.rules.lawn_min + (d.rules.lawn_max - d.rules.lawn_min) * lawn_height_noise(b.q);
-        patch.color = patch.own_color = colour_of_light(light / round);
+        patch.color = colour_of_light(light / round);
         patch.moss = moss / round;
         patch.definition = kLawnDefinition;
         out.push_back(patch);
@@ -1866,15 +1866,6 @@ std::optional<ZoneFloraRules> load_zone_flora_rules(const std::filesystem::path&
     return rules;
 }
 
-std::optional<FloraSlopeChoice> parse_flora_slope(std::string_view args) {
-    const auto w = words(args);
-    if (w.size() != 1) return std::nullopt;
-    if (iequals(w[0], "off")) return FloraSlopeChoice{};
-    float degrees = 0.0f;
-    if (!number(w[0], degrees) || degrees < 0.0f || degrees > 90.0f) return std::nullopt;
-    return FloraSlopeChoice{degrees};
-}
-
 bool flora_kind_matches(std::string_view kind, std::string_view definition) {
     if (kind.find('/') != std::string_view::npos) return iequals(kind, definition);
     const auto slash = definition.find('/');
@@ -1929,7 +1920,7 @@ std::optional<ZoneFlora> make_zone_flora(const GameDir& game, const Zone& zone, 
     auto rules = load_zone_flora_rules(rules_dir, zone.name, outdoor, &source);
     if (!rules) return std::nullopt;
     if (max_slope) {
-        log::info("{}: zone flora: ground up to {} degrees steep, not the rules' {} (Slope Limit or /debug_flora_slope)", zone.name,
+        log::info("{}: zone flora: ground up to {} degrees steep, not the rules' {} (Slope Limit)", zone.name,
                   *max_slope, rules->max_slope);
         rules->max_slope = *max_slope;
     }

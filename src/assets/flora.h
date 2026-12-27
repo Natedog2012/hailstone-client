@@ -39,9 +39,6 @@ struct FloraInstance {
     std::uint32_t color = 0xffffffffu;
     std::uint32_t definition = 0;
     glm::vec2 slope{0.0f};
-    // A lawn patch: the ground's colour under its centre alone, `color` being blended with the grass round it
-    // (/debug_flora_look before shows it).
-    std::uint32_t own_color = 0xffffffffu;
     float cover = 1.0f; // a lawn patch (kLawnDefinition): the share of its blades that stand (assets::lawn_edge_cover)
     float moss = 0.0f;  // a lawn patch: how much of the lawn round it stands on mapped moss, for Moss Grass Height
 };

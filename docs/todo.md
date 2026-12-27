@@ -748,8 +748,7 @@ Fog, weather, sky, EQG surfaces, lighting and spell particles are a look-and-fee
 - [ ] **Zone flora, open.**
   - A placed object's roof (a tent, a hut that is an object) still has grass under it.
   - Zones the default suits less well may want files of their own.
-  - A dev-UI view to try rules in a zone and save them (`/debug_flora_slope` tries a slope limit and reads the files
-    again).
+  - A dev-UI view to try rules in a zone and save them.
   - The Default grass preset (docs/graphics.md "Grass Preset"): the frame time on a steep, grassy view (Slope Thickness
     1,000 %, Far End Distance 647, tufts and full squares all the way out), and on a Low or Medium computer.
   - Moss Grass Height, and the Bloodfields, the Causeway and the Wall of Slaughter by their ground maps, in a session.

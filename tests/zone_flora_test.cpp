@@ -707,20 +707,11 @@ TEST_CASE("zone flora: +dark takes darker green, +map what the zone's ground map
     CHECK(grown("ground moss* 0 +map lawn\n") == "1000");
 }
 
-TEST_CASE("zone flora: /debug_flora_slope's angle takes the rules' place") {
-    CHECK(parse_flora_slope("55")->degrees == 55.0f);
-    CHECK(parse_flora_slope(" 47.5 ")->degrees == 47.5f);
-    CHECK(parse_flora_slope("0")->degrees == 0.0f);
-    REQUIRE(parse_flora_slope("OFF"));
-    CHECK_FALSE(parse_flora_slope("off")->degrees);
-    for (const char* bad : {"", "91", "-1", "steep", "45 60", "nan"}) CHECK_FALSE(parse_flora_slope(bad));
-
-    // The option: 45 leaves the rules' own, more takes its place, and /debug_flora_slope goes before it.
-    CHECK_FALSE(flora_max_slope(std::nullopt, 45));
-    CHECK(flora_max_slope(std::nullopt, 60) == 60.0f);
-    CHECK(flora_max_slope(std::nullopt, 500) == 90.0f);
-    CHECK(flora_max_slope(30.0f, 60) == 30.0f);
-    CHECK(flora_max_slope(30.0f, 45) == 30.0f);
+TEST_CASE("zone flora: Slope Limit takes the rules' place") {
+    // 45 leaves the rules' own, more takes its place.
+    CHECK_FALSE(flora_max_slope(45));
+    CHECK(flora_max_slope(60) == 60.0f);
+    CHECK(flora_max_slope(500) == 90.0f);
     CHECK(flora_slope_limit(0) == 45);
     CHECK(flora_slope_limit(72) == 72);
 
@@ -960,8 +951,8 @@ TEST_CASE("zone flora: the grass blends terrain tile colours without wrapping on
                      [&](std::string_view) { return std::optional<Image>(tile); });
     REQUIRE(field.instances.size() == 1600);
     for (const auto& p : field.instances) {
-        if (!filtered) { // before blend_lawn_colours
-            CHECK((p.own_color & 255u) == (p.position.x < 64.f ? 20u : 100u));
+        if (!filtered) { // the nearest texel's, blended some 30 units round, across the wrapped edges too: whole midway
+            if (std::abs(std::abs(p.position.x - 64.0f) - 32.0f) < 3.0f) CHECK((p.color & 255u) == (p.position.x < 64.f ? 20u : 100u));
             continue;
         }
         const float x = std::clamp((p.position.x - 32.0f) / 64.0f, 0.0f, 1.0f);
@@ -1480,8 +1471,6 @@ TEST_CASE("lawn: Close Grass Length and Far Grass Length, evenly between, and th
     heights(2.0f, 2.0f, 2.0f);
     selection.set_length(1.5f, 0.5f);
     heights(3.0f, 2.0f, 1.0f);
-    selection.set_lawn_look({.before = true});
-    heights(2.0f, 2.0f, 2.0f);
     const FloraInstance& patch = zone.flora.instances[0];
     const auto usual = render::lawn_patch_bounds(patch, kLawnCell, 0.3f), longer = render::lawn_patch_bounds(patch, kLawnCell, 0.3f, 2.0f);
     CHECK(longer.max.z - usual.max.z == doctest::Approx(1.1f * 1.08f * 2.0f));
@@ -1913,7 +1902,7 @@ TEST_CASE("lawn: blades lean uphill the more the steeper the ground, or downhill
     for (float t : {0.0f, 0.5f, 1.0f}) {
         CHECK(lawn_slope_angle(0.0f, 3.0f, t) == 0.0f);
         CHECK(lawn_slope_angle(0.0f, -3.0f, t) == 0.0f);
-        CHECK(lawn_slope_angle(1.5f, 0.0f, t) == 0.0f); // the look before
+        CHECK(lawn_slope_angle(1.5f, 0.0f, t) == 0.0f); // Slope Lean at 0
         for (float lean : {-3.0f, 3.0f}) CHECK(lawn_slope_angle(std::tan(glm::radians(19.9f)), lean, t) == 0.0f);
     }
     for (float lean : {-1.0f, 1.0f}) CHECK(lawn_slope_angle(1.0f, lean, 0.0f) == 0.0f); // the root
@@ -1974,14 +1963,14 @@ TEST_CASE("zone flora: +map grows grass over specks of rock in it, not over a pa
     };
     ZoneFlora flora;
     place_zone_flora(zone, parse_zone_flora_rules("ground moss* 0 +green +map lawn\n"), {}, flora, textures);
-    // The patches standing on a block of texels, and that their own colour is the moss's.
+    // The patches standing on a block of texels, and that their colour is the moss's.
     const auto on = [&](float x0, float y0, float n) {
         std::size_t count = 0;
         for (const auto& p : flora.instances) {
             const glm::vec2 t = glm::vec2(p.position) / 12.0f;
             if (t.x < x0 || t.x >= x0 + n || t.y < y0 || t.y >= y0 + n) continue;
             ++count;
-            CHECK((p.own_color & 0xffffffu) == (50u | 60u << 8 | 40u << 16));
+            CHECK((p.color & 0xffffffu) == (50u | 60u << 8 | 40u << 16));
         }
         return count;
     };
@@ -2078,7 +2067,7 @@ TEST_CASE("lawn: new blades fill it in round the player as the camera zooms out,
     CHECK(out[1].flags == (255u | 8u << 8));
     CHECK(out[2].flags == (255u | 9u << 8));
     CHECK(selection.select(view, eye, false, true, std::span(out).first(2), false).total == 2);
-    selection.set_lawn_look({.before = true});
+    selection.set_lawn_look({.fill = 0.0f});
     CHECK(selection.select(view, eye, false, true, out, false).total == 1);
 }
 
@@ -2230,34 +2219,14 @@ TEST_CASE("lawn: its distances count from the player, however far the camera is 
         CHECK(out[drawn.lawn_first[far]].position_turn.x == 100.0f);
         CHECK(selection.frame({}, true, 1).player == glm::vec4(0.0f)); // the shader's
     }
-    // With no player, and in the look before, from the camera.
+    // With no player, from the camera.
     selection.set_player(std::nullopt);
     CHECK(drawn_from({-150.0f, 0.0f, 75.0f}).lawn_count[0] == 0);
     CHECK(selection.frame({}, true, 1).player == glm::vec4(-150.0f, 0.0f, 75.0f, 0.0f));
-    selection.set_player(glm::vec3(0.0f));
-    selection.set_lawn_look({.before = true});
-    CHECK(drawn_from({-150.0f, 0.0f, 75.0f}).lawn_count[0] == 0);
 }
 
-TEST_CASE("lawn: /debug_flora_look's words") {
+TEST_CASE("lawn: each look option sets a part of its own") {
     using render::LawnLook;
-    using render::parse_lawn_look;
-    const LawnLook now{.lean = 2.0f, .thicken = 3.0f, .before = false};
-    auto before = parse_lawn_look("before", now);
-    REQUIRE(before);
-    CHECK(before->before);
-    CHECK(before->shown_lean() == 0.0f);
-    CHECK(before->shown_thicken() == 0.0f);
-    CHECK(before->shown_face() == 0.0f);
-    CHECK(before->shown_fill() == 0.0f);
-    CHECK(parse_lawn_look("fill 700", *before) == LawnLook{.lean = 2.0f, .thicken = 3.0f, .fill = 7.0f});
-    CHECK_FALSE(parse_lawn_look("fill 701", now));
-    CHECK_FALSE(parse_lawn_look("fill", now));
-    CHECK(parse_lawn_look("face 100", *before) == LawnLook{.lean = 2.0f, .thicken = 3.0f, .face = 1.0f});
-    CHECK_FALSE(parse_lawn_look("face 101", now));
-    CHECK(parse_lawn_look("AFTER", *before) == now); // the tuned look comes back
-    CHECK(parse_lawn_look("reset", *before) == LawnLook{});
-    CHECK(parse_lawn_look("reset", *before, now) == now); // to the options'
     // The Grass options: each its own part, named once.
     LawnLook look;
     std::set<float*> parts;
@@ -2270,11 +2239,6 @@ TEST_CASE("lawn: /debug_flora_look's words") {
     }
     CHECK(parts.size() == render::kLawnLookOptions.size());
     CHECK(render::lawn_look_option("grass_density", look).share == nullptr);
-    CHECK(parse_lawn_look("lean 120", *before) == LawnLook{.lean = 1.2f, .thicken = 3.0f});
-    CHECK(parse_lawn_look("lean -300", now) == LawnLook{.lean = -3.0f, .thicken = 3.0f}); // downhill
-    CHECK(parse_lawn_look(" lean 0  thick 1000 ", now) == LawnLook{.lean = 0.0f, .thicken = 10.0f});
-    for (const char* bad : {"", "  ", "lean", "lean x", "lean -301", "thick -1", "lean 301", "thick 1001", "thick nan", "120", "before it"})
-        CHECK_FALSE(parse_lawn_look(bad, now));
 }
 
 TEST_CASE("flora: Fade Out Amount and Length shape how the plants end at the edge, or leave them whole") {
@@ -2356,7 +2320,6 @@ TEST_CASE("lawn: slopes get further layers of blades, steadily more from 20 degr
     patch.definition = kLawnDefinition;
     patch.slope = {std::sqrt(3.0f), 0.0f};
     patch.color = 0xff102030u;
-    patch.own_color = 0xff405060u;
     zone.flora.instances = {patch};
     zone.flora.tiles.push_back({{0.0f, 0.0f}, 0, 1});
     render::FloraSelection selection(zone);
@@ -2390,10 +2353,6 @@ TEST_CASE("lawn: slopes get further layers of blades, steadily more from 20 degr
     // No room for them all: never past the span.
     drawn = selection.select(view, glm::vec3(0.0f), false, true, std::span(out).first(2), false);
     CHECK(drawn.total == 2);
-    selection.set_lawn_look({.before = true});
-    drawn = selection.select(view, glm::vec3(0.0f), false, true, out, false);
-    REQUIRE(drawn.total == 1);
-    CHECK(out[0].color == patch.own_color);
 }
 
 TEST_CASE("lawn: each further layer of a patch has a number of its own, and lawn.vert's distances are the rules'") {
@@ -2481,8 +2440,6 @@ TEST_CASE("lawn: moss is told from other mapped grass, eases into it, and stands
     heights(2.0f, 2.0f, 2.0f);
     selection.set_moss_height(0.6f);
     heights(2.0f, 1.6f, 1.2f);
-    selection.set_lawn_look({.before = true});
-    heights(2.0f, 2.0f, 2.0f);
     CHECK(render::moss_grass_height(0) == render::kMinMossHeight);
     CHECK(render::moss_grass_height(60) == 60);
     CHECK(render::moss_grass_height(999) == 100);
@@ -2734,22 +2691,19 @@ TEST_CASE("zone flora: a lawn patch takes its neighbours' colour, the same acros
     ZoneFlora flora;
     place_zone_flora(zone, parse_zone_flora_rules("ground grass* 0 +green lawn\n"), {}, flora,
                      [&](std::string_view) { return std::optional<Image>(im); });
-    std::map<std::pair<int, int>, std::array<int, 2>> green; // blended, own
+    std::map<std::pair<int, int>, int> green; // the ground's own differs by 110 from texel to texel
     for (const auto& p : flora.instances) {
         const auto channel = [](std::uint32_t c, int k) { return static_cast<int>(c >> (8 * k) & 0xffu); };
         CHECK(channel(p.color, 1) > channel(p.color, 0) + 20); // no path's grey in it
         green[{static_cast<int>(std::floor(p.position.x / kLawnCell)), static_cast<int>(std::floor(p.position.y / kLawnCell))}] =
-            {channel(p.color, 1), channel(p.own_color, 1)};
+            channel(p.color, 1);
     }
     REQUIRE(green.size() > 10000);
-    int worst = 0, worst_own = 0;
+    int worst = 0;
     for (const auto& [at, c] : green)
         for (const auto next : {std::pair{at.first + 1, at.second}, std::pair{at.first, at.second + 1}})
-            if (const auto it = green.find(next); it != green.end()) {
-                worst = std::max(worst, std::abs(c[0] - it->second[0]));
-                worst_own = std::max(worst_own, std::abs(c[1] - it->second[1]));
-            }
-    CHECK(worst_own == 110);
+            if (const auto it = green.find(next); it != green.end())
+                worst = std::max(worst, std::abs(c - it->second));
     CHECK(worst <= 12);
 }
 
