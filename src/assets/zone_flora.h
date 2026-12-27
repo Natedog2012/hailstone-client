@@ -115,9 +115,10 @@ inline constexpr float kZoneFloraTile = 128.0f;
 inline constexpr float kLawnCell = kZoneFloraTile / 40.0f;
 // The lawn tapers where it meets bare ground over this many squares: a patch's height is times
 // lawn_edge_factor(the distance to the nearest bare square's centre, in squares).
-inline constexpr int kLawnEdgeCells = 5;
+inline constexpr int kStockLawnEdgeCells = 3;
+inline constexpr int kLawnEdgeCells = 5; // native worlds, also the maximum margin
 // 0.22 beside bare ground, rising smoothly to 1 at kLawnEdgeCells + 0.5 squares and past.
-float lawn_edge_factor(float squares);
+float lawn_edge_factor(float squares, bool native_world);
 // A lawn patch with fewer of its eight neighbouring squares grown is dropped: a lone tuft of a stray green texel.
 inline constexpr int kLawnMinNeighbours = 3;
 // How far the lawn's height wanders: its value noise's lattice, in units.
@@ -133,7 +134,7 @@ glm::vec2 lawn_cover_offset(glm::vec2 p);
 // The share of a patch's blades that stand (FloraInstance::cover), by the distance to the nearest bare square's centre
 // in squares (as lawn_edge_factor) and a draw of its own for the square at `p`: between 0.04 and 0.46 beside bare
 // ground, all of them at kLawnEdgeCells + 0.5 squares and past, so the lawn's edge frays rather than ending in rows.
-float lawn_edge_cover(float squares, glm::vec2 p);
+float lawn_edge_cover(float squares, glm::vec2 p, bool native_world);
 
 // The most plants one tile grows: a bound for a rules file asking too much (a lawn's tile holds 1,600 patches).
 inline constexpr std::size_t kMaxTileFlora = 65536;

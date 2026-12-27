@@ -174,7 +174,8 @@ rest where it changes nothing: into an output nothing writes, or after the light
 The module makes each pipeline at its first draw, so such a fault shows only in a scene that draws with it. FXC
 compiles some GLSL far worse than glslang and the drivers' SPIR-V compilers: a local array it keeps in indexable
 memory, and a loop over one. The zone's shaders are built for it with `HAILSTONE_FXC`, which writes those spots
-another way for the same picture (the isometric cut's dither from its bits) and leaves their texture slots unmarked as non-uniform where they are the same across a draw: all but
+another way for the same picture (the isometric cut's dither from its bits, the terrain detail's three corners
+without a loop) and leaves their texture slots unmarked as non-uniform where they are the same across a draw: all but
 the ground's detail layers, whose slot comes from each triangle and keeps the mark (`NonUniformResourceIndex`). The register
 layout in `src/render/d3d12/post_pipelines.inc` follows the GLSL bindings. The target ring is drawn the same way, from
 `shaders/target_ring.vert` and `target_ring.frag` (built again with `HAILSTONE_CONVENTIONAL_DEPTH`, since the module's
@@ -688,7 +689,8 @@ of `HAILSTONE_LIGHTING_PLUS`. The following effects require modern lighting.
   surfaces pick up the local colour where no environment map is available.
 - The first two sunlight cascades estimate how far the casting surface is from the receiver with four
   depth samples. The filter radius ranges from 0.72 to 2.3 texels. The far cascades keep their old filter.
-- Modern lighting blends three rotated, offset samples on heightmap terrain at every preset.
+- Stock terrain retains its preset's sampling and original texture gradients.
+  On native heightmaps modern lighting blends three rotated, offset samples at every preset.
   Adjacent triangles share the same samples along their edge. Quarter turns preserve whole texture repeats
   across tiles and turn the filtering gradients with the grain. Two broader scales of colour variation cross
   tile boundaries without changing the coverage masks. Mapped scenery reduces normal contrast in the distance.
@@ -2461,8 +2463,8 @@ plant is 40 bytes to the GPU a frame.
 
 ## Zone flora
 
-Native Hailstone tiles supply PNG colour maps with the same clamped grass tint sampling as generated
-DDS tiles. An ordinary PNG in a stock zone keeps its previous sampling. To compare two Linux Vulkan
+Native Hailstone tiles supply PNG colour maps. Stock S3D and EQG zones keep their original
+grass tint, edge profile and terrain sampling. To compare two Linux Vulkan
 builds on the same GPU, set `EQ_GAME_DIR` and run
 `tools/check_stock_flora.sh <baseline-build> <candidate-build>`. It compares lossless screenshots and
 positive plant counts in Qeynos Hills and Blightfire Moors at frame 900 with the same clock and camera.
@@ -2527,10 +2529,11 @@ there.
 
 - `+green` goes by the majority of five texels round the centre (no speckle); each square goes to exactly one ground
   triangle.
-- A patch takes the ground colour at its centre. On generated EQG tiles it blends the four nearest texels,
+- A patch takes the ground colour at its centre. On native tiles it blends the four nearest texels,
   clamping at the tile edge. Its height wanders slowly over the zone between
   `lawn_height`'s two values (value noise on a 48-unit lattice, `assets::lawn_height_noise`).
-- Beside bare ground (a path, a texture `+green` turns down) the lawn tapers over five squares.
+- Beside bare ground (a path, a texture `+green` turns down) stock grass tapers over three squares.
+  The outer row has 55% height and keeps 25% to 85% of its blades. Native grass tapers over five squares.
   The outer row has 22% height and keeps 4% to 46% of its blades. Smooth noise varies how quickly the grass
   thickens along the verge (`lawn_edge_factor`, `lawn_edge_cover`). Sparse patches widen less at a distance.
 - A patch with fewer than three of its eight neighbours grown (a lone tuft) is dropped.
@@ -2543,7 +2546,7 @@ The vertex shader (`shaders/lawn.vert`) builds each nearby tuft from five triang
 slightly twisted central blade. The other two form shorter shoots that fan out at different angles from roots
 just beside it. This keeps the tufts visible even at 25% density. They sway with the scene's wind
 (`SceneLighting::wind`) and bend away from spawns. Their roots follow the patch's slope.
-Modern lighting uses the ground's red-to-green ratio to bring out straw tones over drier soil.
+In native worlds modern lighting uses the ground's red-to-green ratio to bring out straw tones over drier soil.
 Blade height and shade vary in swaths fixed to the roots, so they stay in place as the wind blows.
 
 `shaders/lawn.frag` gives the blades the ground's hue within a brightness band. Modern lighting picks out a central

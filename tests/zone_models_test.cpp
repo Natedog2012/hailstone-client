@@ -869,6 +869,20 @@ TEST_CASE("zone models: coverage maps stay with their own materials and water sk
     CHECK(bytes() == water);
 }
 
+TEST_CASE("only native terrain uses rotated detail sampling") {
+    assets::Zone zone;
+    zone.terrain.push_back(quad_model(1));
+    auto& m = zone.terrain[0].materials[0];
+    m.eqg_shader = assets::EqgShader::TerrainTile;
+    m.effect.detail_scale.w = 2.0f;
+    SUBCASE("stock") { zone.from_eqg = true; }
+    SUBCASE("native") { zone.native_world = true; }
+    render::ZoneBuild built;
+    REQUIRE(render::build_zone(built, zone, {}, 8));
+    REQUIRE(built.draws.size() == 1);
+    CHECK(built.draws.front().extra.w == (zone.native_world ? -2.0f : 2.0f));
+}
+
 TEST_CASE("terrain masks use data slots only when blending details") {
     assets::Zone zone;
     zone.terrain.push_back(quad_model(1));

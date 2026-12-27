@@ -821,10 +821,11 @@ vec3 terrain_corner(uint slot, ivec2 corner, vec2 uv, vec2 dx, vec2 dy) {
     return ZONE_GRAD(slot, at, terrain_turn(frame, dx), terrain_turn(frame, dy)).rgb;
 }
 
-vec3 terrain_detail(uint slot, vec2 uv) {
-    if (!g_modern && !enhanced() && scene.detail.x < 0.5) return tex(slot, uv).rgb;
+vec3 terrain_detail(uint slot, vec2 uv, bool meadow) {
+    if (!meadow && !enhanced() && scene.detail.x < 0.5) return tex(slot, uv).rgb;
+    // Ease towards broader mips before the far field shimmers. Keep cutout coverage unchanged.
     float far_mix = smoothstep(90.0, 420.0, distance(v_world, scene.camera_pos.xyz));
-    if (g_modern || scene.detail.x > 0.5) {
+    if (meadow) {
         // Equilateral triangles avoid long diagonal bands. Each shared edge
         // samples the same two corners. Rotate the gradients with the UVs.
         vec2 grid = mat2(1.0, 0.0, -0.57735027, 1.15470054) * v_world.xy * 0.083;
@@ -840,6 +841,39 @@ vec3 terrain_detail(uint slot, vec2 uv) {
         return w.x * terrain_corner(slot, cell + ivec2(int(side)), uv, dx, dy) +
                w.y * terrain_corner(slot, cell + ivec2(1, 0), uv, dx, dy) +
                w.z * terrain_corner(slot, cell + ivec2(0, 1), uv, dx, dy);
+    }
+    if (scene.detail.x > 0.5) {
+        // Triangular lattice with shared random offsets at each corner. Use
+        // gradients from the original UVs so crossing a cell never blurs a mip.
+        vec2 grid = v_world.xy * 0.043;
+        vec2 cell = floor(grid), f = fract(grid);
+        float side = step(1.0, f.x + f.y);
+#ifdef HAILSTONE_FXC
+        // The three corners written out (Direct3D 12's build): FXC keeps a loop over a local array, in indexable
+        // memory, at each of this function's places.
+        vec3 w = abs(vec3(1.0 - f.x - f.y, f.x - side, f.y - side));
+        if (side > 0.5) w.yz = w.zy;
+        w *= w;
+        w /= dot(w, vec3(1.0));
+        vec2 dx = dFdx(uv) * exp2(far_mix), dy = dFdy(uv) * exp2(far_mix);
+        const mat2 jitter = mat2(0.273, 0.413, 0.677, 0.317);
+        return w.x * ZONE_GRAD(slot, uv + fract((cell + side) * jitter), dx, dy).rgb +
+               w.y * ZONE_GRAD(slot, uv + fract((cell + vec2(1, 0)) * jitter), dx, dy).rgb +
+               w.z * ZONE_GRAD(slot, uv + fract((cell + vec2(0, 1)) * jitter), dx, dy).rgb;
+#else
+        vec2 corners[3] = vec2[3](cell + side, cell + vec2(1, 0), cell + vec2(0, 1));
+        vec3 w = abs(vec3(1.0 - f.x - f.y, f.x - side, f.y - side));
+        if (side > 0.5) w.yz = w.zy;
+        w *= w;
+        w /= dot(w, vec3(1.0));
+        vec2 dx = dFdx(uv) * exp2(far_mix), dy = dFdy(uv) * exp2(far_mix);
+        vec3 result = vec3(0.0);
+        for (int i = 0; i < 3; ++i) {
+            vec2 shift = fract(corners[i] * mat2(0.273, 0.413, 0.677, 0.317));
+            result += w[i] * ZONE_GRAD(slot, uv + shift, dx, dy).rgb;
+        }
+        return result;
+#endif
     }
     vec3 base = ZONE_SAMPLE_BIAS(slot, uv, far_mix).rgb;
     vec2 rotated = mat2(0.6, 0.8, -0.8, 0.6) * uv * 0.72;
@@ -1270,7 +1304,8 @@ void main() {
     if (mode == 1u) {
         // Terrain_*Detail: rgb = 2 v0 v1 ColorMap (detail blend), a = ColorMap.a.
         vec4 cmap = tex(pc.tex.x, v_uv);
-        int n = int(pc.extra.w + 0.5);
+        bool meadow = g_modern && pc.extra.w < 0.0;
+        int n = int(abs(pc.extra.w) + 0.5);
         vec3 m = n >= 2 ? tex(pc.tex.y, v_uv).rgb : vec3(0.0);
         if (ground_fx && n == 2) m.g += terrain_transfer(m.g, 1.0 - m.g, grain_weight);
         if (ground_fx && n >= 3) {
@@ -1280,16 +1315,16 @@ void main() {
         }
         vec3 detail = vec3(1.0);
         if (n == 1) {
-            detail = terrain_detail(pc.tex.z, v_uv2 * pc.extra.x);
+            detail = terrain_detail(pc.tex.z, v_uv2 * pc.extra.x, meadow);
         } else if (n == 2) {
-            detail = terrain_detail(pc.tex.z, v_uv2 * pc.extra.x) * (1.0 - m.g) + terrain_detail(pc.tex.w, v_uv2 * pc.extra.y) * m.g;
+            detail = terrain_detail(pc.tex.z, v_uv2 * pc.extra.x, meadow) * (1.0 - m.g) + terrain_detail(pc.tex.w, v_uv2 * pc.extra.y, meadow) * m.g;
         } else if (n >= 3) {
-            detail = terrain_detail(pc.tex.z, v_uv2 * pc.extra.x) * m.r + terrain_detail(pc.tex.w, v_uv2 * pc.extra.y) * m.g +
-                     terrain_detail(pc.tex2.x, v_uv2 * pc.extra.z) * m.b;
+            detail = terrain_detail(pc.tex.z, v_uv2 * pc.extra.x, meadow) * m.r + terrain_detail(pc.tex.w, v_uv2 * pc.extra.y, meadow) * m.g +
+                     terrain_detail(pc.tex2.x, v_uv2 * pc.extra.z, meadow) * m.b;
         }
         // Broad patches of lighter, drier ground cross both tile and
         // material boundaries. Keep the overlay's opacity and masks intact.
-        if (g_modern && n > 0) {
+        if (meadow) {
             vec2 p = v_world.xy * 0.0107;
             float broad = value_noise(p + vec2(13.6, 41.9)) - 0.5;
             float local = value_noise(mat2(0.8, 0.6, -0.6, 0.8) * p * 3.71 + broad) - 0.5;
@@ -1412,7 +1447,7 @@ void main() {
         // The land's generated terrain (render/horizon.h): rock on the steep and the high, sand by the water, the edges
         // between broken up by the textures' own light and dark so they do not follow the triangles.
         if ((flags & kLandSplat) != 0u) {
-            if (enhanced() || scene.detail.x > 0.5) t.rgb = terrain_detail(pc.tex.x, v_uv);
+            if (enhanced() || scene.detail.x > 0.5) t.rgb = terrain_detail(pc.tex.x, v_uv, false);
             // The ground's repeat broken up: the texture over itself at a fifteenth of its scale, as a light and dark.
             vec3 ground_average = max(ZONE_LOD(pc.tex.x, v_uv, 14.0).rgb, vec3(0.02));
             t.rgb *= mix(vec3(1.0), clamp(tex(pc.tex.x, v_uv * 0.067).rgb / ground_average, 0.6, 1.5), 0.55);

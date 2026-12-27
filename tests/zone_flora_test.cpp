@@ -806,6 +806,7 @@ TEST_CASE("zone flora: the grass blends terrain tile colours without wrapping on
     Zone zone;
     bool filtered = true;
     SUBCASE("stock heightmap DDS") {
+        filtered = false;
         zone.from_eqg = true;
         zone.terrain.push_back(square("__terrain_test_0_0_c.dds", 128.0f));
     }
@@ -837,8 +838,33 @@ TEST_CASE("zone flora: the grass blends terrain tile colours without wrapping on
     }
 }
 
+TEST_CASE("zone flora: stock lawns keep their three-square edge and original shading") {
+    Zone zone;
+    SUBCASE("classic") {}
+    SUBCASE("heightmap") { zone.from_eqg = true; }
+    zone.terrain.push_back(square("grass.bmp", 128.0f));
+    ZoneFlora flora;
+    place_zone_flora(zone, parse_zone_flora_rules("lawn_height 2 2\nground grass* 0 lawn\n"), {}, flora);
+    REQUIRE(flora.instances.size() == 1600);
+    for (const auto& p : flora.instances) {
+        const auto pos = glm::vec2(p.position);
+        if (pos.x < kLawnCell) {
+            CHECK(p.height == doctest::Approx(1.1f));
+            CHECK(p.cover >= 0.25f);
+            CHECK(p.cover <= 0.85f);
+        }
+        if (pos.x > 3 * kLawnCell && pos.x < 4 * kLawnCell && pos.y > 30 && pos.y < 90) {
+            CHECK(p.height == doctest::Approx(2.0f));
+            CHECK(p.cover == 1.0f);
+        }
+    }
+    CHECK(render::FloraSelection(zone).push(glm::mat4(1.0f), 0, 0).counts.w == 0.0f);
+}
+
 TEST_CASE("zone flora: the lawn tapers where it meets bare ground") {
     Zone zone;
+    zone.native_world = true;
+    CHECK(render::FloraSelection(zone).push(glm::mat4(1.0f), 0, 0).counts.w == 1.0f);
     zone.terrain.push_back(square("grass.bmp", 64.0f)); // 20 x 20 squares inside tile (0, 0)
     for (auto& v : zone.terrain[0].vertices) v.position += glm::vec3(32.0f, 32.0f, 0.0f);
     auto rules = parse_zone_flora_rules("lawn_height 2 2\nground grass* 0 lawn\n");
@@ -853,15 +879,16 @@ TEST_CASE("zone flora: the lawn tapers where it meets bare ground") {
     };
     // Squares 10 .. 29 each way: inside, the whole height; at the edge the least, rising over kLawnEdgeCells.
     CHECK(at(20, 20) == doctest::Approx(2.0f));
-    CHECK(at(10, 20) == doctest::Approx(2.0f * lawn_edge_factor(1.0f)));
-    CHECK(at(10, 10) == doctest::Approx(2.0f * lawn_edge_factor(1.0f)));
-    CHECK(at(11, 20) == doctest::Approx(2.0f * lawn_edge_factor(2.0f)));
+    CHECK(at(10, 20) == doctest::Approx(2.0f * lawn_edge_factor(1.0f, true)));
+    CHECK(at(10, 10) == doctest::Approx(2.0f * lawn_edge_factor(1.0f, true)));
+    CHECK(at(11, 20) == doctest::Approx(2.0f * lawn_edge_factor(2.0f, true)));
     CHECK(at(10 + kLawnEdgeCells, 20) == doctest::Approx(2.0f));
-    CHECK(lawn_edge_factor(1.0f) == doctest::Approx(0.22f));
-    CHECK(lawn_edge_factor(static_cast<float>(kLawnEdgeCells) + 0.5f) == doctest::Approx(1.0f));
-    for (float d = 1.0f; d < 5.0f; d += 0.25f) CHECK(lawn_edge_factor(d + 0.25f) >= lawn_edge_factor(d));
+    CHECK(lawn_edge_factor(1.0f, true) == doctest::Approx(0.22f));
+    CHECK(lawn_edge_factor(static_cast<float>(kLawnEdgeCells) + 0.5f, true) == doctest::Approx(1.0f));
+    for (float d = 1.0f; d < 5.0f; d += 0.25f) CHECK(lawn_edge_factor(d + 0.25f, true) >= lawn_edge_factor(d, true));
     // Across a tile's border too: ground of 256 units over four tiles tapers at its own edge only.
     Zone whole;
+    whole.native_world = true;
     whole.terrain.push_back(square("grass.bmp", 256.0f));
     for (auto& v : whole.terrain[0].vertices) v.position -= glm::vec3(128.0f, 128.0f, 0.0f);
     ZoneFlora full;
@@ -923,17 +950,17 @@ TEST_CASE("zone flora: the lawn's edge under a platform wobbles, and its edges f
     // An edge patch keeps a share of its blades of its own, all of them inside.
     float least = 1.0f, most = 0.0f;
     for (int k = 0; k < 200; ++k) {
-        const float c = lawn_edge_cover(1.0f, {static_cast<float>(k) * kLawnCell + 1.0f, 7.0f});
+        const float c = lawn_edge_cover(1.0f, {static_cast<float>(k) * kLawnCell + 1.0f, 7.0f}, true);
         CHECK(c >= 0.04f);
         CHECK(c <= 0.46f);
         const glm::vec2 pos(static_cast<float>(k) * kLawnCell + 1.0f, 7.0f);
-        CHECK(lawn_edge_cover(2.0f, pos) >= c);
-        CHECK(lawn_edge_cover(4.0f, pos) >= lawn_edge_cover(2.0f, pos));
+        CHECK(lawn_edge_cover(2.0f, pos, true) >= c);
+        CHECK(lawn_edge_cover(4.0f, pos, true) >= lawn_edge_cover(2.0f, pos, true));
         least = std::min(least, c);
         most = std::max(most, c);
     }
     CHECK(most - least > 0.4f);
-    CHECK(lawn_edge_cover(static_cast<float>(kLawnEdgeCells) + 0.5f, {3.0f, 5.0f}) == doctest::Approx(1.0f));
+    CHECK(lawn_edge_cover(static_cast<float>(kLawnEdgeCells) + 0.5f, {3.0f, 5.0f}, true) == doctest::Approx(1.0f));
     std::size_t frayed = 0;
     for (const auto& p : flora.instances)
         if (p.cover < 1.0f) ++frayed;

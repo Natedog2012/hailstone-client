@@ -2001,7 +2001,11 @@ bool build_zone(ZoneBuild& prep, const assets::Zone& zone, const ZoneRenderOptio
         if (look.eqg_shader == assets::EqgShader::LavaH) d.surface |= kEnergy;
         if (look.eqg_shader == assets::EqgShader::AddAlpha) d.surface |= kAdditiveGlow;
         switch (d.mode) {
-        case kTerrainTile: d.extra = e.detail_scale; break;
+        case kTerrainTile:
+            d.extra = e.detail_scale;
+            // The sign of the detail layer count selects native terrain sampling (zone.frag).
+            if (zone.native_world) d.extra.w = -d.extra.w;
+            break;
         case kRegionTerrain: d.param_z = e.coverage_scale; break;
         case kWater:
             d.extra = {e.fresnel_bias, e.fresnel_power, e.uv_scale, e.reflection_amount};

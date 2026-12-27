@@ -17,7 +17,7 @@ layout(push_constant) uniform Push {
     vec4 time; // x seconds, y the last frame's (the motion's)
     vec4 lod;    // x this draw's blades, y segments, z kLawnCell, w kLawnBladeWidth
     vec4 curve;  // x kLawnFull, y kLawnNear, z kLawnMid
-    vec4 counts; // xyz kLawnLods' blades at Grass Density (render::lawn_lod_blades)
+    vec4 counts; // w selects native meadow shading, xyz kLawnLods' blades at Grass Density (render::lawn_lod_blades)
 } pc;
 
 // render/scene_lighting.h SceneLighting.
@@ -209,7 +209,7 @@ void main() {
         v_shade *= 0.8 + 0.24 * stature;
     }
     v_ground = unpackUnorm4x8(i_color).rgb;
-    if (frame.classic.w > 0.5) {
+    if (frame.classic.w > 0.5 && pc.counts.w > 0.5) {
         // Root-space colour and stature persist through wind and LOD changes.
         float ripple = sin(dot(root.xy, vec2(0.27, -0.19)) + comb);
         float swath = 0.5 + 0.32 * sin(dot(root.xy, vec2(0.052, 0.097)) + comb) + 0.18 * ripple;

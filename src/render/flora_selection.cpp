@@ -224,7 +224,9 @@ FloraSelection::Selected FloraSelection::select(const glm::mat4& view_proj, cons
                 // At the verge a wide patch could spill across a road. Limit
                 // expansion as cover falls away, keeping full width in a field.
                 const float span = lawn_patch_side(own, dist);
-                const float side = p.width * (1.0f + (span / assets::kLawnCell - 1.0f) * p.cover);
+                const float side = zone_.native_world
+                    ? p.width * (1.0f + (span / assets::kLawnCell - 1.0f) * p.cover)
+                    : span * (p.width / assets::kLawnCell);
                 // Grow tiles in all directions for camera turns. Only visible patches need the draw's
                 // instance budget and up to 735 vertices each at the default density.
                 if (!box_in_frustum(frustum, lawn_patch_bounds(p, side, widest_blade))) continue;
@@ -303,7 +305,7 @@ FloraPush FloraSelection::push(const glm::mat4& view_proj, double seconds, doubl
                      glm::vec4(0.0f), glm::vec4(kLawnFull, kLawnNear, kLawnMid, 0.0f),
                      glm::vec4(static_cast<float>(lawn_lod_blades(0, density_)),
                                static_cast<float>(lawn_lod_blades(1, density_)),
-                               static_cast<float>(lawn_lod_blades(2, density_)), 0.0f)};
+                               static_cast<float>(lawn_lod_blades(2, density_)), zone_.native_world ? 1.0f : 0.0f)};
 }
 
 LawnLod FloraSelection::lawn_draw_of(std::size_t step, bool same_eye) const {

@@ -3,9 +3,9 @@
 ## Unreleased
 - Hailstone can load native `.hszone` worlds with tiled ground, GLB scenery and actors, maps and ambient sound. Existing S3D and EQG zones keep their own terrain, models, sound and maps.
 - Vulkan draws distant trees in dense EQG forests with fewer triangles while preserving nearby foliage and wind.
-- Modern grass grows in uneven swaths with warmer straw colours on dry ground.
-- Modern lighting breaks up repeating patterns on heightmap terrain. Roads and open fields vary in grain and colour across the landscape.
-- Grass thins gradually along paths and bare ground. Flora Distance now reaches 2,400 units, with lower detail beyond 1,200. Existing settings stay the same.
+- In native worlds, modern grass grows in uneven swaths with warmer straw colours on dry ground.
+- Modern lighting breaks up repeating patterns on native heightmap terrain. Roads and open fields vary in grain and colour across the landscape.
+- Grass thins gradually along paths and bare ground in native worlds. Flora Distance now reaches 2,400 units, with lower detail beyond 1,200. Existing settings stay the same.
 - The zone viewer now draws lamp shadows on portable renderers that support them, including OpenGL and WebGL 2. Previously it ignored `--light-shadows`.
 - OpenGL and WebGL 2 reuse lighting and motion textures and skip redundant graphics calls when drawing zones, objects and characters.
 - Vulkan: replacing the swapchain for a window resize or a vertical sync change no longer waits for the whole graphics device, so a slow upload cannot turn it into a device-lost error. A swapchain whose out-of-date frame the driver never finishes presenting no longer holds up other replacements; the renderer restarts only once more than twelve such chains would be quarantined.
