@@ -169,6 +169,9 @@ TEST_CASE("graphics tier: a small computer from before the far grass had numbers
     complete_tier_grass(c);
     CHECK(c.get_int("display.grass_far_end", 0) == 400);
     CHECK(c.get_int("display.grass_full_distance", 0) == 40);
+    CHECK(c.get_int("display.grass_slope_thickness", -1) == 0); // Default's 1000 % and its fill are for High
+    CHECK(c.get_int("display.grass_slope_limit", 0) == 45);
+    CHECK(c.get_int("display.grass_fill", -1) == 0);
     CHECK(c.get_int("display.grass_density_far", 0) == 60); // the player's
     CHECK_FALSE(c.get("display.grass"));
     // The player's own density, the player's own end, and a High computer: nothing is added.

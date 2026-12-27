@@ -1349,7 +1349,10 @@ void ClientApp::apply_settings() {
     flora_reach_ = std::clamp(static_cast<float>(config_.get_int("display.flora_distance", static_cast<int>(render::kFloraReach))),
                               render::kFloraReach, render::kMaxFloraReach);
     // What is not saved is the Default preset's (app/grass_tweaks.h), but for a Low or Medium computer's own.
+    const bool had_grass_end = config_.get("display.grass_far_end").has_value();
     render::complete_tier_grass(config_);
+    // Only in a character's file: hailstone.ini's mark would be copied into the files of characters not yet looked at.
+    if (!config_.character_path().empty()) keep_grass_reach(config_, had_grass_end);
     constexpr GrassTweaks grass;
     grass_density_ = render::grass_density_percent(config_.get_int("display.grass_density", grass.density));
     grass_density_far_ = render::grass_far_density_percent(config_.get_int("display.grass_density_far", grass.density_far));

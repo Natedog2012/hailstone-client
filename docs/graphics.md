@@ -2492,8 +2492,12 @@ Distance. It shows the first preset they match, or Custom. A preset chosen over 
 `display.grass_custom`, and choosing Custom brings them back.
 Default is what a slider that is not saved has, and choosing it takes the saved ones away rather than saving its numbers
 (`app::follow_default_grass`). So a later version's Default reaches everyone on it, and the sliders a Custom player never
-moved. Saved numbers that are all Default's count as Default. Low and Medium save their own densities, full distance and
-far end (`render::complete_tier_grass` adds the later ones for a computer found before they existed).
+moved. Saved numbers that are all Default's count as Default. Low and Medium save their own densities, full distance,
+far end, slope limit, slope thickness and fill (`render::complete_tier_grass` adds the later ones for a computer found
+before they existed).
+
+Flora Distance was the lawn's reach too before Far End Distance. A character's saved one beyond Default's far end, up to
+2,400 units, becomes its Far End Distance, once (`app::keep_grass_reach`; `display.grass_reach_kept` marks it done).
 
 | | Default | Old |
 |---|---|---|
@@ -2521,7 +2525,7 @@ far end (`render::complete_tier_grass` adds the later ones for a computer found 
 Old is as much grass as there was before the sliders, not the old picture: the blended colours, the filled gaps, the
 whole edges at walls and the thinning from the player stay. The presets differ in Slope Limit, so a change between them
 needs Apply for that part. Low and Medium computers are given a Close Grass Distance of 40
-("Detected settings"), and so do those whose tier was found before that was part of it.
+and Old's Slope Limit, Slope Thickness and Fill Amount ("Detected settings"), and so do those whose tier was found before that was part of it.
 
 Blades are made in the vertex shader: memory is the same at any density; GPU time roughly doubles from 100 to 300 %.
 
@@ -5974,6 +5978,10 @@ Options > Graphics & Display notes that FSR 3.1 and frame generation are slow.
 | `display.grass_density` | 50 | 75 |
 | `display.grass_density_far` | 50 | 75 |
 | `display.grass_full_distance` | 40 | 40 |
+| `display.grass_far_end` | 400 | 400 |
+| `display.grass_slope_thickness` | 0 | 0 |
+| `display.grass_slope_limit` | 45 | 45 |
+| `display.grass_fill` | 0 | 0 |
 | `display.tree_detail` | 50 | (default) |
 | `display.upscaler` | off | (kept) |
 | `display.frame_gen` | 0 | (kept) |
@@ -6101,7 +6109,7 @@ labels.
 | `display.grass_slope_fade` | units, 0 .. 1000 | 106 | how far from the player the grass Slope Thickness adds stands whole, gone 120 units past it (Slope Fade Distance; `render::lawn_layer_fade`) |
 | `display.grass_moss_height` | percent, 25 .. 100 | 100 | how tall the lawn stands on mapped moss (Moss Grass Height; `FloraInstance::moss`) |
 | `display.grass_far_start` | units, 50 .. 600 | 90 | where the lawn has thinned to its far density (Far Start Distance) |
-| `display.grass_far_end` | units, 50 .. 2400 | 647 (Low and Medium save 400) | how far from the player the lawn is drawn (Far End Distance) |
+| `display.grass_far_end` | units, 50 .. 2400 | 647 (Low and Medium save 400; a longer saved Flora Distance carries over once) | how far from the player the lawn is drawn (Far End Distance) |
 | `display.grass_wide_squares` .. `display.grass_fill_zoom` | see there | see there | the ten finer grass numbers (Radial flora: distance and density) |
 | `display.grass_length` | percent, 25 .. 200 | 109 | how tall the lawn stands near the player (Close Grass Length) |
 | `display.grass_length_far` | percent, 25 .. 200 | 147 | the same from Far Start Distance on (Far Grass Length) |
