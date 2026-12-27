@@ -804,7 +804,19 @@ TEST_CASE("zone flora: the lawn is an even carpet, one patch per square, without
 
 TEST_CASE("zone flora: the grass blends terrain tile colours without wrapping onto the opposite edge") {
     Zone zone;
-    zone.terrain.push_back(square("__terrain_test_0_0_c.dds", 128.0f));
+    bool filtered = true;
+    SUBCASE("stock heightmap DDS") {
+        zone.from_eqg = true;
+        zone.terrain.push_back(square("__terrain_test_0_0_c.dds", 128.0f));
+    }
+    SUBCASE("native colour tile") {
+        zone.native_world = true;
+        zone.terrain.push_back(square("__terrain_0_0_c.png", 128.0f));
+    }
+    SUBCASE("a PNG with the same name in a stock zone keeps nearest sampling") {
+        filtered = false;
+        zone.terrain.push_back(square("__terrain_0_0_c.png", 128.0f));
+    }
     for (auto& v : zone.terrain[0].vertices) v.uv = glm::vec2(v.position) / 128.0f;
     Image tile;
     tile.width = tile.height = 2;
@@ -816,6 +828,10 @@ TEST_CASE("zone flora: the grass blends terrain tile colours without wrapping on
                      [&](std::string_view) { return std::optional<Image>(tile); });
     REQUIRE(field.instances.size() == 1600);
     for (const auto& p : field.instances) {
+        if (!filtered) {
+            CHECK((p.color & 255u) == (p.position.x < 64.f ? 20u : 100u));
+            continue;
+        }
         const float x = std::clamp((p.position.x - 32.0f) / 64.0f, 0.0f, 1.0f);
         CHECK(static_cast<float>(p.color & 255u) == doctest::Approx(20.0f + x * 80.0f).epsilon(0.001));
     }

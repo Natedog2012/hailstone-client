@@ -2434,6 +2434,13 @@ plant is 40 bytes to the GPU a frame.
 
 ## Zone flora
 
+Native Hailstone tiles supply PNG colour maps with the same clamped grass tint sampling as generated
+DDS tiles. An ordinary PNG in a stock zone keeps its previous sampling. To compare two Linux Vulkan
+builds on the same GPU, set `EQ_GAME_DIR` and run
+`tools/check_stock_flora.sh <baseline-build> <candidate-build>`. It compares lossless screenshots and
+positive plant counts in Qeynos Hills and Blightfire Moors at frame 900 with the same clock and camera.
+It uses temporary settings and deletes the captures afterwards.
+
 Hailstone's own: classic zones get grass without changing their files (`assets/zone_flora.h`, `display.zone_flora`).
 The plants join `Zone::flora` with the EQG zones' radial flora (/showgrass hides them, Flora Distance sets their
 reach): a lawn the client builds itself, no game asset, with donor EQG archives' plants scattered over it.

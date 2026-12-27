@@ -229,10 +229,11 @@ std::unique_ptr<PreparedZone> prepare_viewer_zone(render::VkContext& vk, const O
     in.options.terrain_cache = app::terrain_cache_path("viewer", opts.zone);
     in.options.light_shadow_keys = true; // render::plan_point_shadows shadows this zone's lights
     ZonePrepareHooks hooks;
-    const int time_type = opts.time_type >= 0 ? opts.time_type : (opts.sky > 0 ? 1 : 0); // as viewer_fog_input
-    const bool outdoor = time_type == 1 || time_type == 2 || time_type == 5;
     if (opts.modern && !opts.no_grass)
-        hooks.land_ready = [&](PreparedZone& p) { p.start_flora(game, platform::flora_dir(), outdoor); };
+        hooks.land_ready = [&](PreparedZone& p) {
+            const auto time_type = viewer_fog_input(opts, p.loaded).time_type;
+            p.start_flora(game, platform::flora_dir(), time_type == 1 || time_type == 2 || time_type == 5);
+        };
     const auto began = std::chrono::steady_clock::now();
     std::unique_ptr<PreparedZone> prepared;
     if (opts.zone_ahead_ms >= 0) {
@@ -365,9 +366,10 @@ int run_scene_viewer(const render::SceneApi& pipeline, Options& opts, std::uniqu
 
     // Without a server: --zone-fog's OP_NewZone values, else the client's no-fog fallback (no fog clips:
     // 500/600 grey, density 0, so nothing fogs). The fog then runs per frame as in game (game::SceneFog).
-    auto viewer_fog = viewer_fog_input(opts);
+    auto viewer_fog = viewer_fog_input(opts, zone.get());
+    const bool show_sky = viewer_sky(opts, zone.get());
     game::SceneFog scene_fog;
-    scene_fog.set_zone(viewer_fog, opts.sky > 0);
+    scene_fog.set_zone(viewer_fog, show_sky);
     game::ViewDistance view = game::compute_view_distance(viewer_fog, opts.clip_plane);
     std::uint8_t camera_region = 0;
     if (zone_renderer) {
@@ -381,13 +383,14 @@ int run_scene_viewer(const render::SceneApi& pipeline, Options& opts, std::uniqu
     auto sky_clock = viewer_clock(opts);
     const auto make_sky = [&] {
         sky_renderer.reset();
-        if (auto sky = assets::load_sky(open_game_dir(opts.game_dir, opts.classic_dir), opts.sky))
-            sky_renderer = render::make_scene_resource<render::SkyRenderer>(vk, *sky, shader_dir, &sky_game, opts.zone);
+        const auto* source = zone->native_world ? nullptr : &sky_game;
+        if (auto sky = assets::load_zone_sky(source, opts.sky))
+            sky_renderer = render::make_scene_resource<render::SkyRenderer>(vk, *sky, shader_dir, source, opts.zone);
         if (sky_renderer) sky_renderer->set_time_scale(opts.sky_timescale);
         else
             log::warn("sky {} not found in sky.s3d", opts.sky);
     };
-    if (zone && opts.sky > 0) make_sky();
+    if (zone && show_sky) make_sky();
     app::ViewerWeather weather;
     const auto& weather_look = weather.look();
     render::HazeBlend haze_blend;
@@ -568,7 +571,7 @@ int run_scene_viewer(const render::SceneApi& pipeline, Options& opts, std::uniqu
         ambient_blend.reset();
         world_detail = render::WorldDetail{};
         scene_fog = game::SceneFog{};
-        scene_fog.set_zone(viewer_fog, opts.sky > 0);
+        scene_fog.set_zone(viewer_fog, show_sky);
         view = game::compute_view_distance(viewer_fog, opts.clip_plane);
         camera_region = 0;
         if (zone_renderer) {

@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Hailstone can load native `.hszone` worlds with tiled ground, GLB scenery and actors, maps and ambient sound. Existing S3D and EQG zones keep their own terrain, models, sound and maps.
 - Vulkan draws distant trees in dense EQG forests with fewer triangles while preserving nearby foliage and wind.
 - Modern grass grows in uneven swaths with warmer straw colours on dry ground.
 - Modern lighting breaks up repeating patterns on heightmap terrain. Roads and open fields vary in grain and colour across the landscape.

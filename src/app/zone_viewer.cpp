@@ -140,14 +140,24 @@ void position_camera(hailstone::render::FlyCamera& camera, const hailstone::asse
 }
 
 // The same zone, camera, materials, characters and UI drive all modules.
-hailstone::game::ZoneFogInput viewer_fog_input(const Options& opts) {
+bool viewer_sky(const Options& opts, const hailstone::assets::Zone* zone) {
+    return opts.sky > 0 && !(zone && zone->native_world && zone->look && zone->look->sky == 0);
+}
+
+hailstone::game::ZoneFogInput viewer_fog_input(const Options& opts, const hailstone::assets::Zone* zone) {
     using namespace hailstone;
     game::ZoneFogInput viewer_fog = opts.zone_fog.value_or(game::ZoneFogInput{});
+    if (!opts.zone_fog && zone && zone->native_world && zone->look) {
+        viewer_fog.fog_color = zone->look->fog_color;
+        viewer_fog.fog_minclip = viewer_fog.minclip = zone->look->fog_near;
+        viewer_fog.fog_maxclip = viewer_fog.maxclip = zone->look->fog_far;
+        viewer_fog.fog_density = zone->look->fog_density;
+    }
     if (opts.fog) {
         viewer_fog.fog_minclip = opts.fog->x;
         viewer_fog.fog_maxclip = opts.fog->y;
     }
-    viewer_fog.time_type = static_cast<std::uint8_t>(opts.time_type >= 0 ? opts.time_type : (opts.sky > 0 ? 1 : 0));
+    viewer_fog.time_type = static_cast<std::uint8_t>(opts.time_type >= 0 ? opts.time_type : (viewer_sky(opts, zone) ? 1 : 0));
     return viewer_fog;
 }
 
@@ -216,9 +226,10 @@ int run_portable_viewer(const Options& opts, hailstone::render::RendererChoice& 
         Workers() { core::set_workers(&pool); }
         ~Workers() { core::set_workers(nullptr); }
     } workers;
-    const auto viewer_fog = viewer_fog_input(opts);
+    const auto viewer_fog = viewer_fog_input(opts, zone.get());
+    const bool show_sky = viewer_sky(opts, zone.get());
     game::SceneFog scene_fog;
-    scene_fog.set_zone(viewer_fog, opts.sky > 0);
+    scene_fog.set_zone(viewer_fog, show_sky);
     std::uint8_t camera_region = 0;
     auto sky_clock = viewer_clock(opts);
     auto scene_options = opts.scene;
@@ -279,10 +290,11 @@ int run_portable_viewer(const Options& opts, hailstone::render::RendererChoice& 
         assets::release_drawn_ground(*zone); // the scene and the flora have read it
         if (opts.modern && outdoor && !opts.no_horizon && !scene->draws_itself())
             horizon = std::make_unique<render::PortableHorizon>(*renderer, *zone, !opts.no_land_trees);
-        if (opts.sky > 0) {
+        if (show_sky) {
             auto sky_game = open_game_dir(opts.game_dir, opts.classic_dir);
-            if (auto layers = assets::load_sky(sky_game, opts.sky)) {
-                sky = std::make_unique<render::PortableSky>(*renderer, *layers, &sky_game, opts.zone);
+            const auto* source = zone->native_world ? nullptr : &sky_game;
+            if (auto layers = assets::load_zone_sky(source, opts.sky)) {
+                sky = std::make_unique<render::PortableSky>(*renderer, *layers, source, opts.zone);
                 sky->set_time_scale(opts.sky_timescale);
             } else {
                 log::warn("sky {} not found in sky.s3d", opts.sky);

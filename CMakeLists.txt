@@ -178,6 +178,8 @@ add_library(hailstone_runtime SHARED
   src/assets/eqg.cpp
   src/assets/eqg_character.cpp
   src/assets/eqg_zone.cpp
+  src/core/zip_read.cpp
+  src/assets/native_zone.cpp
   src/assets/flora.cpp
   src/assets/client_scene.cpp
   src/assets/gltf_mesh.cpp
@@ -402,7 +404,6 @@ add_library(hailstone_engine STATIC
   src/core/jpeg_write.cpp
   src/core/vp8_encode.cpp
   src/core/webm_write.cpp
-  src/core/zip_read.cpp
   src/core/addon_index.cpp
   src/core/server_index.cpp
   src/core/changelog.cpp
@@ -2456,6 +2457,7 @@ if(HAILSTONE_BUILD_TESTS)
     tests/pack_seal_test.cpp
     tests/animation_pack_install_test.cpp
     tests/gltf_mesh_test.cpp
+    tests/native_zone_test.cpp
     tests/client_scene_test.cpp
     tests/actor_glows_test.cpp
     tests/drawn_actors_test.cpp

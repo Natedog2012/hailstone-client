@@ -139,7 +139,7 @@ GpuInstance make_instance(const glm::mat4& m, const glm::vec4& tint) {
 std::unordered_set<const assets::Placement*> duplicate_props(const assets::Zone& zone) {
     using Prop = const assets::Placement*;
     std::unordered_set<Prop> duplicates;
-    if (!zone.from_eqg || zone.terrain.empty() || !zone.terrain.front().heightmap_terrain) return duplicates;
+    if (!(zone.from_eqg || zone.native_world) || zone.terrain.empty() || !zone.terrain.front().heightmap_terrain) return duplicates;
     auto hash = [](Prop p) {
         auto h = std::hash<std::string>{}(p->actor);
         for (int c = 0; c < 4; ++c)
@@ -603,8 +603,8 @@ bool build_zone(ZoneBuild& prep, const assets::Zone& zone, const ZoneRenderOptio
     };
     std::vector<LandTri> land_tris;
     const auto& pack = assets::texture_overrides();
-    const bool classic_ground = options.classic_ground && !zone.from_eqg && pack.size() == 0;
-    const bool layer_trees = options.classic_canopy && !zone.from_eqg && pack.size() == 0;
+    const bool classic_ground = options.classic_ground && !(zone.from_eqg || zone.native_world) && pack.size() == 0;
+    const bool layer_trees = options.classic_canopy && !(zone.from_eqg || zone.native_world) && pack.size() == 0;
     std::unordered_map<const assets::Mesh*, ClassicCanopy> canopies;
     std::size_t layered_crowns = 0;
     std::size_t plants = 0;
@@ -995,7 +995,7 @@ bool build_zone(ZoneBuild& prep, const assets::Zone& zone, const ZoneRenderOptio
             const auto& source = mesh->second;
             // Only dense, repeated EQG vegetation warrants extra texture slots. Bound the
             // bake cost and leave replacements and per-placement lighting untouched.
-            const bool tree = zone.from_eqg && source.materials.size() <= 4 && it->second.size() >= 128 &&
+            const bool tree = (zone.from_eqg || zone.native_world) && source.materials.size() <= 4 && it->second.size() >= 128 &&
                               source.indices.size() >= 900 && source.indices.size() <= 12000 &&
                               far_trees.size() < 16 && pack.size() == 0 &&
                               it->second.front()->vertex_colors.empty() && is_plant(actor, source);
@@ -1044,7 +1044,7 @@ bool build_zone(ZoneBuild& prep, const assets::Zone& zone, const ZoneRenderOptio
         if (duplicates.contains(&p) || shared_props.contains(p.actor)) continue;
         auto it = zone.objects.find(p.actor);
         if (it == zone.objects.end()) { ++missing_objects; continue; }
-        const bool willow = !zone.from_eqg && floating_willow(zone.name, p.actor, glm::vec3(p.transform[3]));
+        const bool willow = !(zone.from_eqg || zone.native_world) && floating_willow(zone.name, p.actor, glm::vec3(p.transform[3]));
         // A replacement model (assets/model_overrides.h): the placement's baked light is one colour per vertex of the
         // game's mesh, so the replacement takes their average (its shade, not its gradient), times its own vertex
         // colours (a generated tree's shade inside its crown).
@@ -2035,7 +2035,7 @@ bool build_zone(ZoneBuild& prep, const assets::Zone& zone, const ZoneRenderOptio
         if (d.mode == kClassic && d.pass == Pass::Opaque && d.alpha_ref <= 0 && d.liquid == Liquid::None &&
             d.instanced == 0 && !d.moving && key.frames.size() == 1 && zone_surface::natural_ground(key.frames.front()))
             d.surface |= zone_surface::kNaturalGround;
-        if ((options.classic_detail || options.classic_relief) && !zone.from_eqg && pack.size() == 0 &&
+        if ((options.classic_detail || options.classic_relief) && !(zone.from_eqg || zone.native_world) && pack.size() == 0 &&
             key.eqg == assets::EqgShader::None && d.lit && d.pass == Pass::Opaque && d.alpha_ref <= 0 &&
             d.liquid == Liquid::None && (!d.instanced || models[d.instanced - 1].static_prop) && !d.distant &&
             !d.flame && key.frames.size() == 1 && d.frame_slots.front() != 0 && d.maps == 0 &&

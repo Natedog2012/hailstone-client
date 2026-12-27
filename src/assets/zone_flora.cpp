@@ -889,7 +889,7 @@ ZoneFloraGrower::ZoneFloraGrower(const Zone& zone, const ZoneFloraRules& rules,
     // A texture read once, scaled down, and how much of it +green (or +greenish) takes.
     auto read_ground = [&](const std::string& tex, const ZoneFloraRules::Ground& rule) {
         Data::Ground g;
-        g.terrain_tile = tex.starts_with("__terrain_") && tex.ends_with("_c.dds");
+        g.terrain_tile = tex.starts_with("__terrain_") && (tex.ends_with("_c.dds") || (zone.native_world && tex.ends_with("_c.png")));
         std::optional<Image> image = textures ? textures(tex) : std::nullopt;
         std::size_t green = 0;
         if (image && image->format == PixelFormat::RGBA8 && !image->mips.empty() && image->width > 0 && image->height > 0 &&

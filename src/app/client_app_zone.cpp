@@ -285,7 +285,7 @@ bool ClientApp::load_zone_scenery(const std::string& short_name, bool gpu_reload
         assets::release_drawn_ground(*zone_);
         auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - t0).count();
         log::info("zone {} loaded from {}.{} in {} ms ({} triangles)", short_name, zone_->name,
-                  zone_->from_eqg ? "eqg" : "s3d", ms, zone_renderer_ ? zone_renderer_->stats().triangles : 0);
+                  zone_->native_world ? "hszone" : zone_->from_eqg ? "eqg" : "s3d", ms, zone_renderer_ ? zone_renderer_->stats().triangles : 0);
     } catch (const std::exception& e) {
         // Missing or malformed zone files: stay connected without scenery.
         log::warn("cannot load zone {}: {}", short_name, e.what());
@@ -440,14 +440,15 @@ void ClientApp::set_zone_sky_model(std::uint8_t id) {
     portable_sky_.reset();
     if (id == 0 || (!zone_renderer_ && !portable_zone_) || !display_.can_build_scene()) return;
     try {
-        auto sky = assets::load_sky(game_, id);
+        const auto* sky_game = zone_ && zone_->native_world ? nullptr : &game_;
+        auto sky = assets::load_zone_sky(sky_game, id);
         if (!sky) {
             log::warn("{}: sky {} not found in sky.s3d", loaded_zone_name_, id);
         } else if (auto* renderer = display_.portable()) {
-            portable_sky_ = std::make_unique<render::PortableSky>(*renderer, *sky, &game_, zone_->name);
+            portable_sky_ = std::make_unique<render::PortableSky>(*renderer, *sky, sky_game, zone_->name);
         } else {
             render::build_for_device(display_, "SkyRenderer", [&] {
-                sky_renderer_ = display_.make_resource<render::SkyRenderer>(*sky, shader_dir_, &game_,
+                sky_renderer_ = display_.make_resource<render::SkyRenderer>(*sky, shader_dir_, sky_game,
                                                                       zone_ ? zone_->name : std::string(), &sky_cache_);
             });
         }
