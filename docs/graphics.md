@@ -1184,9 +1184,21 @@ are sized against the limits for the full descriptor layout and the available up
 Previews start with smaller buffers, grow on demand and use the same sampled-image binding after a resize.
 
 A swapchain replacement keeps the current format whenever possible. Where swapchain maintenance is supported,
-each image has a presentation fence. Otherwise the old presentation semaphores survive
+each image has a presentation fence. Without swapchain maintenance, the old presentation semaphores survive
 until a replacement image has been presented, acquired again and its acquire wait completed. Consecutive
-resizes carry that obligation forward. A new format or a lost surface rebuilds all consumers together.
+resizes carry that obligation forward. When a cached fence is reused before it has signalled, the wait is
+bounded to one second: a timeout, or an OUT_OF_DATE fence that has not signalled, gives that present a fresh
+fence and the old one stays with the chain until it signals. An OUT_OF_DATE present can leave its fence
+unsignalled on some drivers,
+so a retired chain with such a fence, or with an unsignalled older fence, is quarantined and polled without
+blocking replacements until all its fences signal; other retired chains wait until every fence signals. At
+final teardown, after `VkContext::destroy()` has waited for the device to be idle or lost, ordinary pending
+presentation fences, including ordinary older fences replaced on reuse, are awaited without limit, logging
+once after two seconds. Only OUT_OF_DATE fences (also replaced ones) are not waited for: their handles, the
+semaphores and the swapchain are destroyed explicitly before the device and surface, since all device objects
+must be gone before `vkDestroyDevice`. That is a deliberate exception to the Vulkan rule against destroying an
+in-use fence, made only because some drivers never signal an OUT_OF_DATE fence; during play nothing is
+destroyed while a fence is unsignalled. A new format or a lost surface rebuilds all consumers together.
 If an external upscaler fails, the current scene still supplies the picture. History is reset and that frame
 skips generation.
 
@@ -1802,10 +1814,14 @@ What a frame in flight (or an upload) may still use goes to `VkContext::retire`,
 done (`render/retire_queue.h`); the UI's textures take one more frame. A `ZoneRenderer` is let go this way, so freeing
 it does not stall the frame.
 
-A replacement uses the same framebuffer size checked before handing off `oldSwapchain`. Retired chains wait for
-presentation fences or for a replacement's presented image to be acquired again and its submission completed.
+A replacement uses the same framebuffer size checked before handing off `oldSwapchain`. Before rebuilding it
+waits only for the frame fences of the two frames in flight, at most a second each: a timeout skips the frame
+with the old swapchain still in place, and uploads in flight are not waited for. Retired chains wait for
+presentation fences, including any older fence replaced on reuse, or for a replacement's presented image to be
+acquired again and its submission completed. A retired chain with an unsignalled older fence is quarantined too.
+An OUT_OF_DATE presentation fence is only polled, and its chain is quarantined instead of holding up others.
 After three pending replacements the window size and presentation options must hold for four polls before another
-rebuild. If twelve chains still cannot retire after waiting for the GPU, the client restarts the renderer through
+rebuild. More than twelve quarantined chains, or twelve chains waiting to retire, restart the renderer through
 the surface recovery path. A graphics queue wait alone cannot prove presentation has finished.
 
 The ImGui textures (`src/ui/imgui_vk_textures.h`: UI art, icon sheets, browser tabs) come from the client's own
@@ -2977,8 +2993,8 @@ card. The camera (`game/login_scene_camera.h`) frames the whole model within the
   crest's size and margins. Changing them needs no C++ build: a
   build copies changed scripts beside the client (`cmake/SyncUiPacks.cmake`, the `hailstone_ui_sync` target; or run
   that script with `SRC` and `DST`), and a running client reloads a changed script. The numbers without a look (field
-  of view cap, bisection steps, collision probe, the 0.25 s wait for a later change and the 1.25 s first-frame hold)
-  stay named constants in the C++.
+  of view cap, bisection steps, collision probe, the 0.25 s wait for a later change, and the login cover's timings
+  (1 s before the text, a 2 s wait and the fades) stay named constants in the C++ (`app/login_cover.h`).
 - What reads the disk is prepared on worker threads: the zone (`app/zone_ahead.h`), and before it, on a thread of the
   scene's own (`app/login_scene.h`), the picked server's folder, links and rules, then the height tables, the object
   index, the character archives, and the picked character's model with its look. Archives the client has open are
@@ -2988,15 +3004,23 @@ card. The camera (`game/login_scene_camera.h`) frames the whole model within the
   settings and saved look are read and this preparation is started before the window, display and fonts are made, so
   it overlaps that start-up work; the launch's first preparation needs no free area and skips the 0.25 s wait, while
   a later server, scene or option change keeps it.
-- The first visible frame of a normal start waits for the scene: the window is made hidden and shown with the first
-  complete login frame, at most 1.25 s after the process starts: the one after the scene is first drawn, whose
-  interface was painted with the scene shown, so the login picture is already gone. The hold releases at once when the
-  scene fails, the option is off or the character has no saved look, it is the first-start setup
-  or a test/box start, the login screen is left, or the device is lost; an interface pack that never gives a free
-  area (Gamepad) has no scene, so its hold ends at the timeout. On Wayland the window is never held back: the
-  compositor asks a hidden window for no frames, and with vertical sync the client would wait for them. Test runs with `--frames` or `--screenshot` do not
-  hold. The log gives the archive split (`character archives: open ...`, `index ...`, `appearance data`), the
-  preparation start and done lines, and `login screen: first frame presented after <n> ms (character scene: yes|no)`.
+- A normal start with the option on and a saved look shows the login cover until the scene is ready: the window is
+  visible at once and Hailstone draws an even, nearly black picture (#07090d) over it, with "Loading..." fading in
+  after 1 s. The times count from the first black frame presented (`login screen: black screen after <n> ms`). The
+  input is swallowed while it waits (keys, mouse buttons, the wheel, text and pad buttons; a click, key or pad
+  button skips the wait and ends the cover like the timeout). The cover ends with a 0.2 s fade when the first complete
+  login frame has the scene (the one after the scene is first drawn, whose interface was painted with the scene
+  shown, so the login screen and the character appear together), or after 2 s at most; after a timeout or a skipped
+  wait the login screen shows and, once the scene is ready, the login picture fades out over it in 0.4 s
+  (`ui::draw_screen_picture`). A failed scene or a lost device ends the cover at once with the login screen; the
+  option off, no saved look, the first-start setup, a test/box start or leaving the login screen never shows it. An
+  interface pack that gives no free area for the scene (the Gamepad pack, or Modern in a window too small for it) has
+  no scene and shows no cover: the login screen comes up at once, as with the option off. A free area that only appears
+  later does not bring the cover back; one that goes away while it waits ends the cover at once. It works the same on
+  Windows, X11 and Wayland; test runs with `--frames` or `--screenshot` do not show the cover. The log
+  gives the archive split (`character archives: open ...`, `index ...`, `appearance data`), the preparation start and
+  done lines, `login screen: showing (<reason>) after <x> s`, and `login screen: first frame presented after <n> ms
+  (character scene: yes|no)`.
 - The GPU objects are made on the main thread, in four frames: the zone with its renderers, the character renderer, the
   sky, then the model player and its camera. The picture stays until the last one. A drop or a lost device in between
   lets go of what is there. The log gives the total and the longest frame's share: `login scene: <n> ms on the main
