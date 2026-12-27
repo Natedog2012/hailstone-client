@@ -354,12 +354,14 @@ public:
           login_startup_(early_login_start(options, config_, config_path_, game_, addon_switches_,
                                            shared_cache_started_mib_, workers_.get(), login_scene_prep_)),
           choice_(options.renderer.empty() ? config_.get_string("display.renderer", "vulkan") : options.renderer),
-          window_(choice_.open(window_desc(options, &config_, login_startup_.hold))),
+          window_(choice_.open(window_desc(options, &config_))),
           display_(choice_, window_, options.validation, device_options_, start_upscaler_setting(options, config_)),
           ui_(make_ui(options)) {
         core::wipe(options.login_launch.ticket); // opts_ owns the only application copy now
-        login_window_hidden_ = login_startup_.hold && window_.hidden(); // never on Wayland (can_draw_hidden)
-        login_hold_available_ = login_window_hidden_;
+        if (login_startup_.cover) {
+            login_cover_.start();
+            window_.set_input_blocked(true);
+        }
         log_memory("startup: window, renderer, fonts");
         if (!display_.portable()) display_.screenshot_generated(options.screenshot_generated);
         apply_window_icon(window_);
@@ -1958,8 +1960,8 @@ private:
     // The login screen's scene (app/client_app_login_scene.cpp): prepared and loaded through LoginSceneGate, dressed
     // and framed for the picked character, dropped when the screen, the option or the server changes.
     void update_login_scene();
-    void update_login_hold(const LoginSceneWish& wish);
-    void release_login_hold(LoginHoldRelease why);
+    void update_login_cover(const LoginSceneWish& wish);
+    void stop_login_cover(LoginCoverEnd why);
     void prepare_login_scene(const LoginSceneWish& wish);
     void advance_login_scene_prepare();
     LoginSceneRequest login_scene_request() const;
@@ -3544,9 +3546,7 @@ private:
     bool pre_game_hidden_ = true;                    // no character selected: the actor hidden (OnProcessFrame)
     // The login screen's scene: its gate, what it owns, and the picked row's parsed look.
     LoginSceneGate login_scene_gate_;
-    LoginHoldGate login_hold_;
-    bool login_window_hidden_ = false;    // created hidden for the first-frame hold; shown when it releases
-    bool login_hold_available_ = false;   // this launch started the hold (the window was made hidden)
+    LoginCover login_cover_;
     bool login_scene_early_job_ = false;  // login_scene_prep_ was started before the gate's first Prepare
     bool login_scene_first_prepare_ = true; // the launch's first preparation (no delay and no area at startup)
     bool login_scene_failed_ = false;     // the scene cannot appear for the current server and scene

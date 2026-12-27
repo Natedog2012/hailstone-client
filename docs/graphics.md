@@ -2966,8 +2966,8 @@ card. The camera (`game/login_scene_camera.h`) frames the whole model within the
   crest's size and margins. Changing them needs no C++ build: a
   build copies changed scripts beside the client (`cmake/SyncUiPacks.cmake`, the `hailstone_ui_sync` target; or run
   that script with `SRC` and `DST`), and a running client reloads a changed script. The numbers without a look (field
-  of view cap, bisection steps, collision probe, the 0.25 s wait for a later change and the 1.25 s first-frame hold)
-  stay named constants in the C++.
+  of view cap, bisection steps, collision probe, the 0.25 s wait for a later change, and the login cover's timings
+  (1 s before the text, a 2 s wait and the fades) stay named constants in the C++ (`app/login_cover.h`).
 - What reads the disk is prepared on worker threads: the zone (`app/zone_ahead.h`), and before it, on a thread of the
   scene's own (`app/login_scene.h`), the picked server's folder, links and rules, then the height tables, the object
   index, the character archives, and the picked character's model with its look. Archives the client has open are
@@ -2977,15 +2977,23 @@ card. The camera (`game/login_scene_camera.h`) frames the whole model within the
   settings and saved look are read and this preparation is started before the window, display and fonts are made, so
   it overlaps that start-up work; the launch's first preparation needs no free area and skips the 0.25 s wait, while
   a later server, scene or option change keeps it.
-- The first visible frame of a normal start waits for the scene: the window is made hidden and shown with the first
-  complete login frame, at most 1.25 s after the process starts: the one after the scene is first drawn, whose
-  interface was painted with the scene shown, so the login picture is already gone. The hold releases at once when the
-  scene fails, the option is off or the character has no saved look, it is the first-start setup
-  or a test/box start, the login screen is left, or the device is lost; an interface pack that never gives a free
-  area (Gamepad) has no scene, so its hold ends at the timeout. On Wayland the window is never held back: the
-  compositor asks a hidden window for no frames, and with vertical sync the client would wait for them. Test runs with `--frames` or `--screenshot` do not
-  hold. The log gives the archive split (`character archives: open ...`, `index ...`, `appearance data`), the
-  preparation start and done lines, and `login screen: first frame presented after <n> ms (character scene: yes|no)`.
+- A normal start with the option on and a saved look shows the login cover until the scene is ready: the window is
+  visible at once and Hailstone draws an even, nearly black picture (#07090d) over it, with "Loading..." fading in
+  after 1 s. The times count from the first black frame presented (`login screen: black screen after <n> ms`). The
+  input is swallowed while it waits (keys, mouse buttons, the wheel, text and pad buttons; a click, key or pad
+  button skips the wait and ends the cover like the timeout). The cover ends with a 0.2 s fade when the first complete
+  login frame has the scene (the one after the scene is first drawn, whose interface was painted with the scene
+  shown, so the login screen and the character appear together), or after 2 s at most; after a timeout or a skipped
+  wait the login screen shows and, once the scene is ready, the login picture fades out over it in 0.4 s
+  (`ui::draw_screen_picture`). A failed scene or a lost device ends the cover at once with the login screen; the
+  option off, no saved look, the first-start setup, a test/box start or leaving the login screen never shows it. An
+  interface pack that gives no free area for the scene (the Gamepad pack, or Modern in a window too small for it) has
+  no scene and shows no cover: the login screen comes up at once, as with the option off. A free area that only appears
+  later does not bring the cover back; one that goes away while it waits ends the cover at once. It works the same on
+  Windows, X11 and Wayland; test runs with `--frames` or `--screenshot` do not show the cover. The log
+  gives the archive split (`character archives: open ...`, `index ...`, `appearance data`), the preparation start and
+  done lines, `login screen: showing (<reason>) after <x> s`, and `login screen: first frame presented after <n> ms
+  (character scene: yes|no)`.
 - The GPU objects are made on the main thread, in four frames: the zone with its renderers, the character renderer, the
   sky, then the model player and its camera. The picture stays until the last one. A drop or a lost device in between
   lets go of what is there. The log gives the total and the longest frame's share: `login scene: <n> ms on the main

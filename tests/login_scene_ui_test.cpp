@@ -311,6 +311,10 @@ TEST_CASE("Modern login screen: the scene card at the left, centred without scen
         login.scene = true;
         login.scene_side = true;
         s.host.login = &login;
+        // The interface gives the scene its free area in its first frame, before any frame is presented: a login
+        // cover start without one ends before the first black frame (app/login_cover.h).
+        s.frames(1);
+        REQUIRE(login.scene_area);
         REQUIRE(luaL_dostring(s.lua.state(), R"lua(
 NOTE_DRAWN = false
 CLASS_COLOR, CLASS_LINES = {}, {}

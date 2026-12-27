@@ -174,7 +174,7 @@ int ClientApp::run() {
         // A lost GPU device: made again, with everything drawn with it, between
         // frames (docs/research/device-loss.md).
         if (display_.device_lost()) {
-            release_login_hold(LoginHoldRelease::DeviceLost);
+            stop_login_cover(LoginCoverEnd::DeviceLost);
             recovering = true;
             perf_ui_.reset_gpu_history();
             recover_device();
@@ -200,8 +200,10 @@ int ClientApp::run() {
         const bool settling = zone_settling();
         const bool light_screen = is_light_screen(screen_ == Screen::InGame, settling);
         const int background = window_background_rate(settling);
-        // The window held hidden for its first login frame (login_startup.h) paces as a focused one.
-        const bool focused = window_.focused() || login_window_hidden_, minimized = window_.minimized();
+        // The login cover's black picture (app/login_cover.h) paces as a focused window: a window without focus draws
+        // no background frames.
+        const bool focused = window_.focused() || login_cover_.cover_alpha(login_cover_now()) > 0.0f;
+        const bool minimized = window_.minimized();
         const FramePace pace = frame_pace(max_fps, background, focused, light_screen, minimized);
         if (metal) {
             if (light_screen) {
@@ -1063,11 +1065,19 @@ int ClientApp::run() {
         if (display_.portable()) weather_.discard_particle_steps();
         if (metal && outcome->submitted) ++pace_draws;
         if (in_game && automation_ && !display_.portable()) automation_->world_finish(outcome->submitted, outcome->presented);
-        if (outcome->presented && !login_first_frame_logged_ && screen_ == Screen::Login && !login_window_hidden_) {
-            login_first_frame_logged_ = true;
-            const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - process_start()).count();
-            log::info("login screen: first frame presented after {} ms (character scene: {})", elapsed,
-                      login_scene_complete(login_scene_in_ui_, login_scene_shown_) ? "yes" : "no");
+        if (outcome->presented && screen_ == Screen::Login) {
+            if (login_cover_.presented(login_cover_now())) {
+                const auto elapsed =
+                    std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - process_start()).count();
+                log::info("login screen: black screen after {} ms", elapsed);
+            }
+            if (!login_first_frame_logged_ && !login_cover_.holding()) {
+                login_first_frame_logged_ = true;
+                const auto elapsed =
+                    std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - process_start()).count();
+                log::info("login screen: first frame presented after {} ms (character scene: {})", elapsed,
+                          login_scene_complete(login_scene_in_ui_, login_scene_shown_) ? "yes" : "no");
+            }
         }
         perf_ui_.set_outcome(*outcome);
         perf_ui_.mark(FramePhase::Present);

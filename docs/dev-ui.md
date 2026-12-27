@@ -1710,9 +1710,14 @@ when they arrive. The player can type a name while waiting. Create requires 4 to
     select (`LS.LOOK cardHeight`), panels beside it stay at the top. The list's classes take their class colours, and while the scene is drawn
     the Hailstone crest stands at the bottom right, unless it would touch a card (`ui/modern/lib/login_scene.lua`). A
     character without a saved look gets a line of text over the login picture. On a normal start with a saved asset
-    folder and look, the scene is prepared while the window is being made and the window stays hidden until the
-    first frame with the scene and the interface over it (at most 1.25 s; not on Wayland); test/screenshot/first-start/box starts
-    show the login screen at once (docs/graphics.md "Login screen scene").
+    folder and look, the scene's preparation starts before the window is made. In an interface that gives the scene a
+    free area, the window shows at once with an even, nearly black cover over it (`login_cover.h`):
+    "Loading..." fades in after 1 s (counted from the first black frame), the input is swallowed, and after 2 s or a
+    click, key or pad button the login screen comes up and the character fades in later (0.4 s); if the scene is ready
+    sooner, the login screen and the character appear together with a 0.2 s fade. A failed scene or a lost device ends
+    the cover at once. Without a free area (the Gamepad pack, or a window too small for the scene) there is no cover:
+    the login screen comes up at once. Test/screenshot/first-start/box starts show the login screen at once without
+    the cover (docs/graphics.md "Login screen scene").
     The view's fields and `sceneArea` are in ui-api.md "Login screen scene", the scene in graphics.md "Login screen
     scene". With the option on, in an interface that has the scene (one that calls `sceneArea`; the Gamepad pack does
     not), Play shows the client's loading screen while the login runs, and `hs.LoginScreen` and `hs.ServerSelect` are
