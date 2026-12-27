@@ -1,6 +1,7 @@
 #include "platform/window.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <iterator>
@@ -15,6 +16,7 @@
 #include "core/profile.h"
 #include "game/mouse_look.h"
 #include "platform/paths.h"
+#include "platform/pumped_work.h"
 
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -294,6 +296,19 @@ void Window::push_close_request() {
     ev.type = SDL_EVENT_WINDOW_CLOSE_REQUESTED;
     ev.window.windowID = SDL_GetWindowID(window_);
     SDL_PushEvent(&ev);
+}
+
+void Window::pump_events() {
+    constexpr std::chrono::milliseconds kMinPumpGap{10};
+    if (!SDL_IsMainThread()) return;
+    const auto now = std::chrono::steady_clock::now();
+    if (last_pump_ != std::chrono::steady_clock::time_point{} && now - last_pump_ < kMinPumpGap) return;
+    last_pump_ = now;
+    SDL_PumpEvents();
+}
+
+void Window::pump_while(const std::function<void()>& work) {
+    run_pumping(work, [this] { pump_events(); });
 }
 
 bool Window::poll_events() {
