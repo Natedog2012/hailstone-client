@@ -208,6 +208,18 @@ void main() {
         lean *= stature;
         v_shade *= 0.8 + 0.24 * stature;
     }
+    v_ground = unpackUnorm4x8(i_color).rgb;
+    if (frame.classic.w > 0.5) {
+        // Root-space colour and stature persist through wind and LOD changes.
+        float ripple = sin(dot(root.xy, vec2(0.27, -0.19)) + comb);
+        float swath = 0.5 + 0.32 * sin(dot(root.xy, vec2(0.052, 0.097)) + comb) + 0.18 * ripple;
+        float straw = meadow_straw(v_ground.r, v_ground.g, swath);
+        v_ground *= mix(vec3(0.89, 0.94, 0.99), vec3(1.24, 0.99, 0.90), straw);
+        float stature = 0.73 + 0.27 * swath;
+        height *= stature;
+        lean *= stature;
+        v_shade *= 0.74 + 0.41 * swath;
+    }
     float phase = next(s) * 6.2831853;
 
     // The shoots share the centre's wind and edge thinning.
@@ -253,7 +265,6 @@ void main() {
     v_normal = normal;
     v_up = t;
     v_blade = vec3(edge, abs(edge), smoothstep(pc.curve.x, pc.curve.z, d));
-    v_ground = unpackUnorm4x8(i_color).rgb;
     if (frame.classic.w > 0.5) {
         const vec3 up = vec3(0.0, 0.0, 1.0);
         float sky_share;

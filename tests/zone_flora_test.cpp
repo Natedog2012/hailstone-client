@@ -1346,12 +1346,26 @@ TEST_CASE("zone flora: grass grows in a zone line's region (a classic zone's can
 }
 
 namespace lawn_shape_test {
+using glm::max;
 using glm::clamp;
 using glm::mix;
 using glm::smoothstep;
 using glm::uint;
 #include "../shaders/lawn_shape.glsl"
 } // namespace lawn_shape_test
+
+TEST_CASE("zone flora: dry grass warms gradually without changing the ground mask") {
+    using lawn_shape_test::meadow_straw;
+    CHECK(meadow_straw(0, 0, 0) == 0);
+    CHECK(meadow_straw(1, 0, 1) == 1);
+    for (float swath : {0.0f, 0.5f, 1.0f}) {
+        const float fresh = meadow_straw(.25f, .32f, swath);
+        const float dry = meadow_straw(.36f, .40f, swath);
+        CHECK(fresh >= 0);
+        CHECK(fresh < dry);
+        CHECK(dry <= 1);
+    }
+}
 
 TEST_CASE("zone flora: meadow blades vary within the original culling bounds") {
     using namespace lawn_shape_test;

@@ -2509,6 +2509,8 @@ The vertex shader (`shaders/lawn.vert`) builds each nearby tuft from five triang
 slightly twisted central blade. The other two form shorter shoots that fan out at different angles from roots
 just beside it. This keeps the tufts visible even at 25% density. They sway with the scene's wind
 (`SceneLighting::wind`) and bend away from spawns. Their roots follow the patch's slope.
+Modern lighting uses the ground's red-to-green ratio to bring out straw tones over drier soil.
+Blade height and shade vary in swaths fixed to the roots, so they stay in place as the wind blows.
 
 `shaders/lawn.frag` gives the blades the ground's hue within a brightness band. Modern lighting picks out a central
 rib and lights the two sides of the fold differently. The rib and fold fade as the blade narrows on screen.
