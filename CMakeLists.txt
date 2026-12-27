@@ -723,6 +723,7 @@ add_library(hailstone_engine STATIC
   src/assets/gltf_character.cpp
   src/assets/legacy_particles.cpp
   src/platform/window.cpp
+  src/platform/pumped_work.cpp
   src/platform/mouse_capture.cpp
   src/platform/open_folder.cpp
   src/platform/folder_dialog.cpp
@@ -1839,6 +1840,7 @@ if(HAILSTONE_BUILD_TESTS)
     tests/screen_pictures_test.cpp
     tests/window_icon_test.cpp
     tests/window_mode_test.cpp
+    tests/pumped_work_test.cpp
     tests/jpeg_write_test.cpp
     tests/vp8_encode_test.cpp
     tests/webm_write_test.cpp
@@ -1868,6 +1870,8 @@ if(HAILSTONE_BUILD_TESTS)
     tests/login_launch_test.cpp
     tests/box_app_test.cpp
     tests/login_scene_test.cpp
+    tests/login_cover_test.cpp
+    tests/input_swallow_test.cpp
     tests/login_scene_reach_test.cpp
     tests/login_token_session_test.cpp
     tests/gpu_fallbacks_test.cpp
