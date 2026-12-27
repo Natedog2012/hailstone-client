@@ -39,6 +39,10 @@ constexpr SDL_Scancode kScancodes[] = {
 };
 static_assert(std::size(kScancodes) == static_cast<std::size_t>(Key::Count));
 
+// InputSwallow ids of mouse and pad buttons (keys use their SDL scancode).
+constexpr std::uint32_t kMouseButtonSwallowBase = 0x10000;
+constexpr std::uint32_t kPadButtonSwallowBase = 0x20000;
+
 // The pad's buttons in PadButton order (LT and RT are axes: none here).
 constexpr int kNoButton = -1;
 constexpr int kPadSdlButtons[] = {
@@ -186,7 +190,7 @@ Window::Window(const WindowDesc& desc) {
         SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE, 0);
     }
     if (desc.resizable) flags |= SDL_WINDOW_RESIZABLE;
-    if (desc.hidden || (desc.hidden_until_shown && can_draw_hidden(current_video_driver()))) flags |= SDL_WINDOW_HIDDEN;
+    if (desc.hidden) flags |= SDL_WINDOW_HIDDEN;
     if (desc.maximized) flags |= SDL_WINDOW_MAXIMIZED;
     if (desc.minimized) flags |= SDL_WINDOW_MINIMIZED;
     if (!desc.activate) SDL_SetHint(SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN, "0");
@@ -247,19 +251,6 @@ WindowGeometry Window::geometry() const {
         normal_.maximized = false;
     }
     return g;
-}
-
-bool Window::hidden() const { return window_ && (SDL_GetWindowFlags(window_) & SDL_WINDOW_HIDDEN) != 0; }
-
-bool Window::show() {
-    if (!window_) return false;
-    if (!hidden()) return true;
-    if (!SDL_ShowWindow(window_)) {
-        log::warn("window: could not show it: {}", SDL_GetError());
-        return false;
-    }
-    SDL_SyncWindow(window_);
-    return true;
 }
 
 void Window::set_geometry(const WindowGeometry& g) {
@@ -335,6 +326,37 @@ bool Window::poll_events() {
     while (SDL_PollEvent(&ev)) {
         switch (ev.type) {
         case SDL_EVENT_KEY_DOWN:
+            if (swallow_.press(static_cast<std::uint32_t>(ev.key.scancode), ev.key.repeat)) continue;
+            break;
+        case SDL_EVENT_KEY_UP:
+            if (swallow_.release(static_cast<std::uint32_t>(ev.key.scancode))) continue;
+            break;
+        case SDL_EVENT_MOUSE_BUTTON_DOWN:
+            if (swallow_.press(kMouseButtonSwallowBase + static_cast<std::uint32_t>(ev.button.button), false))
+                continue;
+            break;
+        case SDL_EVENT_MOUSE_BUTTON_UP:
+            if (swallow_.release(kMouseButtonSwallowBase + static_cast<std::uint32_t>(ev.button.button))) continue;
+            break;
+        case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+            if (swallow_.press(kPadButtonSwallowBase + static_cast<std::uint32_t>(ev.gbutton.button), false))
+                continue;
+            break;
+        case SDL_EVENT_GAMEPAD_BUTTON_UP:
+            if (swallow_.release(kPadButtonSwallowBase + static_cast<std::uint32_t>(ev.gbutton.button))) continue;
+            break;
+        case SDL_EVENT_TEXT_INPUT:
+        case SDL_EVENT_TEXT_EDITING:
+        case SDL_EVENT_MOUSE_WHEEL:
+        case SDL_EVENT_FINGER_DOWN:
+        case SDL_EVENT_FINGER_UP:
+        case SDL_EVENT_FINGER_MOTION:
+            if (swallow_.active()) continue;
+            break;
+        default: break;
+        }
+        switch (ev.type) {
+        case SDL_EVENT_KEY_DOWN:
         case SDL_EVENT_TEXT_INPUT:
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
         case SDL_EVENT_MOUSE_WHEEL:
@@ -399,6 +421,7 @@ bool Window::poll_events() {
             open_gamepad(ev.gdevice.which); // the most recent pad is the one used
             break;
         case SDL_EVENT_GAMEPAD_REMOVED:
+            swallow_.release_all();
             if (ev.gdevice.which == pad_id_) {
                 close_gamepad();
                 // Another pad still plugged in takes over (the most recently connected).
@@ -445,6 +468,7 @@ bool Window::poll_events() {
                 key_event(code, ev.type == SDL_EVENT_KEY_DOWN, ev.key.repeat);
             break;
         case SDL_EVENT_WINDOW_FOCUS_LOST:
+            swallow_.release_all();
             focus_lost = true;
             // Keys released while unfocused never report: let them all go.
             for (std::size_t c = 0; c < kKeyCodes; ++c)
@@ -476,6 +500,16 @@ bool Window::poll_events() {
     }
     update_fast_pointer();
     read_gamepad();
+    if (swallow_.active()) {
+        input_.down.fill(false);
+        input_.pressed.fill(false);
+        input_.left_button = false;
+        input_.right_button = false;
+        input_.pad.down.fill(false);
+        input_.pad.pressed.fill(false);
+        input_.pad.released.fill(false);
+        input_.pad.axes.fill(0.0f);
+    }
     if (!activity)
         activity = input_.left_button || input_.right_button ||
                    std::any_of(input_.key_down.begin(), input_.key_down.end(), [](bool d) { return d; }) ||
@@ -864,8 +898,6 @@ void Window::raise_focused() {
     if (SDL_GetWindowFlags(window_) & SDL_WINDOW_MINIMIZED) SDL_RestoreWindow(window_);
     if (!SDL_RaiseWindow(window_)) log::warn("window: could not raise it: {}", SDL_GetError());
 }
-
-bool can_draw_hidden(std::string_view video_driver) { return video_driver != kWaylandDriver; }
 
 bool is_desktop_pixels(DisplayMode size, DisplayMode desktop, float density) {
     return std::fabs(static_cast<float>(size.width) - static_cast<float>(desktop.width) * density) < density &&

@@ -1868,6 +1868,8 @@ if(HAILSTONE_BUILD_TESTS)
     tests/login_launch_test.cpp
     tests/box_app_test.cpp
     tests/login_scene_test.cpp
+    tests/login_cover_test.cpp
+    tests/input_swallow_test.cpp
     tests/login_scene_reach_test.cpp
     tests/login_token_session_test.cpp
     tests/gpu_fallbacks_test.cpp
