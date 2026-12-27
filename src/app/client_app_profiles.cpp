@@ -84,7 +84,7 @@ void ClientApp::draw_settings_profiles() {
 
     // No polling the filesystem on the frame thread. Consume membership changes even while editing:
     // an old event should not suddenly apply a profile when the player closes a window.
-    for (const auto event : profile_events_.observe(conn_->group().active, conn_->raid().active)) {
+    for (const auto event : profile_events_.observe(conn_->group().active, conn_->raid().active, Clock::now())) {
         if (!profiles_ui_.visible() && profile_queue_.size() < 5) profile_queue_.push_back(event);
     }
     if (profile_apply_.valid()) {

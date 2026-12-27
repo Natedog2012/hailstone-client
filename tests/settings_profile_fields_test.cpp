@@ -6,10 +6,12 @@
 
 #include "app/settings_profile_fields.h"
 #include "audio/audio_system.h"
+#include "core/atomic_file.h"
 #include "core/config.h"
 #include "core/ini_file.h"
 #include "game/hotbuttons.h"
 #include "game/keymap.h"
+#include "scratch_dir.h"
 
 using namespace hailstone;
 
@@ -199,6 +201,17 @@ TEST_CASE("Settings profiles: keyboard capture respects legacy precedence and de
     CHECK(keys.binding(static_cast<int>(game::KeyCommand::FORWARD), 0).to_int() == 31);
     CHECK_FALSE(config.get("KEYMAP_FORWARD").has_value());
     CHECK(config.get_int("KEYMAPPING_HOT1_1_1", 0) == 30);
+
+    // hailstone.ini's own legacy line does not come back over the binding when the character is loaded again.
+    test::ScratchDir dir("profile-legacy-key");
+    const auto character = dir.path() / "hailstone.ini";
+    REQUIRE(write_file_atomic(character, *files.at("hailstone.ini")));
+    Config shared;
+    shared.parse("KEYMAP_FORWARD=w\n");
+    REQUIRE(shared.attach_character(character));
+    game::KeyMap reloaded;
+    reloaded.load(shared);
+    CHECK(reloaded.binding(static_cast<int>(game::KeyCommand::FORWARD), 0).to_int() == 31);
 }
 
 TEST_CASE("Settings profiles: local hotbars and social commands move as intact slots and never travel by code") {

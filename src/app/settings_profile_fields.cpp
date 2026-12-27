@@ -417,7 +417,14 @@ std::string merge(View text, Store store, const Edits& edits) {
         Config config;
         config.parse(text);
         for (const auto* field : edits) {
-            if (field->group == Group::Keys) config.erase(bindings().at(field->key).legacy);
+            if (field->group == Group::Keys) {
+                // As KeyMap::save_binding does through the attached layer: without the note, attach_character copies
+                // hailstone.ini's legacy line back in, and that line wins over the binding.
+                const auto& legacy = bindings().at(field->key).legacy;
+                config.erase(legacy);
+                config.note_cleared(legacy, true);
+            }
+            config.note_cleared(field->key, false);
             config.set(field->key, field->value);
         }
         return config.to_string();

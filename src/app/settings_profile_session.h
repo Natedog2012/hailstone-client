@@ -1,6 +1,8 @@
 #pragma once
 
+#include <chrono>
 #include <filesystem>
+#include <optional>
 #include <span>
 #include <utility>
 
@@ -18,13 +20,23 @@ struct ProfileLocation {
     std::filesystem::path backups() const;
 };
 
-// First observation in a zone establishes membership. Only a character change arms login again.
+// Group and raid changes, with login once per character. The client drops both rosters at each zone-in, and EQEmu
+// sends them again only after OP_ClientReady (Client::CompleteConnect), when the player already stands in the zone.
+// So a missing roster means nothing until kRosterWait has passed: membership carries over a zone change, and at
+// login a roster that arrives by then was there all along.
 class ProfileEvents {
 public:
-    std::vector<ProfileEvent> observe(bool grouped, bool raiding);
-    void leave_zone() { initialized_ = false; }
+    using TimePoint = std::chrono::steady_clock::time_point;
+    static constexpr std::chrono::seconds kRosterWait{10};
+    std::vector<ProfileEvent> observe(bool grouped, bool raiding, TimePoint now);
+    void leave_zone() { entered_.reset(); }
 private:
-    bool login_ = true, initialized_ = false, grouped_ = false, raiding_ = false;
+    struct Membership {
+        bool known = false, member = false;
+    };
+    bool login_ = true;
+    std::optional<TimePoint> entered_; // the first observation in this zone
+    Membership group_, raid_;
 };
 
 // All selection and persistence checks live here, independently of ImGui. The file jobs own their

@@ -101,15 +101,20 @@ fs::path ProfileLocation::library() const { return data / "settings-profiles" / 
 fs::path ProfileLocation::preferences() const { return character / ("settings-profiles-" + pack + ".hsgrp"); }
 fs::path ProfileLocation::backups() const { return character / "settings-profile-backups" / pack; }
 
-std::vector<ProfileEvent> ProfileEvents::observe(bool grouped, bool raiding) {
+std::vector<ProfileEvent> ProfileEvents::observe(bool grouped, bool raiding, TimePoint now) {
     std::vector<ProfileEvent> events;
     if (login_) events.push_back(ProfileEvent::Login);
-    if (initialized_ && grouped != grouped_) events.push_back(grouped ? ProfileEvent::JoinGroup : ProfileEvent::LeaveGroup);
-    if (initialized_ && raiding != raiding_) events.push_back(raiding ? ProfileEvent::JoinRaid : ProfileEvent::LeaveRaid);
     login_ = false;
-    initialized_ = true;
-    grouped_ = grouped;
-    raiding_ = raiding;
+    if (!entered_) entered_ = now;
+    const bool settled = now - *entered_ >= kRosterWait;
+    const auto update = [&](Membership& last, bool member, ProfileEvent join, ProfileEvent leave) {
+        if (!member && !settled) return; // the roster may still be on its way
+        if (last.known && member != last.member) events.push_back(member ? join : leave);
+        // A roster seen while the login's wait runs is the one the character came with.
+        last = {true, member};
+    };
+    update(group_, grouped, ProfileEvent::JoinGroup, ProfileEvent::LeaveGroup);
+    update(raid_, raiding, ProfileEvent::JoinRaid, ProfileEvent::LeaveRaid);
     return events;
 }
 

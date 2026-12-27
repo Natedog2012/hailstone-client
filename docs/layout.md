@@ -422,7 +422,9 @@ Under **Triggers**, choose a saved profile and a selection for login, joining or
 or leaving a raid. Each character has one rule per event. Choose **Disabled**, **Ask before applying** or
 **Apply automatically**. Only audio and a limited set of visual options qualify for automatic use.
 **Test saved trigger** opens a preview. Replacing a profile with different settings requires reviewing and
-saving its trigger again. Neither quick groups nor triggers travel in a code. Zoning alone does not replay login.
+saving its trigger again. Neither quick groups nor triggers travel in a code. Zoning alone does not replay login,
+and the group and raid the server sends again after each zone-in do not count as joining. Leaving either during a
+zone change is noticed about ten seconds after you arrive.
 
 The library lives under `settings-profiles/<pack>/` in the Hailstone data folder. Each character keeps
 `settings-profiles-<pack>.hsgrp` and the last apply's backup in `settings-profile-backups/<pack>/`.

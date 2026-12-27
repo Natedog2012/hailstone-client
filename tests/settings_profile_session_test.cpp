@@ -332,20 +332,42 @@ TEST_CASE("Settings profiles: review-only settings cannot be granted automatic a
     CHECK(login.automatic().empty());
 }
 
-TEST_CASE("Settings profiles: login fires once and zoning establishes fresh membership without false transitions") {
-    ProfileEvents events;
+TEST_CASE("Settings profiles: login fires once and a roster re-sent after zone-in is no transition") {
     using Events = std::vector<Event>;
-    CHECK(events.observe(false, false) == Events{Event::Login});
-    CHECK(events.observe(false, false).empty());
-    CHECK(events.observe(true, false) == Events{Event::JoinGroup});
-    CHECK(events.observe(true, true) == Events{Event::JoinRaid});
-    CHECK(events.observe(true, true).empty());
+    using namespace std::chrono_literals;
+    auto now = ProfileEvents::TimePoint{} + 1h;
+    const auto wait = ProfileEvents::kRosterWait;
+
+    // Login with a group and raid already: EQEmu sends both after the player stands in the zone.
+    ProfileEvents events;
+    CHECK(events.observe(false, false, now) == Events{Event::Login});
+    CHECK(events.observe(true, false, now += 1s).empty());
+    CHECK(events.observe(true, true, now += 1s).empty());
+    CHECK(events.observe(true, true, now += wait).empty());
+
+    // Zoning clears both and gets them again.
     events.leave_zone();
-    CHECK(events.observe(false, false).empty());
-    CHECK((events.observe(true, true) == Events{Event::JoinGroup, Event::JoinRaid}));
-    CHECK((events.observe(false, false) == Events{Event::LeaveGroup, Event::LeaveRaid}));
-    ProfileEvents other;
-    CHECK(other.observe(true, true) == Events{Event::Login});
+    CHECK(events.observe(false, false, now += 1s).empty());
+    CHECK(events.observe(true, true, now += 2s).empty());
+    CHECK(events.observe(true, true, now += wait).empty());
+    CHECK(events.observe(true, false, now += 1s) == Events{Event::LeaveRaid});
+    CHECK(events.observe(false, false, now += 1s) == Events{Event::LeaveGroup});
+    CHECK(events.observe(true, true, now += 1s) == Events{Event::JoinGroup, Event::JoinRaid});
+
+    // Removed during the zone change: known once the wait is over, and once only.
+    events.leave_zone();
+    CHECK(events.observe(false, false, now += 1s).empty());
+    CHECK(events.observe(true, false, now += 1s).empty());
+    CHECK(events.observe(true, false, now += wait) == Events{Event::LeaveRaid});
+    CHECK(events.observe(true, false, now += 1s).empty());
+
+    // Known to be alone: a join soon after the next zone-in counts at once.
+    ProfileEvents alone;
+    CHECK(alone.observe(false, false, now) == Events{Event::Login});
+    CHECK(alone.observe(false, false, now += wait).empty());
+    alone.leave_zone();
+    CHECK(alone.observe(false, false, now += 1s).empty());
+    CHECK(alone.observe(true, false, now += 1s) == Events{Event::JoinGroup});
 }
 
 } // namespace
