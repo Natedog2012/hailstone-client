@@ -108,7 +108,20 @@ void ClientApp::draw_portable(const SceneFrame& input, render::FrameTarget& targ
             // the opaque characters (below).
             update_flora_cover();
             portable_flora_->set_reach(flora_reach_);
-            portable_flora_->set_density(static_cast<float>(grass_density_) / 100.0f);
+            portable_flora_->set_density({static_cast<float>(grass_density_) / 100.0f, static_cast<float>(grass_density_far_) / 100.0f});
+            portable_flora_->set_lawn_look(lawn_look_);
+            portable_flora_->set_moss_height(static_cast<float>(grass_moss_height_) / 100.0f);
+            portable_flora_->set_length(static_cast<float>(grass_length_) / 100.0f, static_cast<float>(grass_length_far_) / 100.0f);
+            portable_flora_->set_slope_fade(static_cast<float>(grass_slope_fade_));
+            portable_flora_->set_fade(grass_fade());
+            portable_flora_->set_hide_covered(true);
+            portable_flora_->set_counting(perf_ui_.open());
+            portable_flora_->set_full_distance(static_cast<float>(grass_full_distance_));
+            portable_flora_->set_far_start(static_cast<float>(grass_far_start_));
+            portable_flora_->set_far_end(static_cast<float>(grass_far_end_));
+            portable_flora_->set_tuning(lawn_tuning(grass_fine_));
+            portable_flora_->set_player(in_game ? std::optional(feet_) : std::nullopt);
+            portable_flora_->set_zoom(flora_zoom(in_game, dt), render::lawn_fill_view(-camera_.pitch, grass_fill_angle_));
             portable_flora_->set_distant(distant);
         }
         // With a module that draws them (rhi::Objects, finished below) the objects add no draws here.

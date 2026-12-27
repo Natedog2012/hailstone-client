@@ -318,6 +318,7 @@ int run_scene_viewer(const render::SceneApi& pipeline, Options& opts, std::uniqu
     const auto make_flora = [&] {
         flora_renderer = render::make_scene_resource<render::FloraRenderer>(vk, *zone, shader_dir);
         flora_renderer->set_reach(opts.flora_distance);
+        flora_renderer->set_far_end(flora_renderer->reach());
         flora_renderer->set_density(opts.grass_density / 100.0f);
         if (opts.flora_push) {
             const glm::vec4 push(*opts.flora_push, 6.0f);

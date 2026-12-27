@@ -40,6 +40,7 @@ struct FloraInstance {
     std::uint32_t definition = 0;
     glm::vec2 slope{0.0f};
     float cover = 1.0f; // a lawn patch (kLawnDefinition): the share of its blades that stand (assets::lawn_edge_cover)
+    float moss = 0.0f;  // a lawn patch: how much of the lawn round it stands on mapped moss, for Moss Grass Height
 };
 
 // A zone's flora, by tile (the instances of tile t are instances[first, first + count)).

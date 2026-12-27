@@ -289,6 +289,7 @@ int run_portable_viewer(const Options& opts, hailstone::render::RendererChoice& 
             if (!zone->flora.empty()) {
                 foliage = std::make_unique<render::PortableFlora>(*renderer, *zone);
                 foliage->set_reach(opts.flora_distance);
+                foliage->set_far_end(foliage->reach());
                 foliage->set_density(opts.grass_density / 100.0f);
             }
         }

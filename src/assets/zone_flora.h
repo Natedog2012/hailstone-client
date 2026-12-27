@@ -29,6 +29,14 @@
 //                                    zones' ground textures blend grass into cliff, sand or a path within one picture.
 //                                    +greenish (is_greenish_texel) also takes olive and dark grass: for a texture whose
 //                                    name already says it is grass, where only its paths and bare patches are to go
+//                                    +dark takes darker green as well (kDarkGreen): for one zone's ground known to be
+//                                    grass, as nearly black stone can be a shade green too
+//                                    +map also takes any texel where the zone's own ground map lays moss or grass
+//                                    (Material::grass_map; four EQG zones have one), whatever its colour,
+//                                    and tells moss from it (FloraInstance::moss)
+//                                    +whole grows on the whole of a texture that nearly all passes those tests
+//                                    (kWholeGreenShare), its odd brown specks too, unless its name says other ground is
+//                                    blended in (names_other_ground)
 //   include <name>                   reads flora/<name>.txt's lines here (default: the shared rules)
 // Lines apply in order: a later max_slope or scale replaces an earlier one, and the first matching ground line
 // wins, so a zone's own exceptions go before its include.
@@ -72,8 +80,11 @@ struct ZoneFloraRules {
     struct Ground {
         std::string texture; // glob
         float density = 0.0f; // plants per 100 square units
-        bool green_only = false; // +green or +greenish
+        bool green_only = false; // +green, +greenish, +dark or +map
         bool greenish = false;   // +greenish
+        bool dark = false;       // +dark: +green's (or +greenish's) test down to kDarkGreen
+        bool map = false;        // +map: also where the zone's own ground map lays moss or grass (Material::grass_map)
+        bool whole = false;      // +whole: everywhere on a texture that is nearly all grass
         bool lawn = false;       // lawn
         std::vector<Kind> kinds;
         bool grows() const { return lawn || (density > 0.0f && !kinds.empty()); }
@@ -126,9 +137,10 @@ inline constexpr float kLawnNoiseCell = 48.0f;
 // The lawn's height at a spot (0..1 between lawn_height's min and max): smooth value noise over the world, so the
 // carpet rises and falls gently rather than patch by patch.
 float lawn_height_noise(glm::vec2 p);
-// The lawn under cover (a platform, a bridge, a roof) does not trace the cover's outline: a square asks whether it is
-// covered at a spot moved off its centre by lawn_cover_offset, which wanders smoothly over the world by up to
-// kLawnCoverJitter units, so the bare ground's edge under a straight platform wobbles in and out.
+// The lawn under cover (a platform, a bridge, a roof) does not trace the cover's outline: a covered square stays bare
+// only if a spot moved off its centre by lawn_cover_offset, which wanders smoothly over the world by up to
+// kLawnCoverJitter units, is covered too. So the grass reaches in under a straight platform by more here and less there,
+// and the open ground beside it keeps its grass.
 inline constexpr float kLawnCoverJitter = kLawnCell * 3.0f;
 glm::vec2 lawn_cover_offset(glm::vec2 p);
 // The share of a patch's blades that stand (FloraInstance::cover), by the distance to the nearest bare square's centre
@@ -140,9 +152,12 @@ float lawn_edge_cover(float squares, glm::vec2 p, bool native_world);
 inline constexpr std::size_t kMaxTileFlora = 65536;
 
 // Whether a texel (RGB bytes) is grass for +green: green over red and well over blue, and not near black.
-bool is_green_texel(std::uint8_t r, std::uint8_t g, std::uint8_t b);
+// `darkest`: the least green value taken.
+inline constexpr int kLeastGreen = 32, kLeastGreenish = 24;
+inline constexpr int kDarkGreen = 8; // +dark's, for both: Hailstone's own, tried on Dranik's moss
+bool is_green_texel(std::uint8_t r, std::uint8_t g, std::uint8_t b, int darkest = kLeastGreen);
 // The same for +greenish: green at least as strong as red (dry, olive grass) and over blue.
-bool is_greenish_texel(std::uint8_t r, std::uint8_t g, std::uint8_t b);
+bool is_greenish_texel(std::uint8_t r, std::uint8_t g, std::uint8_t b, int darkest = kLeastGreenish);
 
 // A ground texture by name (lower case) in RGBA8, rows as the WLD meshes' UVs address them, or nullopt when it
 // cannot be read: what +green and the plants' tint read.
@@ -150,6 +165,11 @@ using GroundTextures = std::function<std::optional<Image>(std::string_view textu
 // A +green texture whose share of grass texels is below this grows nothing (a sea floor of teal sand, a grey cliff):
 // its ground is not walked plant by plant only to be turned down.
 inline constexpr float kMinGreenShare = 0.002f;
+// With +whole, one whose share is at least this grows grass everywhere (Hailstone's own; the Temple of Marr's is 0.9).
+inline constexpr float kWholeGreenShare = 0.85f;
+// Whether a grass texture's name (lower case) says it is blended with dirt, rock, sand or a path, or dead: a small share
+// of it is then meant to be bare.
+bool names_other_ground(std::string_view texture);
 
 // Cover the zone's files do not hold (the server's doors and objects, a campfire spawn): true where no plant may
 // stand at `at` (a plant's foot, or the spot off a lawn square's centre that it asks about, lawn_cover_offset).
@@ -336,12 +356,23 @@ std::optional<FloraDonors> open_flora_donors(const GameDir& game, std::span<cons
 // "oldkithicor/fern" that donor's alone.
 bool flora_kind_matches(std::string_view kind, std::string_view definition);
 
+// Hailstone's Slope Limit (display.grass_slope_limit, degrees): kRulesSlope is the shipped rules files' max_slope and
+// leaves each zone its file's own; more takes its place.
+inline constexpr int kRulesSlope = 45;
+inline int flora_slope_limit(int degrees) { return degrees < kRulesSlope ? kRulesSlope : degrees > 90 ? 90 : degrees; }
+// What make_zone_flora's `max_slope` is for the option's `limit`.
+inline std::optional<float> flora_max_slope(int limit) {
+    if (limit <= kRulesSlope) return std::nullopt;
+    return static_cast<float>(flora_slope_limit(limit));
+}
+
 // For a zone without flora of its own: takes its rules (load_zone_flora_rules), opens their donor archives from `game`
 // and returns the flora set up to grow (ZoneFlora::grower); nullopt when the zone has flora already, no rules apply, or
 // nothing would grow (no lawn and no donor's definitions; each logged). The lawn needs no donor. Only reads the zone,
-// and the result does not refer to it.
+// and the result does not refer to it. `max_slope`: in place of the rules' (flora_max_slope).
 std::optional<ZoneFlora> make_zone_flora(const GameDir& game, const Zone& zone, const std::filesystem::path& rules_dir,
-                                         bool outdoor, const FloraExtraGround* extra = nullptr);
+                                         bool outdoor, const FloraExtraGround* extra = nullptr,
+                                         std::optional<float> max_slope = std::nullopt);
 // make_zone_flora put into zone.flora. Returns how many tiles may grow plants (0 when there is none to add).
 std::size_t add_zone_flora(const GameDir& game, Zone& zone, const std::filesystem::path& rules_dir, bool outdoor,
                            const FloraExtraGround* extra = nullptr);
@@ -358,7 +389,7 @@ public:
 
     // Does nothing the second time.
     void start(const GameDir& game, const Zone& zone, std::filesystem::path rules_dir, bool outdoor,
-               std::shared_ptr<const FloraExtraGround> extra);
+               std::shared_ptr<const FloraExtraGround> extra, std::optional<float> max_slope = std::nullopt);
     bool started() const { return started_; }
     // Waits for the plants and puts them into the zone; add_zone_flora's result. Throws what making them threw.
     std::size_t finish(Zone& zone);

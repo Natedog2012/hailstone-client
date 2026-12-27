@@ -685,7 +685,8 @@ bool build_zone(ZoneBuild& prep, const assets::Zone& zone, const ZoneRenderOptio
     auto append = [&](const assets::Mesh& mesh, const glm::mat4& transform, const std::vector<std::uint32_t>& colors,
                       bool region, bool plant, const std::vector<std::uint8_t>* liquid = nullptr,
                       std::uint32_t instanced = 0, const TerrainLevels* terrain = nullptr,
-                      std::span<const std::uint32_t> sources = {}, LodBand tree_band = {}) {
+                      std::span<const std::uint32_t> sources = {}, std::span<const std::uint8_t> left_out = {},
+                      LodBand tree_band = {}) {
         std::vector<ZoneGpuVertex>& out = instanced ? model_vertices : vertices;
         auto& out_by_material = instanced ? model_by_material : by_material;
         auto base = static_cast<std::uint32_t>(out.size());
@@ -827,6 +828,7 @@ bool build_zone(ZoneBuild& prep, const assets::Zone& zone, const ZoneRenderOptio
                     valid &= t[k] < mesh.vertices.size();
                 }
                 if (!valid) continue;
+                if ((part.first_index + i) / 3 < left_out.size() && left_out[(part.first_index + i) / 3]) continue;
                 auto kind = default_liquid;
                 if (classify) {
                     const std::size_t at = (part.first_index + i) / 3;
@@ -938,23 +940,30 @@ bool build_zone(ZoneBuild& prep, const assets::Zone& zone, const ZoneRenderOptio
     assets::require_drawn_ground(zone);
     const bool refined = zone.draw_terrain.size() == zone.terrain.size() &&
                          zone.draw_terrain_source.size() == zone.terrain.size();
+    std::vector<FlagCloth> wall_cloths; // drawn with the placed ones, in place of the terrain's own triangles
     for (std::size_t mi = 0; mi < zone.terrain.size(); ++mi) {
         if (cancelled()) return false;
+        BuiltInCloths built_in = built_in_cloths(zone.terrain[mi]);
+        std::move(built_in.cloths.begin(), built_in.cloths.end(), std::back_inserter(wall_cloths));
         if (!refined) {
-            append(zone.terrain[mi], glm::mat4(1.0f), kNoColors, true, false, &terrain_liquid[mi]);
+            append(zone.terrain[mi], glm::mat4(1.0f), kNoColors, true, false, &terrain_liquid[mi], 0, nullptr, {},
+                   built_in.triangles);
             continue;
         }
         const auto& source = zone.draw_terrain_source[mi];
+        std::vector<std::uint8_t> left_out(built_in.triangles.empty() ? 0 : source.size(), 0);
+        for (std::size_t t = 0; t < left_out.size(); ++t)
+            if (source[t] < built_in.triangles.size()) left_out[t] = built_in.triangles[source[t]];
         std::vector<std::uint8_t> liquid(source.size(), 0);
         for (std::size_t t = 0; t < source.size(); ++t)
             if (source[t] < terrain_liquid[mi].size()) liquid[t] = terrain_liquid[mi][source[t]];
         if (zone.draw_terrain_levels.size() != zone.terrain.size() || zone.draw_terrain_error.size() != zone.terrain.size()) {
-            append(zone.draw_terrain[mi], glm::mat4(1.0f), kNoColors, true, false, &liquid);
+            append(zone.draw_terrain[mi], glm::mat4(1.0f), kNoColors, true, false, &liquid, 0, nullptr, {}, left_out);
             continue;
         }
         const TerrainLevels levels{zone.terrain[mi], source, zone.draw_terrain_levels[mi], zone.draw_terrain_error[mi],
                                    terrain_liquid[mi]};
-        append(zone.draw_terrain[mi], glm::mat4(1.0f), kNoColors, true, false, &liquid, 0, &levels);
+        append(zone.draw_terrain[mi], glm::mat4(1.0f), kNoColors, true, false, &liquid, 0, &levels, {}, left_out);
     }
     const auto duplicates = duplicate_props(zone);
     if (!duplicates.empty()) log::info("zone renderer: skipped {} duplicate static prop placements", duplicates.size());
@@ -1036,6 +1045,14 @@ bool build_zone(ZoneBuild& prep, const assets::Zone& zone, const ZoneRenderOptio
     std::unordered_map<const assets::Mesh*, std::optional<FlagCloth>> flags;
     std::size_t waving_flags = 0, hanging_cloths = 0;
     std::optional<ClothSurroundings> surroundings; // for the hanging ones, made for the first
+    if (!wall_cloths.empty()) surroundings.emplace(zone);
+    for (const FlagCloth& cloth : wall_cloths) {
+        // Not as terrain: the point lights of its multi-pass lighting would stand where the sway does.
+        const auto base = vertices.size();
+        append(cloth.mesh, glm::mat4(1.0f), kNoColors, false, false, nullptr, 0, nullptr, cloth.sources);
+        wave_flag(cloth, glm::mat4(1.0f), std::span(vertices).subspan(base), surroundings->room(cloth, glm::mat4(1.0f)));
+        ++hanging_cloths;
+    }
     std::size_t missing_objects = 0, replaced_objects = 0;
     std::uint32_t willow_model = 0; // the three extended trunks share a separate instance batch
     for (std::size_t pi = 0; pi < zone.placements.size(); ++pi) {
@@ -1221,7 +1238,9 @@ bool build_zone(ZoneBuild& prep, const assets::Zone& zone, const ZoneRenderOptio
         if (willow) extend_willow_base(std::span(vertices).subspan(base), p.transform[3].z);
     }
     if (waving_flags) log::info("zone renderer: {} flags ripple in the wind", waving_flags);
-    if (hanging_cloths) log::info("zone renderer: {} banners sway in the wind", hanging_cloths);
+    if (hanging_cloths)
+        log::info("zone renderer: {} banners sway in the wind, {} of them built into the terrain", hanging_cloths,
+                  wall_cloths.size());
     if (layered_crowns) log::info("zone renderer: {} layered tree crowns", layered_crowns);
     if (missing_objects) log::warn("{} placements name objects the zone does not define", missing_objects);
     if (replaced_objects)
@@ -1687,7 +1706,7 @@ bool build_zone(ZoneBuild& prep, const assets::Zone& zone, const ZoneRenderOptio
         // Pass the band separately to preserve the original mesh's wind weights.
         const auto start = model_vertices.size();
         append(mesh, glm::mat4(1.0f), placements.front()->vertex_colors, false, tree, nullptr,
-               static_cast<std::uint32_t>(models.size()), nullptr, {}, tree ? LodBand{0, split, 1, 3} : LodBand{});
+               static_cast<std::uint32_t>(models.size()), nullptr, {}, {}, tree ? LodBand{0, split, 1, 3} : LodBand{});
         if (pack_maps || std::any_of(mesh.materials.begin(), mesh.materials.end(),
                                      [](const auto& mat) { return !mat.effect.normal_map.empty(); })) {
             const std::span<const std::uint32_t> lists[] = {mesh.indices};
@@ -1695,7 +1714,7 @@ bool build_zone(ZoneBuild& prep, const assets::Zone& zone, const ZoneRenderOptio
         }
         if (tree)
             append(far->second.mesh, glm::mat4(1.0f), kNoColors, false, false, nullptr,
-                   static_cast<std::uint32_t>(models.size()), nullptr, {}, LodBand{split, 1e6f, 2, 3});
+                   static_cast<std::uint32_t>(models.size()), nullptr, {}, {}, LodBand{split, 1e6f, 2, 3});
         for (const auto* p : placements) {
             model.instances.push_back(make_instance(p->transform, glm::vec4(1.0f)));
             model.transforms.push_back(p->transform);

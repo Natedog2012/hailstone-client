@@ -147,6 +147,7 @@
 #include "game/mechanics/character.h"
 #include "game/scaled_ambient.h"
 #include "game/light_list.h"
+#include "app/grass_tweaks.h"
 #include "app/light_tweaks.h"
 #include "render/scene_lighting.h"
 #include "game/scene_fog.h"
@@ -2201,6 +2202,10 @@ private:
     // The Light Tweaks sliders as they are, and a preset's applied and saved (app/light_tweaks.h).
     LightTweaks light_tweaks() const;
     void apply_light_tweaks(const LightTweaks& values);
+    // The same for the Grass sliders (app/grass_tweaks.h). A preset chosen over custom ones keeps those for Custom.
+    GrassTweaks grass_tweaks() const;
+    void apply_grass_tweaks(const GrassTweaks& values);
+    void choose_grass_tweaks(int entry);
     // The window mode, resolution, vertical sync, frame caps, field of view (hailstone.ini display.*); at start
     // and as the Options window changes them.
     std::optional<int> video_option(std::string_view name) const;
@@ -3151,10 +3156,38 @@ private:
     // Options window's Radial Flora; display.grass).
     std::unique_ptr<render::FloraRenderer> flora_renderer_;
     bool grass_ = true;
-    // Hailstone's Flora Distance (display.flora_distance): how far the flora is drawn, in units.
+    // Hailstone's Flora Distance (display.flora_distance): how far the flora but the lawn is drawn, in units.
     float flora_reach_ = render::kFloraReach;
-    // Hailstone's Grass Density (display.grass_density, percent): how thick the lawn is (FloraRenderer::set_density).
-    int grass_density_ = 100;
+    // Hailstone's Close Grass Density and Far Grass Density (display.grass_density, display.grass_density_far; percent):
+    // how thick the lawn is near the player and where it has thinned out (render::LawnDensity).
+    int grass_density_ = GrassTweaks{}.density, grass_density_far_ = GrassTweaks{}.density_far;
+    // Hailstone's Close Grass Distance (display.grass_full_distance, units): how far the lawn stands whole.
+    int grass_full_distance_ = GrassTweaks{}.full_distance;
+    // Far Start Distance and Far End Distance (display.grass_far_start, display.grass_far_end; units): where it has thinned to
+    // the far density, and how far it is drawn.
+    int grass_far_start_ = GrassTweaks{}.far_start, grass_far_end_ = GrassTweaks{}.far_end;
+    GrassTweaks grass_fine_; // the ones in kGrassFineFields alone
+    int grass_fill_angle_ = GrassTweaks{}.fill_angle; // display.grass_fill_angle (render::lawn_fill_view)
+    // How far the camera is zoomed out for the grass (FloraSelection::set_zoom), eased over the wheel's steps.
+    float flora_zoom(bool in_game, float dt);
+    float flora_zoom_ = 0.0f;
+    int grass_slope_fade_ = GrassTweaks{}.slope_fade; // display.grass_slope_fade, units (render::lawn_layer_fade)
+    // display.grass_fade_amount and grass_fade_length (percent): render::GrassFade.
+    int grass_fade_amount_ = GrassTweaks{}.fade_amount, grass_fade_length_ = GrassTweaks{}.fade_length;
+    render::GrassFade grass_fade() const {
+        return {static_cast<float>(grass_fade_amount_) / 100.0f, static_cast<float>(grass_fade_length_) / 100.0f};
+    }
+    // Close Grass Length and Far Grass Length (display.grass_length, display.grass_length_far; percent, render::lawn_length).
+    int grass_length_ = GrassTweaks{}.length, grass_length_far_ = GrassTweaks{}.length_far;
+    int grass_moss_height_ = GrassTweaks{}.moss_height; // display.grass_moss_height, percent (render::moss_grass_height)
+    render::LawnLook lawn_look_; // the lawn on slopes and from above (render::kLawnLookOptions)
+    // Hailstone's Slope Limit (display.grass_slope_limit, degrees), and the limit the loaded zone's grass was grown by:
+    // where they differ, Apply (Option "apply_graphics") has the frame loop load the zone again in place.
+    int grass_slope_limit_ = GrassTweaks{}.slope_limit;
+    std::optional<float> flora_slope_grown_;
+    bool flora_reload_ = false;
+    std::optional<float> flora_slope_now() const { return assets::flora_max_slope(grass_slope_limit_); }
+    bool flora_slope_waits() const;
     ZoneParticles::Replacements saved_emitters_; // retain timed changes through a device rebuild
     std::size_t authored_lights_ = 0;
     bool fire_lights_dirty_ = false;

@@ -1839,6 +1839,10 @@ The info panel, spawn list and "Lua UI" control window are off unless `ui.dev_wi
 
 Ctrl+Shift+P, `/perf`, or `ui.perf_window=1`. It shows frame times, the main loop's phases (60-frame average beside the slowest of the last 300), renderer counts, memory and traffic.
 
+The **Rendering** section counts the grass while the window is open (`render::FloraStats`): triangles and squares drawn,
+skipped as hidden and skipped as off screen, out to Flora Distance. Drawn and hidden are read back
+from the GPU, a few frames late. Tick **Update every refresh** to watch them as you move.
+
 The graph, percentiles and phases measure main-loop updates. A frame runs Sleep (the `--max-fps` wait), Update, UI,
 Prepare (sky clock, pre-game, environment, weather, audio, particles, fog and light, haze and previews), Begin frame,
 Record and Present. A phase marked more than once adds up. Skipped draws still contribute elapsed time.

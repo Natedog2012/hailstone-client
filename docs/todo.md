@@ -749,6 +749,10 @@ Fog, weather, sky, EQG surfaces, lighting and spell particles are a look-and-fee
   - A placed object's roof (a tent, a hut that is an object) still has grass under it.
   - Zones the default suits less well may want files of their own.
   - A dev-UI view to try rules in a zone and save them.
+  - The Default grass preset (docs/graphics.md "Grass Preset"): the frame time on a steep, grassy view (Slope Thickness
+    1,000 %, Far End Distance 647, tufts and full squares all the way out), and on a Low or Medium computer.
+  - Moss Grass Height, and the Bloodfields, the Causeway and the Wall of Slaughter by their ground maps, in a session.
+  - What skipping hidden grass costs in open ground, with Direct3D 12 and Vulkan.
   - The classic lighting and the bending in a session.
 - [x] **Upscaling, temporal groundwork and TAA/TAAU** (docs/graphics.md "Temporal upscaling", `display.upscaler = taa`).
   - Projection jitter (Halton 2,3, FSR 2's phase count), kept off picking and the name plates.
@@ -784,6 +788,12 @@ Fog, weather, sky, EQG surfaces, lighting and spell particles are a look-and-fee
 - [x] **Flags on poles ripple in the wind** (docs/graphics.md "Wind"): the Plane of Knowledge's rooftops and other zones' flags.
   - [ ] Look at them live with Vulkan, Direct3D 12 and OpenGL: the ripple's height and pace, both sides' light, the sun's shadow.
   - [x] Flags and banners hanging from a bar (the Plane of Knowledge's 128 banners): a gentler sway from the top edge, hardly any indoors.
+  - [x] Those the files do not animate, where the cloth has a material of its own (28 objects).
+  - [ ] Look at those live: the bar and pole keep still, and no stiff sign sways.
+  - [x] EQG zones, by the same rule: about 1,960 placed in 53 zones of the binary format, and those of the other format.
+  - [x] Those built into an EQG zone's own mesh: 75 in Dranik, 48 in Sanctum Somnium.
+  - [ ] Look at EQG zones live: Dranik (a placed one sways), Sanctum Somnium, the Library (its carved boards keep still), Erillion.
+  - [ ] Those with cloth and bar in one material (Takish-Hiz, Crescent Reach, Thundercrest, the rebuilt West Freeport): still.
 - [ ] EQG `AddAlpha` HDR gain: decide whether the modern lighting's 2.5x applies to every EQG zone's additive surfaces or only where it was checked (Forgotten Halls).
 - [ ] **Indoor lighting: tune Forgotten Halls' overall readability** (docs/graphics.md "Modern lighting"). Terrain lighting and packed material channels are restored: lamp pools back, sunlit bands gone, but the room is darker overall. Then check other indoor and outdoor zones.
 - [x] Spell particles: the EDD billboard modes (flat and axis), animation-started actor emitters (look-surfaces; billboard meanings read from names, not traced).

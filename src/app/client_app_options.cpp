@@ -501,6 +501,50 @@ void ClientApp::apply_light_tweaks(const LightTweaks& v) {
     set_display_option("ultravision_strength", v.ultravision_strength);
 }
 
+GrassTweaks ClientApp::grass_tweaks() const {
+    const auto percent = [](float share) { return static_cast<int>(std::lround(share * 100.0f)); };
+    GrassTweaks now = grass_fine_; // the finer ones
+    now.density = grass_density_;
+    now.full_distance = grass_full_distance_;
+    now.slope_limit = grass_slope_limit_;
+    now.slope_thickness = percent(lawn_look_.thicken);
+    now.slope_fade = grass_slope_fade_;
+    now.lean = percent(lawn_look_.lean);
+    now.fill = percent(lawn_look_.fill);
+    now.fill_angle = grass_fill_angle_;
+    now.face = percent(lawn_look_.face);
+    now.moss_height = grass_moss_height_;
+    now.fade_amount = grass_fade_amount_;
+    now.fade_length = grass_fade_length_;
+    now.density_far = grass_density_far_;
+    now.far_start = grass_far_start_;
+    now.far_end = grass_far_end_;
+    now.length = grass_length_;
+    now.length_far = grass_length_far_;
+    return now;
+}
+
+void ClientApp::apply_grass_tweaks(const GrassTweaks& v) {
+    // As apply_light_tweaks: held to each slider's range and saved as it saves it.
+    for (const auto& field : kGrassTweakFields) set_display_option(field.option, v.*field.value);
+}
+
+void ClientApp::choose_grass_tweaks(int entry) {
+    const GrassTweaks now = grass_tweaks();
+    const bool custom = grass_tweak_preset(now) == kGrassTweakPresets.size();
+    if (entry >= 0 && static_cast<std::size_t>(entry) < kGrassTweakPresets.size()) {
+        if (custom) config_.set("display.grass_custom", grass_tweaks_text(now));
+        apply_grass_tweaks(kGrassTweakPresets[static_cast<std::size_t>(entry)].values);
+        if (entry == 0) follow_default_grass(config_); // not its numbers of today
+    } else if (!custom && entry >= 0) {
+        // None kept yet: the preset stays until a slider is moved.
+        if (const auto kept = parse_grass_tweaks(config_.get("display.grass_custom").value_or(""))) {
+            apply_grass_tweaks(*kept);
+            follow_default_grass(config_, true); // the sliders the player never moved
+        }
+    }
+}
+
 RestartLogin ClientApp::restart_login() const {
     RestartLogin login;
     login.server_id = server_profile_.id;
@@ -553,6 +597,10 @@ std::vector<std::string> ClientApp::option_choices(std::string_view name) const 
     // Light Tweaks (app/light_tweaks.h): each preset, then Custom (the sliders matching none).
     if (name == "light_tweaks") {
         for (const auto& p : kLightTweakPresets) out.emplace_back(p.name);
+        out.emplace_back("Custom");
+    }
+    if (name == "grass_tweaks") {
+        for (const auto& p : kGrassTweakPresets) out.emplace_back(p.name);
         out.emplace_back("Custom");
     }
     // Hailstone: the colour-vision modes (game/accessibility.h), in the option's order.
@@ -1300,7 +1348,36 @@ void ClientApp::apply_settings() {
     grass_ = config_.get_bool("display.grass", true);
     flora_reach_ = std::clamp(static_cast<float>(config_.get_int("display.flora_distance", static_cast<int>(render::kFloraReach))),
                               render::kFloraReach, render::kMaxFloraReach);
-    grass_density_ = render::grass_density_percent(config_.get_int("display.grass_density", 100));
+    // What is not saved is the Default preset's (app/grass_tweaks.h), but for a Low or Medium computer's own.
+    render::complete_tier_grass(config_);
+    constexpr GrassTweaks grass;
+    grass_density_ = render::grass_density_percent(config_.get_int("display.grass_density", grass.density));
+    grass_density_far_ = render::grass_far_density_percent(config_.get_int("display.grass_density_far", grass.density_far));
+    lawn_look_ = {.lean = static_cast<float>(grass.lean) / 100.0f,
+                  .thicken = static_cast<float>(grass.slope_thickness) / 100.0f,
+                  .face = static_cast<float>(grass.face) / 100.0f,
+                  .fill = static_cast<float>(grass.fill) / 100.0f};
+    for (const auto name : render::kLawnLookOptions) {
+        const auto o = render::lawn_look_option(name, lawn_look_);
+        const int percent = config_.get_int("display." + std::string(name), static_cast<int>(std::lround(*o.share * 100.0f)));
+        *o.share = std::clamp(static_cast<float>(percent) / 100.0f, o.least, o.most);
+    }
+    grass_slope_limit_ = assets::flora_slope_limit(config_.get_int("display.grass_slope_limit", grass.slope_limit));
+    grass_fade_amount_ = render::grass_fade_percent(config_.get_int("display.grass_fade_amount", grass.fade_amount));
+    grass_fade_length_ = render::grass_fade_percent(config_.get_int("display.grass_fade_length", grass.fade_length));
+    grass_slope_fade_ = render::slope_fade_distance(config_.get_int("display.grass_slope_fade", grass.slope_fade));
+    grass_moss_height_ = render::moss_grass_height(config_.get_int("display.grass_moss_height", grass.moss_height));
+    grass_length_ = render::grass_length_percent(config_.get_int("display.grass_length", grass.length));
+    grass_length_far_ = render::grass_length_percent(config_.get_int("display.grass_length_far", grass.length_far));
+    grass_fill_angle_ = render::fill_start_angle(config_.get_int("display.grass_fill_angle", grass.fill_angle));
+    grass_full_distance_ = render::grass_full_distance(config_.get_int("display.grass_full_distance", grass.full_distance));
+    grass_far_start_ = render::grass_far_start(config_.get_int("display.grass_far_start", grass.far_start));
+    grass_far_end_ = render::grass_far_end(config_.get_int("display.grass_far_end", grass.far_end));
+    for (const auto& field : kGrassFineFields)
+        grass_fine_.*field.value =
+            std::clamp(config_.get_int("display." + std::string(field.option), grass.*field.value), field.least, field.most);
+    // Saved as numbers and all of them Default's: on Default, so the next one is followed too.
+    if (any_grass_saved(config_) && grass_tweaks() == grass) follow_default_grass(config_);
     horizon_hills_ = config_.get_bool("display.horizon_hills", true);
     relief_ = config_.get_bool("display.relief", true);
     volumetric_clouds_ = config_.get_bool("display.volumetric_clouds", true);

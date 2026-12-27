@@ -507,7 +507,7 @@ struct Renderer {
     GLint anisotropy = 1;
     // The flora and the rings (flora_passes.inc, ring_passes.inc), made when a frame first has them.
     GLuint flora_program = 0, lawn_program = 0, ring_program = 0;
-    GLuint flora_vao = 0, ring_vao = 0, plants = 0, ring_instances = 0;
+    GLuint flora_vao = 0, ring_vao = 0, plants = 0, flora_corners = 0, ring_instances = 0;
     std::array<GLuint, kBlocks> blocks{};
     // The zone (zone_passes.inc), made when a frame first has one.
     std::array<ZoneShader, kZonePrograms> zone_programs{};
