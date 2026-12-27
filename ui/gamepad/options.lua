@@ -1055,6 +1055,8 @@ local PAGES = {
       optionRow("Simple grass thickness", "grass_simple_thickness", { 0, 300, 25, " %" }),
       optionRow("Simple grass width", "grass_simple_width", { 50, 300, 25, " %" }),
       optionRow("Grass-coloured far ground", "grass_far_ground", "bool"),
+      optionRow("Shared blade corners", "grass_shared_corners", "bool"),
+      optionRow("Skip hidden grass", "grass_hide_covered", "bool"),
       optionRow("Grass faces camera", "grass_face", { 0, 100, 10, " %" }),
       optionRow("Tree detail distance", "tree_detail", { 50, 200, 10, " %" }),
       optionRow("Flag movement", "flag_sway", { 0, 200, 10, " %" }),

@@ -114,6 +114,9 @@ void ClientApp::draw_portable(const SceneFrame& input, render::FrameTarget& targ
             portable_flora_->set_simple_layers(grass_simple_, static_cast<float>(grass_simple_distance_));
             portable_flora_->set_simple_thickness(static_cast<float>(grass_simple_thickness_) / 100.0f);
             portable_flora_->set_slope_fade(static_cast<float>(grass_slope_fade_));
+            portable_flora_->set_shared_corners(grass_shared_corners_);
+            portable_flora_->set_hide_covered(grass_hide_covered_);
+            portable_flora_->set_counting(perf_ui_.open());
             portable_flora_->set_simple_width(static_cast<float>(grass_simple_width_) / 100.0f);
             portable_flora_->set_full_distance(static_cast<float>(grass_full_distance_));
             portable_flora_->set_player(in_game ? std::optional(feet_) : std::nullopt);

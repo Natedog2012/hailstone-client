@@ -23,6 +23,7 @@ namespace hailstone::assets { struct Image; struct Zone; class ZoneFloraGrower; 
 namespace hailstone::render {
 
 struct SceneLighting;
+namespace rhi { struct FloraCounts; }
 
 // One plant as the vertex shader takes it, per instance (40 bytes: the light and haze are the shaders'). A lawn
 // patch: size x its square's side, y the blades' height, zw the ground's slope (dz/dx, dz/dy); color the ground's;
@@ -60,6 +61,17 @@ static_assert(sizeof(FloraPush) == 128);
 // Whether the isometric camera's cut acts this frame (lighting.glsl reveal_discard): only then does the lawn's shader
 // need its discard.
 bool lawn_needs_cut(const SceneLighting& lighting);
+
+// the performance window: the lawn's squares (each extra layer one more) and the triangles their draws send.
+struct FloraStats {
+    struct Row {
+        std::uint64_t squares = 0, triangles = 0;
+    };
+    Row full, simple;       // drawn: the tufts, and the simple blades
+    Row hidden, off_screen; // left out: behind something (Skip Hidden Grass), and outside the view
+    std::uint32_t plants = 0; // the pictured plants
+    bool tested = false;    // hidden squares are looked for; drawn and hidden are then a few frames old
+};
 
 class FloraSelection {
 public:
@@ -131,7 +143,15 @@ public:
         std::uint32_t plants = 0; // the pictured ones, from 0
         std::array<std::uint32_t, kLawnDraws> lawn_first{}, lawn_count{};
         std::uint32_t total = 0;
+        std::array<std::uint32_t, kLawnDraws> off_screen{}; // the squares outside the view (set_counting)
     };
+    // Work out what the squares outside the view would have been too, for stats().
+    void set_counting(bool on) { counting_ = on; }
+    bool counting() const { return counting_; }
+    // `picked` as the performance window shows it; `tested`: what a hidden test left of an earlier frame's draws.
+    FloraStats stats(const Selected& picked, bool same_eye, const rhi::FloraCounts& tested) const;
+    // The widest a blade of draw `draw` gets, over its square's side (lawn_patch_bounds' width).
+    float lawn_draw_wide(std::size_t draw) const;
     // `sections`: time the parts in the main thread's frame sections (off where a recording worker calls it).
     Selected select(const glm::mat4& view_proj, const glm::vec3& camera, bool coverage, bool lawn,
                     std::span<FloraPlant> out, bool sections = true);
@@ -171,6 +191,7 @@ private:
     glm::vec3 from_{0.0f}; // player_, or the last select()'s camera
     float stretch_ = 1.0f; // set_full_distance over kLawnFull
     bool distant_ = false;
+    bool counting_ = false;
     std::vector<std::uint32_t> definition_slot_;
     std::vector<glm::vec4> pushers_;
     CoverSource cover_;

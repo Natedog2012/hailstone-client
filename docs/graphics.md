@@ -2571,6 +2571,27 @@ Only the isometric camera's cut throws blade pixels away, so the lawn has two pi
 without the cut its shader has no `discard`, and the card can hide blades behind blades before shading them. The
 Direct3D 12 renderer keeps the one with the `discard`.
 
+A tuft's five triangles have 11 different corners of 15. **Shared Blade Corners** (`display.grass_shared_corners`, on by
+default) draws the tufts by an index list that names each corner once (`render::lawn_tuft_corners`), so the vertex shader
+runs at most a quarter less often. The indices are the shader's own corner numbers, so the picture is the same. Off is
+for comparing the cost.
+
+**Skip Hidden Grass** (`display.grass_hide_covered`, on by default; Direct3D 12 and Vulkan) leaves out the squares that
+walls, buildings and hills hide. Grass is drawn after everything else opaque, so a compute step first tests each square
+against that same frame's depth (`shaders/lawn_cull.comp`, `render/lawn_cull.h`), and nothing appears late as the camera
+moves:
+
+- The depth is reduced to the farthest of each 8 x 8 pixels, and of each 8 x 8 of those. Multisampled, a pixel counts
+  by its farthest sample.
+- A square's box is the one the CPU tests against the view (`render::lawn_patch_bounds`). It is hidden when its nearest
+  point is behind the farthest depth of every tile it touches. One round the camera, or over 512 pixels across, is
+  always drawn.
+- The squares left are packed into a buffer of their own, and each draw takes its count from the GPU.
+
+The pictured plants of EQG zones are not tested. OpenGL and Metal draw every square, as does Vulkan where the
+multisampled depth cannot give its farthest sample. The performance window's Rendering section counts the grass drawn,
+hidden and off screen; the test's own time is "flora hidden test" in its GPU passes.
+
 With **Simpler Far Grass** (`display.grass_simple`, on by default) the lawn further out, its layers on slopes and under an
 eye looking down with it, is drawn as at most 24 single triangles a square, 1.3 times as wide as their share
 (`render::kLawnSimpleBlades`), not 49 tufts of five. That is 72 corners a layer for 735, and about half the cover.
@@ -5960,6 +5981,8 @@ labels.
 | `display.grass_far_ground` | 0, 1 | 0 | the ground itself in the grass's colour in place of the simpler added grass, more with distance (Grass-Coloured Far Ground; `render::lawn_ground_share`) |
 | `display.grass_simple_thickness` | percent, 0 .. 300 | 100 | how much of the simpler grass is drawn, on slopes too (Simple Grass Thickness) |
 | `display.grass_simple_width` | percent, 50 .. 300 | 100 | how wide the simpler grass's blades are (Simple Grass Width; `render::simple_grass_width`) |
+| `display.grass_shared_corners` | 0, 1 | 1 | full grass draws each corner of a tuft once (Shared Blade Corners; `render::lawn_tuft_corners`) |
+| `display.grass_hide_covered` | 0, 1 | 1 | grass behind walls and hills is left out (Skip Hidden Grass; Direct3D 12 and Vulkan) |
 | `display.zone_flora` | on, off | on | Hailstone's flora for zones with a rules file (Zone flora); zone load |
 | `display.texture_folder` | pack name, absolute folder, off | `textures/default` | replacement textures (Texture overrides; note 5) |
 | `display.fov` | fov units | none | field of view in 512ths of a circle (none: the classic 90, 63.3 degrees across below an aspect of 2); Options shows degrees, 45 .. 120 |

@@ -1203,6 +1203,10 @@ local function graphicsTab()
     if API.settings.Option("grass_simple") == 1 and API.settings.Option("grass_simple_thickness") == 0 then
       note("Simple Grass Thickness is 0%, so no grass stands past Simple Grass Distance.")
     end
+    check("grass_shared_corners", "Shared Blade Corners",
+      "Works out each corner of the full grass's blades once, not once for every triangle that has it. It looks the same either way; turn it off to compare the power it saves. Simple grass has none to share.")
+    check("grass_hide_covered", "Skip Hidden Grass",
+      "Leaves out the grass behind walls, buildings and hills before it is worked out. It looks the same either way; turn it off to compare the power it saves, or to see how much is skipped in /perf. Direct3D 12 and Vulkan only.")
     slider("grass_face", "Face Camera", 0, 100, pct,
       "How far the blades of Hailstone's grass turn their flat side to the camera, which makes it look fuller (modern lighting). 0% is not at all.")
   end)
@@ -1344,6 +1348,8 @@ local function graphicsTab()
     if API.settings.Option("grass_full_distance") ~= nil then setOption("grass_full_distance", 40) end
     if API.settings.Option("grass_simple") ~= nil then setOption("grass_simple", 1) end
     if API.settings.Option("grass_far_ground") ~= nil then setOption("grass_far_ground", 0) end
+    if API.settings.Option("grass_shared_corners") ~= nil then setOption("grass_shared_corners", 1) end
+    if API.settings.Option("grass_hide_covered") ~= nil then setOption("grass_hide_covered", 1) end
     if API.settings.Option("grass_slope_fade") ~= nil then setOption("grass_slope_fade", 130) end
     if API.settings.Option("grass_simple_width") ~= nil then setOption("grass_simple_width", 100) end
     if API.settings.Option("grass_simple_distance") ~= nil then setOption("grass_simple_distance", 40) end

@@ -3186,6 +3186,8 @@ private:
     float flora_zoom_ = 0.0f;
     int grass_simple_thickness_ = 100; // display.grass_simple_thickness, percent (render::layer_thickness)
     int grass_slope_fade_ = render::kSlopeFadeDistance; // display.grass_slope_fade, units (render::lawn_layer_fade)
+    bool grass_shared_corners_ = true; // display.grass_shared_corners (render::lawn_tuft_corners)
+    bool grass_hide_covered_ = true; // display.grass_hide_covered (render/lawn_cull.h)
     int grass_simple_width_ = 100; // display.grass_simple_width, percent (render::simple_grass_width)
     int grass_simple_distance_ = render::kSimpleGrassDistance; // display.grass_simple_distance, units
     // The lawn on slopes and from above: as the Options window's Grass sliders have it, and as drawn now

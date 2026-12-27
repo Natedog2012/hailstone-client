@@ -392,6 +392,7 @@ set(HAILSTONE_VULKAN_SOURCES
   src/render/world_geometry_renderer.cpp
   src/render/zone_renderer.cpp
   src/render/depth_tiles_pass.cpp
+  src/render/lawn_cull_pass.cpp
   src/render/zone_visibility.cpp
   src/ui/imgui_vk_textures.cpp
   ${imgui_vulkan_backend}
@@ -1239,6 +1240,7 @@ hailstone_add_shaders(hailstone_shaders
   shaders/fg_fill.comp
   shaders/zone_visibility.comp
   shaders/depth_tiles.comp
+  shaders/lawn_cull.comp
   shaders/zone_lamps.comp
   shaders/ray_lighting.comp
   shaders/cloud_noise.comp

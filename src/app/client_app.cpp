@@ -703,6 +703,8 @@ int ClientApp::run() {
             if (zone_renderer_) perf.zone = &zone_renderer_->stats();
             if (actor_renderer_) perf.actors = &actor_renderer_->stats();
             if (world_objects_ && world_objects_->renderer()) perf.objects = &world_objects_->renderer()->stats();
+            if (grass_ && portable_flora_) perf.grass = &portable_flora_->stats();
+            else if (grass_ && flora_renderer_) perf.grass = &flora_renderer_->stats();
             perf.conn = conn_.get();
             perf.gpu = &display_;
             perf.shared_files = game_.shared_file_cache().get();

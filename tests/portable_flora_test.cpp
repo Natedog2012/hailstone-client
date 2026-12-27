@@ -71,6 +71,9 @@ TEST_CASE("Portable flora: the Vulkan renderer's plants, lighting, frame and dra
     REQUIRE(f->draw_count == 1);
     CHECK(f->draws[0].lawn == 0);
     CHECK(f->draws[0].vertices == 12); // two crossed quads (flora.vert)
+    CHECK(f->draws[0].indexed == 0);
+    CHECK(f->corners == lawn_tuft_corners().data()); // for the lawn's
+    CHECK(f->corner_count == lawn_tuft_corners().size());
     CHECK(f->draws[0].first == 0);
     CHECK(f->draws[0].count == 2);
     REQUIRE(f->plant_count == 2);
@@ -116,6 +119,21 @@ TEST_CASE("Portable flora: the Vulkan renderer's plants, lighting, frame and dra
     REQUIRE(f);
     CHECK(static_cast<const FloraFrame*>(f->frame)->classic.w == 1.0f);
     CHECK(f->coverage == 1);
+
+    // Skip Hidden Grass, and its counts only while they are asked for.
+    CHECK(f->hide_covered == 0);
+    CHECK(f->counts == nullptr);
+    flora.set_hide_covered(true);
+    f = flora.build(view_proj(eye), eye, 13.0, lighting, true, true);
+    REQUIRE(f);
+    CHECK(f->hide_covered == 1);
+    CHECK(f->counts == nullptr);
+    flora.set_counting(true);
+    f = flora.build(view_proj(eye), eye, 13.0, lighting, true, true);
+    REQUIRE(f);
+    CHECK(f->counts != nullptr);
+    CHECK(flora.stats().plants == 2);
+    CHECK_FALSE(flora.stats().tested);
 
     // None in reach: nothing for the module.
     const glm::vec3 far(-20000, 0, 2);

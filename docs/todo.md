@@ -754,6 +754,9 @@ Fog, weather, sky, EQG surfaces, lighting and spell particles are a look-and-fee
     (`max_slope 45`) should be raised.
   - The lawn's new defaults (slope thickness 600 %, fill 300 %): the frame time on a steep, grassy view and looking down
     with the camera zoomed back, and whether Medium graphics should have less.
+  - Shared Blade Corners (`display.grass_shared_corners`): what it saves; then whether the option stays.
+  - Skip Hidden Grass (`display.grass_hide_covered`): what it saves behind walls and what the test costs in open ground,
+    with Direct3D 12 and Vulkan; then whether the option stays.
   - Grass-Coloured Far Ground (`display.grass_far_ground`): how it looks and what it saves in Dranik;
     on by default, or out again. It leaves out the land past the zone's edge.
   - The Bloodfields, the Causeway and the Wall of Slaughter have ground maps too (`+map`) and still grow by colour.

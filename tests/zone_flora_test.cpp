@@ -24,6 +24,7 @@
 #include "core/worker_pool.h"
 #include "render/culling.h"
 #include "render/flora_renderer.h"
+#include "render/lawn_cull.h"
 #include "render/scene_lighting.h"
 #include "render/zone_renderer.h"
 #include "render/zone_build.h"
@@ -1629,6 +1630,89 @@ TEST_CASE("lawn: new blades fill it in round the player as the camera zooms out,
     CHECK(selection.select(view, eye, false, true, out, false).total == 1);
 }
 
+TEST_CASE("lawn: Skip Hidden Grass takes depth from distance, whichever way round the depth is") {
+    CHECK(render::lawn_cull_tiles(1) == 1);
+    CHECK(render::lawn_cull_tiles(16) == 2);
+    CHECK(render::lawn_cull_square_groups(64) == 1);
+    CHECK(render::lawn_cull_square_groups(65) == 2);
+    CHECK(render::lawn_cull_tile_count(2560, 1440) == 320 * 180 + 40 * 23);
+    const glm::vec3 eye(-1800.0f, 900.0f, -300.0f); // a zone's far coordinates
+    const glm::mat4 look = glm::lookAtRH(eye, eye + glm::vec3(0.6f, 0.7f, -0.2f), glm::vec3(0.0f, 0.0f, 1.0f));
+    const glm::mat4 plain = glm::perspectiveRH_ZO(1.2f, 1.6f, 1.0f, 2000.0f);
+    glm::mat4 turn(1.0f); // z to w - z: reverse
+    turn[2][2] = -1.0f;
+    turn[3][2] = 1.0f;
+    const glm::mat4 views[] = {plain * look, turn * plain * look};
+    for (const bool conventional : {true, false}) {
+        CAPTURE(conventional);
+        render::LawnCullPush push;
+        REQUIRE(render::lawn_cull_view(&views[conventional ? 0 : 1][0][0], conventional, 1920, 1080, 4, push));
+        CHECK(push.grid[0] == 1920);
+        CHECK(push.grid[2] == 240);
+        CHECK(push.grid[3] == 135);
+        CHECK(push.rule[1] == 4.0f);
+        for (const float distance : {2.0f, 50.0f, 700.0f}) {
+            const double reverse = 2000.0 / 1999.0 / distance - 1.0 / 1999.0;
+            CHECK(push.rule[2] + push.rule[3] / distance == doctest::Approx(reverse).epsilon(0.002));
+        }
+    }
+    // Without perspective depth does not follow from distance: nothing is tested.
+    render::LawnCullPush push;
+    const glm::mat4 flat = glm::orthoRH_ZO(-1.0f, 1.0f, -1.0f, 1.0f, 0.1f, 100.0f) * look;
+    CHECK_FALSE(render::lawn_cull_view(&flat[0][0], true, 1920, 1080, 1, push));
+}
+
+TEST_CASE("lawn: the performance window's counts") {
+    Zone zone;
+    zone.flora.tile_size = kZoneFloraTile;
+    FloraInstance ahead;
+    ahead.position = {20.0f, 0.0f, 0.0f};
+    ahead.width = kLawnCell;
+    ahead.height = 2.0f;
+    ahead.definition = kLawnDefinition;
+    FloraInstance behind = ahead;
+    behind.position.x = -20.0f;
+    zone.flora.instances = {ahead, behind, behind};
+    zone.flora.tiles.push_back({{0.0f, 0.0f}, 0, 3});
+    render::FloraSelection selection(zone);
+    selection.set_lawn_look({.fill = 0.0f});
+    selection.set_simple_layers(false, 0.0f);
+    std::vector<render::FloraPlant> out(8);
+    const glm::mat4 view = glm::perspectiveRH_ZO(1.5f, 1.0f, 0.1f, 1000.0f) *
+                           glm::lookAtRH(glm::vec3(0.0f), glm::vec3(1.0f, 0.0f, 0.0f), glm::vec3(0.0f, 0.0f, 1.0f));
+    auto picked = selection.select(view, glm::vec3(0.0f), false, true, out, false);
+    CHECK(picked.total == 1);
+    CHECK(selection.stats(picked, true, {}).off_screen.squares == 0); // not counted unless asked
+    selection.set_counting(true);
+    picked = selection.select(view, glm::vec3(0.0f), false, true, out, false);
+    CHECK(picked.total == 1); // the same are drawn
+    const std::uint64_t each = selection.lawn_draw_of(render::lawn_step(20.0f), true).vertices() / 3;
+    auto stats = selection.stats(picked, true, {});
+    CHECK_FALSE(stats.tested);
+    CHECK(stats.full.squares == 1);
+    CHECK(stats.full.triangles == each);
+    CHECK(stats.simple.squares == 0);
+    CHECK(stats.off_screen.squares == 2);
+    CHECK(stats.off_screen.triangles == 2 * each);
+    // A hidden test's counts of an earlier frame take the place of this one's.
+    render::rhi::FloraCounts tested;
+    tested.count = 3;
+    tested.draws[1] = {0, 735, 10, 4};
+    tested.draws[2] = {static_cast<std::uint32_t>(render::kLawnStepCount), 72, 5, 5};
+    stats = selection.stats(picked, true, tested);
+    CHECK(stats.tested);
+    CHECK(stats.full.squares == 4);
+    CHECK(stats.full.triangles == 4 * 245);
+    CHECK(stats.simple.squares == 5);
+    CHECK(stats.simple.triangles == 5 * 24);
+    CHECK(stats.hidden.squares == 6);
+    CHECK(stats.hidden.triangles == 6 * 245);
+    // Wider simple blades reach further.
+    const float narrow = selection.lawn_draw_wide(render::kLawnStepCount);
+    selection.set_simple_width(2.0f);
+    CHECK(selection.lawn_draw_wide(render::kLawnStepCount) == doctest::Approx(2.0f * narrow));
+}
+
 TEST_CASE("lawn: Full Grass Distance stretches how far it stands whole") {
     Zone zone;
     zone.flora.tile_size = kZoneFloraTile;
@@ -1963,7 +2047,8 @@ TEST_CASE("lawn: further out it is drawn as fewer, simpler blades in draws of th
     CHECK(render::simple_grass_distance(-5) == 0);
     CHECK(render::simple_grass_distance(500) == render::kMaxSimpleGrassDistance);
     const auto simple = selection.lawn_draw_of(render::kLawnStepCount, true);
-    CHECK(simple.vertices() == 24 * 3);
+    CHECK(simple.vertices() == 24 * 3); // lawn.vert's most, too
+    CHECK_FALSE(simple.shares_corners());
     CHECK(selection.lawn_push_lod(0, simple).w == render::kLawnBladeWidth);
     CHECK(selection.lawn_push_lod(render::kLawnStepCount, simple).w ==
           doctest::Approx(render::kLawnBladeWidth * render::kSimpleBladeWiden));
@@ -2119,7 +2204,9 @@ TEST_CASE("zone flora: the lawn fills a bare square or two, and leaves paths, wi
         }
     Zone zone;
     zone.terrain.push_back(square("grass.bmp", 384.0f));
-    for (auto& v : zone.terrain[0].vertices) v.uv = glm::vec2(v.position) / (128.0f * kLawnCell);
+    // A quarter texel on: +green also samples half a square out, which would fall on the texels' very borders, where
+    // rounding picks the side.
+    for (auto& v : zone.terrain[0].vertices) v.uv = (glm::vec2(v.position) / kLawnCell + 0.25f) / 128.0f;
     const auto grown = [&](const FloraCover& extra) {
         ZoneFloraGrower grower(zone, parse_zone_flora_rules("ground grass* 0 +greenish lawn\n"), {},
                                [&](std::string_view) { return std::optional<Image>(im); });
@@ -2226,6 +2313,30 @@ TEST_CASE("zone flora: the last curved strip fits the distant triangle without l
     CHECK(0.5f * lawn_profile(0, 1) >= near_area / static_cast<float>(segments));
     CHECK(lawn_curve(0.5f, 0) < lawn_curve(0.5f, 1));
     CHECK(lawn_profile(1, 0) == 0);
+}
+
+TEST_CASE("lawn: a tuft's shared corners are the same corners, and as few as there are") {
+    using namespace lawn_shape_test;
+    const auto corners = render::lawn_tuft_corners();
+    // Enough for the most tufts a draw has.
+    REQUIRE(corners.size() == render::kLawnLods[0].segments * 5u * render::lawn_lod_blades(0, render::kMaxGrassDensity));
+    CHECK(render::kLawnLods[0].vertices() == render::kLawnLods[0].blades * render::kTuftCorners);
+    std::set<int> used;
+    for (std::size_t i = 0; i < corners.size(); ++i) {
+        const int v = static_cast<int>(i % render::kTuftCorners), named = corners[i] % static_cast<int>(render::kTuftCorners);
+        REQUIRE(corners[i] / render::kTuftCorners == i / render::kTuftCorners); // the same tuft
+        REQUIRE(lawn_shoot(named) == lawn_shoot(v));
+        REQUIRE(lawn_level(named, true) == lawn_level(v, true));
+        REQUIRE(lawn_side(named, true) == lawn_side(v, true));
+        used.insert(named);
+    }
+    std::set<std::tuple<int, float, float>> different;
+    for (int v = 0; v < static_cast<int>(render::kTuftCorners); ++v)
+        different.insert({lawn_shoot(v), lawn_level(v, true), lawn_side(v, true)});
+    CHECK(different.size() == 11);
+    CHECK(used.size() == different.size());
+    CHECK(render::kLawnLods[1].shares_corners());
+    CHECK_FALSE(render::kLawnLods[2].shares_corners());
 }
 
 TEST_CASE("zone flora: every density fits three shoots in the near draw and one in the far draw") {

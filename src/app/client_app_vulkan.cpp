@@ -585,12 +585,23 @@ void ClientApp::record_scene(const SceneFrame& input, render::FrameInfo& target,
                 flora_renderer_->set_simple_layers(grass_simple_, static_cast<float>(grass_simple_distance_));
                 flora_renderer_->set_simple_thickness(static_cast<float>(grass_simple_thickness_) / 100.0f);
                 flora_renderer_->set_slope_fade(static_cast<float>(grass_slope_fade_));
+                flora_renderer_->set_shared_corners(grass_shared_corners_);
                 flora_renderer_->set_simple_width(static_cast<float>(grass_simple_width_) / 100.0f);
                 flora_renderer_->set_full_distance(static_cast<float>(grass_full_distance_));
                 flora_renderer_->set_player(in_game ? std::optional(feet_) : std::nullopt);
                 flora_renderer_->set_zoom(flora_zoom(in_game, dt), render::lawn_fill_view(-camera_.pitch, grass_fill_angle_));
                 update_flora_pushers(in_game);
                 flora_renderer_->set_pushers(flora_pushers_);
+                flora_renderer_->set_counting(perf_ui_.open());
+                // Skip Hidden Grass: the plants chosen now, beside the scene's other jobs, and tested in `snapshot`
+                // against all that is opaque. The depth must speak for every sample of a pixel.
+                flora_renderer_->set_hide_covered(grass_hide_covered_ && vk_.depth_proves_every_sample());
+                if (flora_renderer_->hides_covered()) {
+                    const bool sections = !rec.active();
+                    rec.add(*f, flora_renderer_.get(), [&, sections](const render::FrameInfo& fr) {
+                        flora_renderer_->prepare(fr, vp, camera_.position, t, frame_lighting_, modern, sections);
+                    });
+                }
             }
         };
         const auto actors = [&] {
@@ -641,6 +652,12 @@ void ClientApp::record_scene(const SceneFrame& input, render::FrameInfo& target,
             lap.begin("scene record (opaque)");
             rec.flush(*f); // the opaque world, before its copies are taken
             lap.mark("scene record (opaque)");
+            if (flora_renderer_ && grass_ && flora_renderer_->cull_due()) {
+                if (f->split_stats) f->split_stats->mark(render::SceneSplits::Visibility);
+                vk_.after_zone_depth(*f, [&](VkDescriptorImageInfo scene_depth) {
+                    flora_renderer_->cull(*f, scene_depth, vp);
+                });
+            }
             vk_.expect_late_depth(flora_renderer_ && grass_);
             // What reads the copies: water, the flames, the particles and the spells' bolts.
             const bool merged = modern && vk_.draws_tile_part(render::tile_part::kMergedPasses);

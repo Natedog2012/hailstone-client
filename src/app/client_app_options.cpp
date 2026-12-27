@@ -1312,6 +1312,8 @@ void ClientApp::apply_settings() {
     grass_far_ground_ = config_.get_bool("display.grass_far_ground", false);
     grass_slope_fade_ =
         render::slope_fade_distance(config_.get_int("display.grass_slope_fade", render::kSlopeFadeDistance));
+    grass_shared_corners_ = config_.get_bool("display.grass_shared_corners", true);
+    grass_hide_covered_ = config_.get_bool("display.grass_hide_covered", true);
     grass_simple_width_ = render::simple_grass_width(config_.get_int("display.grass_simple_width", 100));
     grass_simple_thickness_ = render::layer_thickness(config_.get_int("display.grass_simple_thickness", 100));
     grass_simple_distance_ =

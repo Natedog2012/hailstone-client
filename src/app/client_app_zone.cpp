@@ -1362,6 +1362,8 @@ std::optional<int> ClientApp::display_option(std::string_view name) const {
     if (name == "grass_simple_thickness") return grass_simple_thickness_;
     if (name == "grass_simple_width") return grass_simple_width_;
     if (name == "grass_slope_fade") return grass_slope_fade_;
+    if (name == "grass_shared_corners") return grass_shared_corners_ ? 1 : 0;
+    if (name == "grass_hide_covered") return grass_hide_covered_ ? 1 : 0;
     // The Grass sliders show what is drawn, /debug_flora_look's numbers too.
     if (auto look = lawn_look_; const float* share = render::lawn_look_option(name, look).share)
         return static_cast<int>(std::lround(*share * 100.0f));
@@ -1560,6 +1562,18 @@ bool ClientApp::set_display_option(std::string_view name, int value) {
     if (name == "grass_simple_thickness") {
         grass_simple_thickness_ = render::layer_thickness(value);
         config_.set_int("display.grass_simple_thickness", grass_simple_thickness_);
+        save_config_soon();
+        return true;
+    }
+    if (name == "grass_shared_corners") {
+        grass_shared_corners_ = value != 0;
+        config_.set_bool("display.grass_shared_corners", grass_shared_corners_);
+        save_config_soon();
+        return true;
+    }
+    if (name == "grass_hide_covered") {
+        grass_hide_covered_ = value != 0;
+        config_.set_bool("display.grass_hide_covered", grass_hide_covered_);
         save_config_soon();
         return true;
     }

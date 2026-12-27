@@ -213,7 +213,7 @@ void main() {
     // Density and Full Grass Distance have made of the tufts' (pc.counts, pc.curve).
     vec3 counts = simple ? vec3(49.0, 16.0, 9.0) : pc.counts.xyz;
     float shown = lawn_blades(off, counts, simple ? vec3(40.0, 90.0, 250.0) : pc.curve.xyz);
-    if (simple) shown = min(shown, pc.lod.x);
+    if (simple) shown = min(shown, 24.0); // render::kLawnSimpleBlades
     float grown = lawn_growth(shown, float(blade));
     float far_shape = simple ? 1.0 : smoothstep(pc.curve.y, pc.curve.z, off);
     // At the lawn's edge only a share of them, by a draw of their own (the same blades in every draw).

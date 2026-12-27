@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string_view>
 
 #include "assets/flora.h"
@@ -26,8 +27,14 @@ float flora_coverage(float keep, float rank);
 struct LawnLod {
     std::uint32_t blades = 0, segments = 0;
     std::uint32_t vertices() const { return blades * ((segments - 1) * 6 + 3); }
+    bool shares_corners() const { return segments == 3; } // tufts, not single triangles (lawn_tuft_corners)
 };
 inline constexpr std::array<LawnLod, 3> kLawnLods = {{{49, 3}, {16, 3}, {9, 1}}};
+// The corners of a square's tufts in the order lawn.vert numbers them, each that another triangle of its tuft already has
+// (lawn_shape.glsl) under that one's number: 11 different ones of 15. A draw of them (display.grass_shared_corners) works
+// each out once, and shows the same as one without. A tuft takes kTuftCorners of them.
+inline constexpr std::uint32_t kTuftCorners = 15;
+std::span<const std::uint16_t> lawn_tuft_corners();
 // All of a patch's blades within kLawnFull; kLawnLods[1]'s count by kLawnNear, where the first draw ends, and [2]'s
 // by kLawnMid, where the second ends.
 inline constexpr float kLawnFull = 40.0f, kLawnNear = 90.0f, kLawnMid = 250.0f;

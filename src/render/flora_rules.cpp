@@ -1,5 +1,7 @@
 #include "render/flora_rules.h"
 
+#include <vector>
+
 #include <algorithm>
 #include <cmath>
 
@@ -55,6 +57,20 @@ std::size_t lawn_step(float d) {
     std::size_t step = 0;
     while (step < kLawnSteps.size() && !(d < kLawnSteps[step])) ++step;
     return step;
+}
+
+std::span<const std::uint16_t> lawn_tuft_corners() {
+    static const std::vector<std::uint16_t> corners = [] {
+        constexpr std::array<std::uint16_t, kTuftCorners> kFirst = {0, 1, 2, 0, 2, 5, 5, 2, 8, 9, 10, 11, 12, 13, 14};
+        const std::uint32_t tufts = lawn_lod_blades(0, kMaxGrassDensity);
+        std::vector<std::uint16_t> out;
+        out.reserve(std::size_t{tufts} * kTuftCorners);
+        for (std::uint32_t tuft = 0; tuft < tufts; ++tuft)
+            for (const std::uint16_t corner : kFirst)
+                out.push_back(static_cast<std::uint16_t>(tuft * kTuftCorners + corner));
+        return out;
+    }();
+    return corners;
 }
 
 float lawn_step_start(std::size_t step) { return step == 0 ? 0.0f : kLawnSteps[step - 1]; }

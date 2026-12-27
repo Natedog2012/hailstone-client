@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <future>
@@ -14,6 +15,7 @@
 #include <utility>
 #include <vector>
 
+#include <glm/gtc/matrix_transform.hpp>
 #include <imgui.h>
 
 #include "app/world_objects.h"
@@ -36,6 +38,8 @@
 #include "render/zone_renderer.h"
 #include "render/ambient_probe.h"
 #include "render/depth_tiles_pass.h"
+#include "render/flora_selection.h"
+#include "render/lawn_cull_pass.h"
 #include "render/zone_visibility.h"
 #include "scoped_env.h"
 #include "scratch_dir.h"
@@ -1155,6 +1159,84 @@ TEST_CASE("Vulkan renderer: zone changes, failed UI uploads and simulated device
         REQUIRE(result == render::DepthTilesPass::Result::Taken);
         CHECK(tiles.view_proj() == view);
         CHECK(std::vector<float>(tiles.tiles().begin(), tiles.tiles().end()) == expected);
+    }
+    SUBCASE("Skip Hidden Grass leaves out the squares behind the scene, and only those") {
+        options.msaa = 1;
+        options.modern_lighting = true;
+        vk.set_scene_options(options, shaders);
+        // A wall 20 units off over the left half of the picture, nothing over the right.
+        const glm::vec3 left_far(50.0f, 20.0f, 0.0f), right_far(50.0f, -20.0f, 0.0f), left_near(10.0f, 4.0f, 0.0f);
+        std::vector<render::FloraPlant> plants(1 + 3 + 70);
+        for (auto& p : plants) {
+            p.position_turn = glm::vec4(left_far, 0.0f);
+            p.size = {3.2f, 2.0f, 0.0f, 0.0f};
+        }
+        plants[2].position_turn = glm::vec4(right_far, 0.0f);
+        plants[3].position_turn = glm::vec4(left_near, 0.0f);
+        std::array<render::rhi::FloraDraw, 3> draws{};
+        draws[0].vertices = 12; // pictured plants: not tested
+        draws[0].count = 1;
+        for (std::uint32_t i = 1; i < 3; ++i) {
+            draws[i].lawn = 1;
+            draws[i].vertices = 735;
+            draws[i].first = i == 1 ? 1 : 4;
+            draws[i].count = i == 1 ? 3 : 70; // more than a workgroup
+            draws[i].wide = 0.1f;
+            draws[i].number = i + 4;
+        }
+        VkBufferCreateInfo info{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+        info.size = plants.size() * sizeof(render::FloraPlant);
+        info.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+        VmaAllocationCreateInfo alloc{};
+        alloc.usage = VMA_MEMORY_USAGE_AUTO;
+        alloc.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
+        VkBuffer buffer = VK_NULL_HANDLE;
+        VmaAllocation memory{};
+        VmaAllocationInfo mapped{};
+        REQUIRE(vmaCreateBuffer(vk.allocator(), &info, &alloc, &buffer, &memory, &mapped) == VK_SUCCESS);
+        std::memcpy(mapped.pMappedData, plants.data(), static_cast<std::size_t>(info.size));
+        REQUIRE(vmaFlushAllocation(vk.allocator(), memory, 0, VK_WHOLE_SIZE) == VK_SUCCESS);
+        {
+            render::LawnCullPass pass(vk, shaders);
+            render::rhi::FloraCounts counts;
+            for (unsigned i = 0; i <= render::VkContext::kFramesInFlight; ++i) {
+                REQUIRE(window.poll_events());
+                auto frame = vk.begin_frame_commands();
+                REQUIRE(frame);
+                counts = pass.collect(*frame);
+                CHECK((counts.count != 0) == (i == render::VkContext::kFramesInFlight));
+                const float aspect =
+                    static_cast<float>(frame->extent.width) / static_cast<float>(frame->extent.height);
+                glm::mat4 turn(1.0f); // reverse Z
+                turn[2][2] = -1.0f;
+                turn[3][2] = 1.0f;
+                const glm::mat4 view =
+                    turn * glm::perspectiveRH_ZO(1.5f, aspect, 1.0f, 1000.0f) *
+                    glm::lookAtRH(glm::vec3(0.0f), glm::vec3(1.0f, 0.0f, 0.0f), glm::vec3(0.0f, 0.0f, 1.0f));
+                const glm::vec4 wall = view * glm::vec4(20.0f, 0.0f, 0.0f, 1.0f);
+                vk.begin_scene(*frame, glm::vec4(0));
+                VkClearAttachment clear{};
+                clear.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+                clear.clearValue.depthStencil.depth = wall.z / wall.w;
+                const VkClearRect rect{{{0, 0}, {frame->extent.width / 2, frame->extent.height}}, 0, 1};
+                vkCmdClearAttachments(frame->cmd, 1, &clear, 1, &rect);
+                REQUIRE(vk.after_zone_depth(*frame, [&](VkDescriptorImageInfo depth) {
+                    CHECK_FALSE(pass.record(*frame, depth, glm::mat4(1.0f), buffer,
+                                            static_cast<std::uint32_t>(plants.size()), draws)); // no perspective
+                    CHECK(pass.record(*frame, depth, view, buffer, static_cast<std::uint32_t>(plants.size()), draws));
+                }));
+                REQUIRE(vk.end_frame(*frame).submitted);
+            }
+            REQUIRE(counts.count == 3);
+            CHECK(counts.draws[0].asked == 0);
+            CHECK(counts.draws[1].number == 5);
+            CHECK(counts.draws[1].asked == 3);
+            CHECK(counts.draws[1].kept == 2);
+            CHECK(counts.draws[2].asked == 70);
+            CHECK(counts.draws[2].kept == 0);
+        }
+        REQUIRE(vk.wait_idle());
+        vmaDestroyBuffer(vk.allocator(), buffer, memory);
     }
     SUBCASE("Two-round culling misses nothing: first frames, a camera jump, a frame without its test") {
         options.msaa = 1;

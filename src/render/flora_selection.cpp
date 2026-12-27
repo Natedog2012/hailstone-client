@@ -15,6 +15,7 @@
 #include "core/frame_sections.h"
 #include "core/log.h"
 #include "render/culling.h"
+#include "render/rhi.h"
 #include "render/scene_lighting.h"
 
 namespace hailstone::render {
@@ -159,7 +160,9 @@ FloraSelection::Selected FloraSelection::select(const glm::mat4& view_proj, cons
     const float reach = reach_;
     const float reach2 = reach * reach;
     const Frustum frustum = frustum_from(view_proj);
-    const float widest_blade = lawn_blade_width(kLawnMid, density_);
+    // The tufts', and the simple blades', which Simple Grass Width can make wider still.
+    const float widest_blade =
+        std::max(lawn_draw_wide(0), simple_layers_ ? lawn_draw_wide(kLawnStepCount) : 0.0f) * assets::kLawnCell;
     // The tiles within reach of the camera (in the plane), nearest first, so the plants near the camera are never the
     // ones kMaxPlants leaves out.
     near_tiles_.clear();
@@ -211,7 +214,8 @@ FloraSelection::Selected FloraSelection::select(const glm::mat4& view_proj, cons
                 const float side = lawn_patch_side(own, dist) * (p.width / assets::kLawnCell);
                 // Grow tiles in all directions for camera turns. Only visible patches need the draw's
                 // instance budget and up to 735 vertices each at the default density.
-                if (!box_in_frustum(frustum, lawn_patch_bounds(p, side, widest_blade))) continue;
+                const bool seen = box_in_frustum(frustum, lawn_patch_bounds(p, side, widest_blade));
+                if (!seen && !counting_) continue;
                 float fade = std::clamp((reach - dist) / (reach * 0.2f), 0.0f, 1.0f);
                 if (fade <= 0.0f) continue;
                 FloraPlant g;
@@ -222,6 +226,14 @@ FloraSelection::Selected FloraSelection::select(const glm::mat4& view_proj, cons
                     return static_cast<std::uint32_t>(std::lround(std::clamp(share, 0.0f, 1.0f) * 255.0f));
                 };
                 g.flags = of_255(p.cover);
+                const auto put = [&](std::size_t draw) {
+                    if (!seen) {
+                        ++selected.off_screen[draw];
+                        return;
+                    }
+                    lawn_[draw].push_back(g);
+                    ++lawn_count;
+                };
                 // lawn.vert's `past`, on the scale of kLawnFull and the rest (the shader's are stretched instead).
                 const float off = glm::distance(p.position, from_), past = off / stretch_;
                 const std::size_t step = lawn_step(past);
@@ -235,8 +247,7 @@ FloraSelection::Selected FloraSelection::select(const glm::mat4& view_proj, cons
                 const float height = g.size.y;
                 if (mix.whole > 0.0f) {
                     g.size.y = height * mix.whole;
-                    lawn_[step].push_back(g);
-                    ++lawn_count;
+                    put(step);
                 }
                 if (mix.simple > 0.0f) {
                     // As thick as asked for; over the far ground's colour the first layer stays.
@@ -247,8 +258,7 @@ FloraSelection::Selected FloraSelection::select(const glm::mat4& view_proj, cons
                         if (blades == 0) break;
                         // The further ones' numbers from the top, clear of the slopes'.
                         g.flags = blades | kLawnSimpleBit | (k ? lawn_layer_bits(32 - k, false) : 0u);
-                        lawn_[simple_draw].push_back(g);
-                        ++lawn_count;
+                        put(simple_draw);
                     }
                 }
                 // Steep ground, and round the player as the camera zooms out: the patch again with other blades, the
@@ -268,8 +278,7 @@ FloraSelection::Selected FloraSelection::select(const glm::mat4& view_proj, cons
                         if (blades == 0) break;
                         g.flags = blades | lawn_layer_bits(filling ? k : k + 1, filling) |
                                   (draw >= kLawnStepCount ? kLawnSimpleBit : 0u);
-                        lawn_[draw].push_back(g);
-                        ++lawn_count;
+                        put(draw);
                     }
                 };
                 again(layers, false, step, slope_height * mix.whole);
@@ -350,6 +359,35 @@ LawnLod FloraSelection::lawn_draw_of(std::size_t draw, bool same_eye) const {
     const std::size_t step = draw % kLawnStepCount;
     if (draw >= kLawnStepCount) return {std::min(lawn_draw_blades(step, 1.0f, same_eye), kLawnSimpleBlades), 1};
     return {lawn_draw_blades(step, density_, same_eye), kLawnLods[lawn_lod(lawn_step_start(step))].segments};
+}
+
+float FloraSelection::lawn_draw_wide(std::size_t draw) const {
+    // lawn.vert's width where fewest blades stand, the simple ones by the plain counts.
+    const bool simple = draw >= kLawnStepCount;
+    return lawn_blade_width(kLawnMid, simple ? 1.0f : density_) * (simple ? kSimpleBladeWiden * simple_width_ : 1.0f) /
+           assets::kLawnCell;
+}
+
+FloraStats FloraSelection::stats(const Selected& picked, bool same_eye, const rhi::FloraCounts& tested) const {
+    FloraStats out;
+    out.plants = picked.plants;
+    out.tested = tested.count != 0;
+    const auto add = [](FloraStats::Row& row, std::uint32_t squares, std::uint32_t vertices) {
+        row.squares += squares;
+        row.triangles += std::uint64_t{squares} * (vertices / 3);
+    };
+    for (std::size_t k = 0; k < kLawnDraws; ++k) {
+        const std::uint32_t vertices = lawn_draw_of(k, same_eye).vertices();
+        add(out.off_screen, picked.off_screen[k], vertices);
+        if (!out.tested) add(k >= kLawnStepCount ? out.simple : out.full, picked.lawn_count[k], vertices);
+    }
+    for (std::uint32_t i = 0; i < tested.count; ++i) {
+        const auto& d = tested.draws[i];
+        const std::uint32_t kept = std::min(d.kept, d.asked);
+        add(d.number >= kLawnStepCount ? out.simple : out.full, kept, d.vertices);
+        add(out.hidden, d.asked - kept, d.vertices);
+    }
+    return out;
 }
 
 glm::vec4 FloraSelection::lawn_push_lod(std::size_t draw, const LawnLod& lod) const {

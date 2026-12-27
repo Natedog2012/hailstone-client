@@ -36,6 +36,13 @@ public:
     void set_simple_layers(bool on, float start) { selection_.set_simple_layers(on, start); }
     void set_simple_thickness(float share) { selection_.set_simple_thickness(share); }
     void set_slope_fade(float units) { selection_.set_slope_fade(units); }
+    // Whether the tufts' draws take their shared corners once (lawn_tuft_corners).
+    void set_shared_corners(bool on) { shared_corners_ = on; }
+    // Skip Hidden Grass (rhi::Flora::hide_covered), for a module that has it.
+    void set_hide_covered(bool on) { hide_covered_ = on; }
+    // Count what is drawn and left out (the performance window), and the last build's.
+    void set_counting(bool on) { selection_.set_counting(on); }
+    const FloraStats& stats() const { return stats_; }
     void set_simple_width(float share) { selection_.set_simple_width(share); }
     void set_far_ground(bool on) { selection_.set_far_ground(on); }
     void set_full_distance(float units) { selection_.set_full_distance(units); }
@@ -67,6 +74,9 @@ private:
     SceneLighting lighting_{};
     FloraFrame frame_{};
     rhi::Flora flora_{};
+    bool shared_corners_ = true, hide_covered_ = false;
+    rhi::FloraCounts tested_; // the module's, of an earlier frame
+    FloraStats stats_;
     // Last: its growth thread stops and joins first as this goes.
     FloraSelection selection_;
 };
