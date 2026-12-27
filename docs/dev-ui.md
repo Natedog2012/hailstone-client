@@ -1556,7 +1556,7 @@ Typing inside a label turns it into plain text. The editor expands the highlight
 
 MapViewWnd, MapToolbarWnd and EditLabelWnd (`map.lua`, `maptoolbar.lua`, `editlabel.lua`) over `game/map_data.h`.
 
-**Map files.** `maps/<zone>.txt` (layer 0) and `<zone>_1.txt`..`_3.txt`, with `L x1, y1, z1,  x2, y2, z2,  r, g, b` and `P x, y, z,  r, g, b,  size,  text_with_underscores` records, named by the zone's short name (EQG zones alike). Map coordinates are (−X, −Y, Z) of the game's spawn axes, i.e. (−world.y, −world.x, z) here.
+**Map files.** A native `maps/<zone>.hsmap` supplies all four layers in world coordinates (docs/layout.md "Maps"). The text format uses `maps/<zone>.txt` (layer 0) and `<zone>_1.txt`..`_3.txt`, with `L x1, y1, z1,  x2, y2, z2,  r, g, b` and `P x, y, z,  r, g, b,  size,  text_with_underscores` records, named by the zone's short name (EQG zones alike). Map coordinates are (−X, −Y, Z) of the game's spawn axes, i.e. (−world.y, −world.x, z) here.
 
 The file reader finds and parses all four layers together on zone entry, even when the map window is closed, so
 the minimap can use them. A new zone entry, map pack or atlas selection supersedes the previous request. The zone
@@ -1574,7 +1574,7 @@ opened it. Opening the map through a failed Find scans the installed packs just 
 The selected label is circled in yellow and becomes the target of **Edit Label**, **Move To Me**, and **Remove Label**.
 Clicking empty map space clears the selection. Dragging still pans the map.
 
-**Saving.** Saved layers go to `servers/<profile>/maps/[<dir>/]<zone>_<n>.txt`, read before the server's, global and game maps (docs/layout.md "Maps"). Window settings are the UI ini's `[MapViewWnd]` keys (CMapViewWnd::LoadIniInfo / StoreIniInfo).
+**Saving.** Native edits save together in `servers/<profile>/maps/[<dir>/]<zone>.hsmap`. Saved text layers go to `servers/<profile>/maps/[<dir>/]<zone>_<n>.txt`, read before the server's, global and game maps (docs/layout.md "Maps"). Window settings are the UI ini's `[MapViewWnd]` keys (CMapViewWnd::LoadIniInfo / StoreIniInfo).
 
 **Auto Z** is a client extension beside the original's height filter (which hides).
 
