@@ -17,7 +17,7 @@ namespace hailstone::app {
 
 // The sliders a preset sets, as the display.grass_* keys save them. Flora Distance is not among them.
 struct GrassTweaks {
-    int density = 202;         // percent
+    int density = 114;         // percent
     int full_distance = 40;    // units
     int slope_limit = 70;      // degrees
     int slope_thickness = 1000; // percent
@@ -29,11 +29,11 @@ struct GrassTweaks {
     int moss_height = 100;     // percent
     int fade_amount = 100;     // percent
     int fade_length = 0;       // percent of Far End Distance, and of Flora Distance for the other plants
-    int density_far = 62;      // percent
+    int density_far = 87;      // percent
     int far_start = 90;        // units
     int far_end = 647;         // units
-    int length = 144;          // percent
-    int length_far = 200;      // percent
+    int length = 109;          // percent
+    int length_far = 147;      // percent
     // The finer ones (kGrassFineFields, lawn_tuning).
     int wide_squares = 0;      // 0 off
     int wide_start = 280;      // units

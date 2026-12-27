@@ -1174,7 +1174,7 @@ local function graphicsTab()
     local tweaks = API.settings.OptionChoices("grass_tweaks")
     if tweaks ~= nil and #tweaks > 0 then
       combo("grass_tweaks", "Grass Preset", tweaks,
-        "Sets the sliders of all four Grass groups together, all but Flora Distance. Default is thick, tall grass near you that thins further out. Old is as much grass as there was before these sliders, which is faster. Moving a slider makes it Custom, and choosing Custom later brings your own settings back.")
+        "Sets the sliders of all four Grass groups together, all but Flora Distance. Default is full grass near you that gets thinner and taller further out. Old is as much grass as there was before these sliders, which is faster. Moving a slider makes it Custom, and choosing Custom later brings your own settings back.")
       if API.settings.Option("grass_slope_waits") == 1 then applyNote("where the grass grows") end
     end
     check("grass", "Radial Flora",

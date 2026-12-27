@@ -2456,7 +2456,7 @@ Close, Far Start Distance the Start Distance under Grass - Far, and so on.
   share of plants is kept by the square of the distance (`render::flora_keep`: a quarter at 800, a ninth at 1,200),
   the same ones each frame, so the far ring costs about what the near circle does.
 - **Close Grass Density** (`display.grass_density`) and **Far Grass Density** (`display.grass_density_far`): 25 to 300 %
-  and 0 to 300 %, 202 and 62 by default. They scale the tufts the lawn's three levels give a patch (`render::LawnDensity`, `lawn_lod_blades`;
+  and 0 to 300 %, 114 and 87 by default. They scale the tufts the lawn's three levels give a patch (`render::LawnDensity`, `lawn_lod_blades`;
   at least one, but none at 0 %): the first the 49 that stand within Close Grass Distance, the second the 16 and 9 it thins to further
   out. The far levels never hold more than the first, so the lawn only thins with distance, as gradually at any two
   densities. Blades keep their width near the player: less is sparser and cheaper, more thicker and dearer. Further out
@@ -2470,7 +2470,7 @@ Close, Far Start Distance the Start Distance under Grass - Far, and so on.
 - **Far End Distance** (`display.grass_far_end`): 50 to 2,400 units, 647 by default (not saved, it is Flora Distance where
   that is saved, which it followed before, and 400 on Low and Medium computers; `app::unset_far_end`). Where the lawn stops, from the player, shrinking away by Fade Out Amount and Length.
 - **Close Grass Length** (`display.grass_length`) and **Far Grass Length** (`display.grass_length_far`): 25 to 200 % of
-  the height the zone's rules give the lawn, 144 and 200 by default. The first holds to Close Grass Distance, the second from Far
+  the height the zone's rules give the lawn, 109 and 147 by default. The first holds to Close Grass Distance, the second from Far
   Start Distance, evenly between (`render::lawn_length`). Moss Grass Height comes on top.
 
 The numbers behind those (`app::kGrassFineFields`, `render::LawnTuning`), for testing. All act at once:
@@ -2493,8 +2493,8 @@ Distance. It shows the first preset they match, or Custom. A preset chosen over 
 
 | | Default | Old |
 |---|---|---|
-| Close Grass Density | 202 % | 100 % |
-| Far Grass Density | 62 % | 100 % |
+| Close Grass Density | 114 % | 100 % |
+| Far Grass Density | 87 % | 100 % |
 | Close Grass Distance | 40 | 40 |
 | Far Start Distance | 90 | 90 |
 | Far End Distance | 647 | 400 |
@@ -2503,7 +2503,7 @@ Distance. It shows the first preset they match, or Custom. A preset chosen over 
 | Blade Widening | 101 % | 100 % |
 | Slope Start Angle | 45 degrees | 20 degrees |
 | the other finer ones | as listed above | the same |
-| Close Grass Length, Far Grass Length | 144 %, 200 % | 100 %, 100 % |
+| Close Grass Length, Far Grass Length | 109 %, 147 % | 100 %, 100 % |
 | Slope Limit | 70 degrees | 45 degrees |
 | Slope Thickness | 1,000 % | 0 % |
 | Slope Fade Distance | 106 | 130 |
@@ -2747,7 +2747,7 @@ No lawn change happens at a line as the camera moves (`render::kLawnLods`, `lawn
   edge, the tufts' layers on slopes past Slope Fade Distance too, and new grass pops up there.
 
 The lawn costs about 0.4 ms a frame at the default reach (South Karana, a mid-range AMD card), measured with what is now
-the Old preset. Default is dearer: about eight times the area of whole grass, twice as thick.
+the Old preset. Default is dearer: it reaches further, with tufts and full squares all the way, and is much thicker on slopes.
 
 #### Zone flora: where it grows
 
@@ -6087,8 +6087,8 @@ labels.
 | `display.max_fps` | -1, 0, 10 .. 1000 | 0 | frame cap; 0 none, -1 Auto (note 3) |
 | `display.background_fps` | -1, 0, 1 .. 1000 | 30 | frame cap while another window has the focus (note 4) |
 | `display.flora_distance` | units, 400 .. 2400 | 400 | how far the plants but the lawn are drawn (Radial flora) |
-| `display.grass_density` | percent, 25 .. 300 | 202 | how thick Hailstone's lawn grows near the player (`render::lawn_lod_blades`) |
-| `display.grass_density_far` | percent, 0 .. 300 | `display.grass_density`, else 62 | how thick it is where it has thinned out (Far Grass Density) |
+| `display.grass_density` | percent, 25 .. 300 | 114 | how thick Hailstone's lawn grows near the player (`render::lawn_lod_blades`) |
+| `display.grass_density_far` | percent, 0 .. 300 | `display.grass_density`, else 87 | how thick it is where it has thinned out (Far Grass Density) |
 | `display.grass_full_distance` | units, 40 .. 200 | 40 | how far the lawn stands whole before it thins (`FloraSelection::set_full_distance`) |
 | `display.grass_slope_limit` | degrees, 45 .. 90 | 70 | the steepest ground that grows grass (Slope Limit): 45 each rules file's own `max_slope`, more in its place; taken when the zone loads, or by Apply |
 | `display.grass_lean` | percent, -300 .. 300 | -69 | how far the lawn's blades lean uphill with the slope, under 0 downhill (Slope Lean; `render::LawnLook`) |
@@ -6100,8 +6100,8 @@ labels.
 | `display.grass_far_start` | units, 50 .. 600 | 2.25 x the full distance | where the lawn has thinned to its far density (Far Start Distance) |
 | `display.grass_far_end` | units, 50 .. 2400 | Flora Distance where saved, else 647 (400 on Low and Medium) | how far from the player the lawn is drawn (Far End Distance) |
 | `display.grass_wide_squares` .. `display.grass_fill_zoom` | see there | see there | the ten finer grass numbers (Radial flora: distance and density) |
-| `display.grass_length` | percent, 25 .. 200 | 144 | how tall the lawn stands near the player (Close Grass Length) |
-| `display.grass_length_far` | percent, 25 .. 200 | 200 | the same from Far Start Distance on (Far Grass Length) |
+| `display.grass_length` | percent, 25 .. 200 | 109 | how tall the lawn stands near the player (Close Grass Length) |
+| `display.grass_length_far` | percent, 25 .. 200 | 147 | the same from Far Start Distance on (Far Grass Length) |
 | `display.grass_custom` | twenty-seven numbers | | the player's own grass sliders while a preset is on (`app/grass_tweaks.h`) |
 | `display.grass_face` | percent, 0 .. 100 | 100 | how far the blades turn their flat side to the camera (Face Camera) |
 | `display.grass_fill` | percent, 0 .. 700 | 74 | how much lawn grows in round the player as the camera zooms out and looks down (Fill Amount; `render::lawn_fill_layers`, `lawn_fill_view`) |
