@@ -1088,6 +1088,7 @@ void ClientApp::update_player(float dt) {
 }
 
 void ClientApp::wheel_zoom(float wheel) {
+    if (wheel == 0.0f) return;
     // The wheel (CEverQuest::MouseWheelHandler) is __ProcessMouseEvents', which stops at a locked interface. It
     // zooms between first person and the camera behind the player; in the cameras 1..5 it does nothing.
     const bool wheel_zooms = !conn_->placement().active() && !ui_.wants_mouse() && mouse_wheel_zoom_ &&
@@ -1095,13 +1096,22 @@ void ClientApp::wheel_zoom(float wheel) {
     if (wheel_zooms && iso()) {
         game::iso_zoom(iso_camera_, wheel, iso_settings_);
     } else if (wheel_zooms && (camera_type_ == game::kCameraFirstPerson || camera_type_ == game::kCameraWheelFollow)) {
-        const float distance = std::clamp(camera_distance_ - wheel * 4.0f, 0.0f, max_camera_distance_);
-        apply_camera_selection({distance > 0.0f ? game::kCameraWheelFollow : game::kCameraFirstPerson,
-                                distance, pad_camera_distance_});
+        const float distance = game::wheel_zoom_target(camera_distance_, wheel, max_camera_distance_);
+        if (camera_type_ == game::kCameraWheelFollow) {
+            camera_distance_ = distance; // place_camera glides there, and into first person at 0
+        } else if (distance > 0.0f) {
+            apply_camera_selection({game::kCameraWheelFollow, distance, pad_camera_distance_});
+            drawn_camera_distance_ = std::min(game::kWheelFirstPerson, distance);
+        }
     }
 }
 
 void ClientApp::place_camera(float dt, std::optional<float> body_yaw) {
+    if (camera_type_ == game::kCameraWheelFollow) {
+        drawn_camera_distance_ = game::ease_wheel_distance(drawn_camera_distance_, camera_distance_, dt);
+        if (camera_distance_ <= 0.0f && drawn_camera_distance_ <= game::kWheelFirstPerson)
+            apply_camera_selection({game::kCameraFirstPerson, 0.0f, pad_camera_distance_});
+    }
     // Drawn between the last two steps (core/step_clock.h): the camera is where the player was a share of a step ago
     // (1 - alpha of what the last step moved and turned); the mouse's turn since then is in yaw_ already. In
     // per-frame mode alpha is 1: where the step left it.
@@ -1122,9 +1132,9 @@ void ClientApp::place_camera(float dt, std::optional<float> body_yaw) {
         update_iso_camera(feet_ - behind * step_move_, dt);
     } else if (camera_type_ > game::kCameraFirstPerson && camera_type_ < game::kCameraWheelFollow) {
         update_game_camera(feet_ - behind * step_move_);
-    } else if (camera_distance_ > 0.0f) {
+    } else if (camera_type_ == game::kCameraWheelFollow) {
         // Behind and above the player; stopped where scenery is in the way, as the cameras 1..5 are.
-        camera_.position = game::wheel_follow_position(eye, -camera_.forward(), camera_distance_, camera_sweep());
+        camera_.position = game::wheel_follow_position(eye, -camera_.forward(), drawn_camera_distance_, camera_sweep());
     }
     if (opts_.watch.starts_with("object:")) {
         // Testing: look at ground object N from --camera-distance.

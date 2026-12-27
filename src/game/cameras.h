@@ -98,6 +98,16 @@ private:
 // those steps as the player moved. A refused sweep leaves the camera at the eye. Without a sweep: the full distance.
 glm::vec3 wheel_follow_position(const glm::vec3& eye, const glm::vec3& back, float distance, const CameraSweep& sweep);
 
+// Hailstone's mouse wheel zoom between first person (0) and camera 6. The wheel sets the distance asked for, and the
+// drawn one glides to it, so the notches blend into one motion.
+inline constexpr float kWheelNearest = 2.0f;     // the nearest distance the wheel asks for; nearer is first person
+inline constexpr float kWheelFirstPerson = 1.0f; // the drawn distance at which the glide enters or leaves first person
+// The distance asked for after `notches` (positive zooms in; a fine wheel sends fractions): a quarter of the distance
+// a notch, 2 to 4 units, up to `max_distance`. 0 is first person.
+float wheel_zoom_target(float distance, float notches, float max_distance);
+// The drawn distance `dt` seconds later: 95% of the way in a sixth of a second, whatever the frame rate.
+float ease_wheel_distance(float drawn, float target, float dt);
+
 // CDisplay::ToggleView @0x494160 (not drunk): the camera after `type`: 0 -> 1 -> .. -> 5 -> 0, and this client's own
 // cameras (the wheel-follow 6, the isometric 7) count as 0.
 int toggle_view_next(int type);

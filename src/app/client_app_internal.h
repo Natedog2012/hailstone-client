@@ -1615,7 +1615,7 @@ public:
         }
         load_precipitation();
         view_ = game::compute_view_distance({}, opts_.clip_plane);
-        camera_distance_ = opts_.camera_distance;
+        camera_distance_ = drawn_camera_distance_ = opts_.camera_distance;
         camera_type_ = camera_distance_ > 0.0f ? game::kCameraWheelFollow : game::kCameraFirstPerson;
         // The isometric camera when it was the one in use (hailstone.ini camera.iso, /camera).
         if (config_.get_bool("camera.iso", false)) set_camera_type(game::kCameraIsometric);
@@ -3474,8 +3474,11 @@ private:
     // The player's AvatarHeight (+0x138, its spawn's heights): its z is feet_ + this.
     float& floor_offset_ = player_step_.floor_offset;
     float camera_distance_ = 0.0f; // the camera behind the player's (6) distance; 0 outside it (the mouse wheel's)
+    // The distance camera 6 is drawn at: the wheel's glides to camera_distance_ (place_camera), any other change is at
+    // once. While it glides into first person camera_distance_ is 0 and the camera is still 6.
+    float drawn_camera_distance_ = 0.0f;
     // CDisplay::cameraType (game/cameras.h): 0 first person, 1..5 the original's other cameras (cameras_), 6 the
-    // camera behind the player (camera_distance_ > 0), 7 the isometric camera (iso_camera_).
+    // camera behind the player, 7 the isometric camera (iso_camera_).
     int camera_type_ = game::kCameraFirstPerson;
     std::uint32_t consciousness_changes_ = 0;
     std::uint32_t drunkenness_updates_ = 0;
