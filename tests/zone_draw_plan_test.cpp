@@ -299,3 +299,30 @@ TEST_CASE("Zone draw plan: the depth pre-pass takes the opaque draws, the solid 
     CHECK_FALSE(zone_colour_after_opaque(true, true));
     CHECK_FALSE(zone_colour_after_opaque(false, false));
 }
+
+TEST_CASE("Tree groups skip hidden stands without losing individual fades or exact shadows") {
+    ZoneDraw trees = draw(ZonePass::Opaque);
+    trees.first_chunk = 1;
+    trees.chunk_count = 4;
+    trees.box_min = {0, -1, -1};
+    trees.box_max = {4000, 1, 1};
+    trees.lod = {0, 1500, 1, 3};
+    trees.groves = {{{0, -1, -1}, {501, 1, 1}, 2}, {{1510, -1, -1}, {2001, 1, 1}, 4}};
+    const std::array chunks{ZoneChunk{}, chunk(0, 0, 3, 10, 1), chunk(0, 0, 3, 500, 2),
+                            chunk(0, 0, 3, 1510, 3), chunk(0, 0, 3, 2000, 4)};
+    std::vector<std::uint32_t> seen;
+    int tested = 0;
+    auto walk = [&](LodPick pick, float min_x) {
+        seen.clear();
+        tested = 0;
+        zone_shown_chunks(trees, chunks, {}, pick, [&](const ZoneChunk& c) {
+            if (c.index_count) ++tested;
+            return c.box_max.x >= min_x;
+        }, [&](const ZoneChunk&, const ZoneRun& run) { seen.push_back(run.instance); });
+    };
+    walk(kSceneLod, 1000);
+    CHECK(tested == 1);
+    CHECK(seen == std::vector<std::uint32_t>{3});
+    walk(kPointShadowLod, 0);
+    CHECK((seen == std::vector<std::uint32_t>{1, 2, 3, 4}));
+}

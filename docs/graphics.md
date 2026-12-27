@@ -5491,7 +5491,7 @@ generated model so the other willows keep their shape. Collision and picking sti
 
 ### Distant EQG trees
 
-Vulkan shares a mesh among repeated upright EQG trees. At a distance of 26 times the model height
+Vulkan shares a mesh among repeated upright EQG trees. It checks the bounds of whole stands before testing individual trees. At a distance of 26 times the model height
 (at least 1,500 world units at normal detail), it fades to two crossed cards made from the tree's own
 textures. The transition spans 20% of that distance. Nearby trees retain their wind motion and the
 nearest sun cascades retain the branches. The cards use four triangles per tree and stay still.

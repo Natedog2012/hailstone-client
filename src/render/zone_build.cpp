@@ -1023,8 +1023,10 @@ bool build_zone(ZoneBuild& prep, const assets::Zone& zone, const ZoneRenderOptio
                 for (std::size_t i = 0; i < pixels.size(); i += 4) {
                     const float down = static_cast<float>(i / 4 / proxy->image.width) / kImpostorSize;
                     const float shade = 0.93f - 0.34f * std::min(1.0f, 1.6f * down);
-                    for (std::size_t c = i; c < i + 3; ++c)
-                        pixels[c] = static_cast<std::byte>(std::lround(static_cast<float>(std::to_integer<unsigned>(pixels[c])) * shade));
+                    for (std::size_t c = i; c < i + 3; ++c) {
+                        const float channel = static_cast<float>(std::to_integer<unsigned>(pixels[c]));
+                        pixels[c] = static_cast<std::byte>(std::lround(channel * shade));
+                    }
                 }
                 far_trees.emplace(actor, std::move(*proxy));
             }
@@ -1706,7 +1708,7 @@ bool build_zone(ZoneBuild& prep, const assets::Zone& zone, const ZoneRenderOptio
 
     steps.next("zone instances");
     // The instanced models join the geometry: their meshes' vertices and triangles at the end, their placements in the
-    // instance buffer after the identity, each model's together and by 128-unit cell (so that the neighbouring ones in
+    // instance buffer after the identity, each model's together by cell (so that the neighbouring ones in
     // view go in one call).
     prep.instances.assign(1, GpuInstance{});
     {
@@ -1720,10 +1722,11 @@ bool build_zone(ZoneBuild& prep, const assets::Zone& zone, const ZoneRenderOptio
         for (InstancedModel& model : models) {
             struct Placed { std::int64_t cell; std::size_t at; };
             std::vector<Placed> order;
+            const float span = model.tree ? 1024.0f : 128.0f;
             for (std::size_t i = 0; i < model.instances.size(); ++i) {
                 const glm::mat4& m = model.transforms[i];
-                order.push_back({cell_key(static_cast<std::int64_t>(std::floor(m[3].x / 128.0f)),
-                                          static_cast<std::int64_t>(std::floor(m[3].y / 128.0f))),
+                order.push_back({cell_key(static_cast<std::int64_t>(std::floor(m[3].x / span)),
+                                          static_cast<std::int64_t>(std::floor(m[3].y / span))),
                                  i});
             }
             std::stable_sort(order.begin(), order.end(),
@@ -2221,6 +2224,22 @@ bool build_zone(ZoneBuild& prep, const assets::Zone& zone, const ZoneRenderOptio
                 cut.triangles += count;
                 d.box_min = i == 0 ? c.box_min : glm::min(d.box_min, c.box_min);
                 d.box_max = i == 0 ? c.box_max : glm::max(d.box_max, c.box_max);
+                if (model.tree) {
+                    // Carry the root as well as the wind-expanded box for the distance test.
+                    const auto low = glm::min(c.box_min, glm::vec3(m[3]));
+                    const auto high = glm::max(c.box_max, glm::vec3(m[3]));
+                    const auto end = static_cast<std::uint32_t>(i + 1);
+                    if (d.groves.empty() ||
+                        glm::any(glm::greaterThan(glm::max(d.groves.back().high, high) -
+                                                  glm::min(d.groves.back().low, low), glm::vec3(1280.0f)))) {
+                        d.groves.push_back({low, high, end});
+                    } else {
+                        auto& group = d.groves.back();
+                        group.low = glm::min(group.low, low);
+                        group.high = glm::max(group.high, high);
+                        group.end = end;
+                    }
+                }
                 // Instances are contiguous in spatial order. Coalesce only static props, which have neither
                 // per-instance LOD selection nor moving bounds, and keep their combined box within a cell's span.
                 if (model.static_prop && i != 0) {

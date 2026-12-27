@@ -1224,6 +1224,9 @@ TEST_CASE("EQG woodland: keep the swaying tree nearby and fade to two distant ca
     for (const auto& d : built.draws) {
         const bool near_tree = d.index_count == 960;
         CHECK(d.chunk_count == 128);
+        REQUIRE_FALSE(d.groves.empty());
+        CHECK(d.groves.back().end == d.chunk_count);
+        CHECK(d.groves.size() < d.chunk_count);
         CHECK(built.chunks[d.first_chunk].sways == near_tree);
         CHECK(d.frame_slots.at(0) != 0);
         CHECK(render::lod_shows(d.lod, 100, render::kSceneLod) == near_tree);
