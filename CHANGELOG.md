@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Windows should no longer call Hailstone "Not responding" while a zone takes long to load: the window now answers the system during the load. The game still does not draw or react until the zone is there, and on a very slow PC one step of setting up the graphics could still take long enough for the message.
 - Flags on poles ripple in the wind (modern lighting): the Plane of Knowledge's rooftop flags and those of some other zones, harder and faster in a storm. Banners and flags that hang from a bar sway from their top edge, as far as the wall behind them allows; indoors they barely stir. Flag Movement, Flag Speed, Banner Movement and Banner Speed (Options, Advanced rendering) set how far and how fast, 0 to 200 %.
 - Headless boxes: `/keypress` works in a box, so E3's `/rtz` runs its boxes to the zone line (it held no key and answered "Invalid key name: forward"). A held movement key moves the box's body, and the display shows it walking; your own movement keys on the display let go of it.
 - Headless boxes: a box no longer crashes now and then as it zones (seen going to the Plane of Knowledge, where a whole group's boxes went at once).

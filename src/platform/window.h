@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <chrono>
 #include <cstdint>
 #include <deque>
 #include <functional>
@@ -151,6 +152,11 @@ public:
 
     // Pumps OS events and refreshes input(). Returns false once the user asked to quit.
     bool poll_events();
+    // Keeps the window answering the system during slow work that does not read input: pumps OS events on the main
+    // thread, at most once every 10 ms (events wait in SDL's queue for the next poll_events).
+    void pump_events();
+    // Runs `work` on a helper thread while this thread keeps pumping (platform/pumped_work.h).
+    void pump_while(const std::function<void()>& work);
     bool hidden() const;
     // Shows a window created hidden (WindowDesc::hidden, hidden_until_shown), keeping its place, size and maximized state. Does nothing
     // for one already shown.
@@ -290,6 +296,7 @@ private:
     MouseCapture capture_; // mouse look's hold on the system's cursor
     bool swap_buttons_ = false;
     bool hold_close_ = false, close_requested_ = false;
+    std::chrono::steady_clock::time_point last_pump_{}; // pump_events' last pump (default: never)
     SDL_Gamepad* pad_ = nullptr;
     SDL_Joystick* virtual_pad_ = nullptr;       // attach_virtual_gamepad's
     std::deque<std::string> pushed_text_;         // push_text's strings, alive until poll() has read their events
