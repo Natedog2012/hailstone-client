@@ -313,6 +313,11 @@ textures are bound to nine samplers and a read picks one by its slot (`zone_text
 Those nine, the grid and frame, two shadow maps, scene colour and depth and cloud shade use all 16 fragment texture
 units on some WebGL 2 devices. The shader leaves out the unused light pass sampler so it can link there.
 
+The zone viewer uses the client's lamp shadow plan for modules that draw the zone and lamp shadows.
+With Modern lighting, `--light-shadows 0` turns them off. The Bazaar crowd regression compares that setting
+with eight lights in the same view. Set `HAILSTONE_TEST_CLIENT` to the executable and `EQ_GAME_DIR` to the game
+folder, then run `python3 -m unittest discover -s tests -p test_renderer_parity.py` with a display.
+
 The module queries uniform block size and alignment once per context.
 Each range of zone, object or character draws sets its own culling, depth writes and blending on the first draw,
 then changes only what differs. This also saves calls from WebAssembly into JavaScript on WebGL 2. Depth, shadow
