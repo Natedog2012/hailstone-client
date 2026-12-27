@@ -312,6 +312,12 @@ in for it. The light grid, the lamp constants and the motion rows are integer te
 textures are bound to nine samplers and a read picks one by its slot (`zone_textures.glsl`, the `ZONE_*` macros).
 Those nine, the grid and frame, two shadow maps, scene colour and depth and cloud shade use all 16 fragment texture
 units on some WebGL 2 devices. The shader leaves out the unused light pass sampler so it can link there.
+
+The module queries uniform block size and alignment once per context.
+Each range of zone, object or character draws sets its own culling, depth writes and blending on the first draw,
+then changes only what differs. This also saves calls from WebAssembly into JavaScript on WebGL 2. Depth, shadow
+and reflection runs only look up the first zone texture. The three frame textures keep their storage until the
+lamp or motion data needs more rows, as the character bone texture does.
 The push blocks are ranges of one uniform buffer. A shader's `out` and the next one's `in` meet by name, not by number, and
 a wrong name is only a warning: the pixels then read garbage. The sun's shadow map is an array of one layer.
 An object's textures have a sampler for each role instead (`object_textures.glsl`), and its matrix is a uniform block
