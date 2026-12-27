@@ -25,7 +25,8 @@ struct SceneLighting;
 
 // One plant as the vertex shader takes it, per instance (40 bytes: the light and haze are the shaders'). A lawn
 // patch: size x its square's side, y the blades' height, zw the ground's slope (dz/dx, dz/dy); color the ground's;
-// flags bits 0..7 the share of its blades that stand (FloraInstance::cover, of 255).
+// flags bits 0..7 the share of its blades that stand (FloraInstance::cover, of 255), 8..9 its layer (0 the first;
+// lawn_slope_layers).
 struct FloraPlant {
     glm::vec4 position_turn; // xyz the foot, w its turn (radians)
     glm::vec4 size;          // x width, y height, z the sway's reach (fraction of the height), w its period (s; 0 none)
@@ -48,7 +49,7 @@ struct FloraPush {
     glm::mat4 view_proj;
     glm::vec4 time;   // x seconds (wrapped), y the last frame's
     glm::vec4 lod;    // the lawn's draw: x its blades (LawnLod), y segments, z kLawnCell, w kLawnBladeWidth
-    glm::vec4 curve;  // lawn_blades: x kLawnFull, y kLawnNear, z kLawnMid
+    glm::vec4 curve;  // lawn_blades: x kLawnFull, y kLawnNear, z kLawnMid; w LawnLook::lean
     glm::vec4 counts; // lawn_blades: xyz kLawnLods' blades at Grass Density (lawn_lod_blades)
 };
 static_assert(sizeof(FloraPush) == 128);
@@ -82,6 +83,8 @@ public:
     // How thick the lawn is: kMinGrassDensity .. kMaxGrassDensity (display.grass_density).
     void set_density(float density);
     float density() const { return density_; }
+    // How the lawn looks on slopes (/debug_flora_look).
+    void set_lawn_look(const LawnLook& look) { look_ = look; }
     // render::FloraRenderer::set_cover / regrow / set_pushers.
     using CoverTest = std::function<bool(const glm::vec3& at)>;
     using CoverSource = std::function<CoverTest(glm::vec2 lo, glm::vec2 hi)>;
@@ -122,6 +125,7 @@ private:
     const assets::Zone& zone_;
     float reach_ = kFloraReach;
     float density_ = 1.0f;
+    LawnLook look_;
     bool distant_ = false;
     std::vector<std::uint32_t> definition_slot_;
     std::vector<glm::vec4> pushers_;

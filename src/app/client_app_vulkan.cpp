@@ -579,6 +579,7 @@ void ClientApp::record_scene(const SceneFrame& input, render::FrameInfo& target,
             if (flora_renderer_ && grass_) {
                 flora_renderer_->set_reach(flora_reach_);
                 flora_renderer_->set_density(static_cast<float>(grass_density_) / 100.0f);
+                flora_renderer_->set_lawn_look(lawn_look_);
                 update_flora_pushers(in_game);
                 flora_renderer_->set_pushers(flora_pushers_);
             }

@@ -461,6 +461,11 @@ void parse_into(ZoneFloraRules& rules, std::string_view text, std::vector<std::s
                     g.greenish = iequals(s, "+greenish");
                     continue;
                 }
+                if (iequals(s, "+dark") || iequals(s, "+map")) {
+                    g.green_only = true;
+                    (iequals(s, "+dark") ? g.dark : g.map) = true;
+                    continue;
+                }
                 if (iequals(s, "lawn")) {
                     g.lawn = true;
                     continue;
@@ -491,17 +496,30 @@ ZoneFloraRules parse_zone_flora_rules(std::string_view text, std::vector<std::st
     return rules;
 }
 
-bool is_greenish_texel(std::uint8_t r, std::uint8_t g, std::uint8_t b) {
+bool is_greenish_texel(std::uint8_t r, std::uint8_t g, std::uint8_t b, int darkest) {
     const int R = r, G = g, B = b;
-    return G >= 24 && G * 100 > R * 100 && G * 100 > B * 115;
+    return G >= darkest && G * 100 > R * 100 && G * 100 > B * 115;
 }
 
-bool is_green_texel(std::uint8_t r, std::uint8_t g, std::uint8_t b) {
+bool is_green_texel(std::uint8_t r, std::uint8_t g, std::uint8_t b, int darkest) {
     // Green clearly over red (not the olive of mud and moss-dark rock) and well over blue (not the classic water's
     // teal), and bright enough to tell (not a dungeon's near-black stone).
     const int R = r, G = g, B = b;
-    return G >= 32 && G * 100 > R * 106 && G * 100 > B * 125;
+    return G >= darkest && G * 100 > R * 106 && G * 100 > B * 125;
 }
+
+namespace {
+
+// The ground rule's test of a texel's colour, without its ground map.
+bool rule_takes(const ZoneFloraRules::Ground& rule, std::uint8_t r, std::uint8_t g, std::uint8_t b) {
+    if (rule.greenish) return is_greenish_texel(r, g, b, rule.dark ? kDarkGreen : kLeastGreenish);
+    return is_green_texel(r, g, b, rule.dark ? kDarkGreen : kLeastGreen);
+}
+
+// On a kept texel (ZoneFloraGrower::Data::Ground), over its 24 bits of colour: +map's ground map lays grass there.
+constexpr std::uint32_t kMappedGrass = 1u << 24;
+
+} // namespace
 
 struct ZoneFloraGrower::Data {
     struct Corner {
@@ -526,7 +544,7 @@ struct ZoneFloraGrower::Data {
     std::vector<eqg::FloraDefinition> definitions;
     std::vector<Pick> picks;
     // A ground texture as +green and the tint read it: level 0 scaled down to at most kSampleSize a side, as
-    // 0x00BBGGRR; empty when it could not be read.
+    // 0x00BBGGRR (with kMappedGrass where +map finds grass); empty when it could not be read.
     struct Ground {
         std::vector<std::uint32_t> rgb;
         std::uint32_t width = 0, height = 0;
@@ -641,7 +659,8 @@ void for_each_ground(const Zone& zone, std::size_t level, float min_up, GroundOf
         const std::vector<std::uint32_t>& indices = coarse ? coarse->indices : mesh.indices;
         for (const auto& part : coarse ? coarse->parts : mesh.parts) {
             if (part.material >= mesh.materials.size() || !grows_on(mesh.materials[part.material].blend)) continue;
-            const auto growing = ground_of(lower(texture_of(mesh.materials[part.material])));
+            const Material& material = mesh.materials[part.material];
+            const auto growing = ground_of(lower(texture_of(material)), material.grass_map.get());
             if (!growing) continue;
             const std::uint32_t end = std::min<std::uint32_t>(part.first_index + part.index_count,
                                                               static_cast<std::uint32_t>(indices.size()));
@@ -863,10 +882,11 @@ ZoneFloraGrower::ZoneFloraGrower(const Zone& zone, const ZoneFloraRules& rules,
     const float min_up = std::cos(glm::radians(rules.max_slope));
     d.min_up = min_up;
     std::unordered_map<std::string, int> rule_by_texture; // lower-case texture -> ground rule (-1 none)
-    std::unordered_map<std::string, std::uint32_t> texture_index;
+    // By texture, and by the ground map laid over it when its rule reads one.
+    std::map<std::pair<std::string, const GrassMap*>, std::uint32_t> texture_index;
     std::vector<bool> barren; // by texture: +green finds (almost) no grass in it, so its ground grows nothing
     // A texture read once, scaled down, and how much of it +green (or +greenish) takes.
-    auto read_ground = [&](const std::string& tex, const ZoneFloraRules::Ground& rule) {
+    auto read_ground = [&](const std::string& tex, const ZoneFloraRules::Ground& rule, const GrassMap* map) {
         Data::Ground g;
         std::optional<Image> image = textures ? textures(tex) : std::nullopt;
         std::size_t green = 0;
@@ -882,8 +902,11 @@ ZoneFloraGrower::ZoneFloraGrower(const Zone& zone, const ZoneFloraRules& rules,
                     const std::size_t at = (sy * image->width + sx) * 4;
                     const auto r = static_cast<std::uint8_t>(px[at]), gr = static_cast<std::uint8_t>(px[at + 1]),
                                b = static_cast<std::uint8_t>(px[at + 2]);
-                    g.rgb[std::size_t{y} * g.width + x] = std::uint32_t{r} | std::uint32_t{gr} << 8 | std::uint32_t{b} << 16;
-                    if (rule.greenish ? is_greenish_texel(r, gr, b) : is_green_texel(r, gr, b)) ++green;
+                    const bool mapped = map && map->at((static_cast<float>(sx) + 0.5f) / static_cast<float>(image->width),
+                                                       (static_cast<float>(sy) + 0.5f) / static_cast<float>(image->height));
+                    g.rgb[std::size_t{y} * g.width + x] = std::uint32_t{r} | std::uint32_t{gr} << 8 |
+                                                          std::uint32_t{b} << 16 | (mapped ? kMappedGrass : 0u);
+                    if (mapped || rule_takes(rule, r, gr, b)) ++green;
                 }
         }
         // +green on a texture that cannot be read, or that holds next to no grass, grows nothing there.
@@ -892,7 +915,8 @@ ZoneFloraGrower::ZoneFloraGrower(const Zone& zone, const ZoneFloraRules& rules,
         return std::pair<Data::Ground, bool>(std::move(g), none);
     };
     // A ground texture's rule and index, when its ground may grow plants (its rule grows some, +green finds grass in it).
-    auto ground_of = [&](const std::string& tex) -> std::optional<std::pair<std::uint32_t, std::uint32_t>> {
+    auto ground_of = [&](const std::string& tex,
+                         const GrassMap* map) -> std::optional<std::pair<std::uint32_t, std::uint32_t>> {
         if (tex.empty()) return std::nullopt;
         auto found = rule_by_texture.find(tex);
         if (found == rule_by_texture.end()) {
@@ -905,10 +929,12 @@ ZoneFloraGrower::ZoneFloraGrower(const Zone& zone, const ZoneFloraRules& rules,
         const auto rule = static_cast<std::uint32_t>(found->second);
         const auto& ground_rule = rules.ground[rule];
         if (!ground_rule.lawn && (ground_rule.density <= 0.0f || d.picks[rule].total <= 0.0f)) return std::nullopt;
-        auto [ti, added] = texture_index.emplace(tex, static_cast<std::uint32_t>(d.textures.size()));
+        if (!ground_rule.map) map = nullptr;
+        auto [ti, added] =
+            texture_index.emplace(std::pair{tex, map}, static_cast<std::uint32_t>(d.textures.size()));
         if (added) {
             d.textures.push_back(tex);
-            auto [ground, none] = read_ground(tex, rules.ground[rule]);
+            auto [ground, none] = read_ground(tex, rules.ground[rule], map);
             d.grounds.push_back(std::move(ground));
             barren.push_back(none);
         }
@@ -922,7 +948,7 @@ ZoneFloraGrower::ZoneFloraGrower(const Zone& zone, const ZoneFloraRules& rules,
     std::vector<Data::Stored> land;
     std::vector<Data::Corner> land_corners;
     if (extra && !extra->empty())
-        if (const auto growing = ground_of(lower(extra->texture))) {
+        if (const auto growing = ground_of(lower(extra->texture), nullptr)) {
             const auto [rule, texture] = *growing;
             for (std::size_t i = 0; i + 3 <= extra->triangles.size(); i += 3) {
                 const glm::vec3 &a = extra->triangles[i], &b = extra->triangles[i + 1], &c = extra->triangles[i + 2];
@@ -1081,9 +1107,10 @@ namespace {
 // region does not keep it out: a classic zone's can be a box over a whole field (North Qeynos's to Qeynos Hills).
 bool green_enough(const ZoneFloraRules::Ground& ground, const std::optional<std::uint32_t>& under) {
     if (!under) return false;
+    if (*under & kMappedGrass) return true; // +map: only its rule's grounds carry the mark
     const auto r = static_cast<std::uint8_t>(*under & 0xff), g = static_cast<std::uint8_t>(*under >> 8 & 0xff),
                b = static_cast<std::uint8_t>(*under >> 16 & 0xff);
-    return ground.greenish ? is_greenish_texel(r, g, b) : is_green_texel(r, g, b);
+    return rule_takes(ground, r, g, b);
 }
 
 // `green` false: the caller has made +green's test (the lawn's, by a square's majority); `cover` false, the cover's
@@ -1132,10 +1159,50 @@ bool stand_on_ground(const ZoneFloraGrower::Data& d, const ZoneFloraGrower::Piec
     return true;
 }
 
+// A display value (0 to 255) as linear light, and back.
+float light_of(std::uint32_t byte) {
+    static const std::array<float, 256> table = [] {
+        std::array<float, 256> out{};
+        for (std::size_t i = 0; i < out.size(); ++i) {
+            const float c = static_cast<float>(i) / 255.0f;
+            out[i] = c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f);
+        }
+        return out;
+    }();
+    return table[byte & 0xffu];
+}
+std::uint32_t byte_of(float light) {
+    const float c = light <= 0.0031308f ? light * 12.92f : 1.055f * std::pow(light, 1.0f / 2.4f) - 0.055f;
+    return static_cast<std::uint32_t>(std::lround(std::clamp(c, 0.0f, 1.0f) * 255.0f));
+}
+glm::vec3 light_of_colour(std::uint32_t rgb) { return {light_of(rgb), light_of(rgb >> 8), light_of(rgb >> 16)}; }
+std::uint32_t colour_of_light(const glm::vec3& l) {
+    return 0xff000000u | byte_of(l.r) | byte_of(l.g) << 8 | byte_of(l.b) << 16;
+}
+
+// A lawn patch's colour: the mean light of the grass on a 5 x 5 grid of spots three squares apart round its centre
+// (`texel(offset)`), so one odd texel, often several squares wide, does not stand out as a block. Ground the rule
+// does not take as grass (a path, stone) is left out. In linear light, so a nearly black texel's chance hue, which
+// lawn.frag would brighten into a strong colour, counts for next to nothing.
+template <class Texel>
+std::uint32_t grass_colour(const ZoneFloraRules::Ground& ground, std::uint32_t centre, Texel&& texel) {
+    glm::vec3 sum{0.0f};
+    int n = 0;
+    for (int y = -2; y <= 2; ++y)
+        for (int x = -2; x <= 2; ++x) {
+            const std::optional<std::uint32_t> at = texel(glm::vec2(static_cast<float>(x), static_cast<float>(y)) * (3.0f * kLawnCell));
+            if (!at || (ground.green_only && !green_enough(ground, at))) continue;
+            sum += light_of_colour(*at);
+            ++n;
+        }
+    return n > 0 ? colour_of_light(sum / static_cast<float>(n)) : 0xff000000u | (centre & 0xffffffu);
+}
+
 // The lawn's patches of piece `t` within the tile [lo, hi) and a margin of kLawnEdgeCells squares round it (soften_lawn_edges looks at
 // them, then drops them): one per kLawnCell square whose centre lies over the piece (seen from above), at the piece's
-// height there, so the squares of neighbouring pieces meet without gaps or overlaps. A patch takes the ground's colour
-// at its centre (a grey-green where the texture cannot be read). `by_texture` counts those within the tile.
+// height there, so the squares of neighbouring pieces meet without gaps or overlaps. A patch takes the colour of the
+// grass round it (grass_colour; a grey-green where the texture cannot be read), which blend_lawn_colours then evens
+// out with its neighbours'. `by_texture` counts those within the tile.
 void grow_lawn(const ZoneFloraGrower::Data& d, const ZoneFloraGrower::Piece& t, glm::vec2 tile_lo, glm::vec2 tile_hi,
                std::vector<FloraInstance>& out, std::unordered_map<std::string, std::size_t>* by_texture,
                const FloraCover& extra, FloraGroundTally& tally) {
@@ -1186,9 +1253,10 @@ void grow_lawn(const ZoneFloraGrower::Data& d, const ZoneFloraGrower::Piece& t, 
             if (d.cover) {
                 // Under the terrain by a spot off the centre (lawn_cover_offset), on the piece's plane there and a
                 // little over it (half the offset: the ground may rise beyond the piece), so the bare ground under a
-                // platform does not trace its outline.
+                // platform does not trace its outline. On a slope more over it: steep ground rises unevenly, and the
+                // next rise is no roof (each square it took thinned the grass three squares round it).
                 const glm::vec2 off = lawn_cover_offset(q);
-                const glm::vec3 at(glm::vec2(p) + off, p.z + glm::dot(off, lie) + 0.5f * glm::length(off));
+                const glm::vec3 at(glm::vec2(p) + off, p.z + glm::dot(off, lie) + (0.5f + 0.75f * glm::length(lie)) * glm::length(off));
                 if (d.cover->covered(at, true, false)) continue;
                 // A floor laid over the ground lower than the blades are tall (a path's tiles over the grass): they
                 // would show through it, so the square's centre asks, without the offset.
@@ -1202,7 +1270,14 @@ void grow_lawn(const ZoneFloraGrower::Data& d, const ZoneFloraGrower::Piece& t, 
             patch.position = p;
             patch.width = kLawnCell;
             patch.height = d.rules.lawn_min + (d.rules.lawn_max - d.rules.lawn_min) * lawn_height_noise(q);
-            patch.color = under ? 0xff000000u | (*under & 0xffffffu) : 0xff3f6b3au;
+            patch.own_color = under ? 0xff000000u | (*under & 0xffffffu) : 0xff3f6b3au;
+            patch.color = !under ? patch.own_color : grass_colour(ground, *under, [&](glm::vec2 o) {
+                // The piece's texture mapping carried past its edges, as for +green's majority.
+                const glm::vec2 r = q + o;
+                const float ou = ((r.x - a.x) * (c.y - a.y) - (c.x - a.x) * (r.y - a.y)) / det;
+                const float ov = ((b.x - a.x) * (r.y - a.y) - (r.x - a.x) * (b.y - a.y)) / det;
+                return texels.at(t.uv[0] * (1.0f - ou - ov) + t.uv[1] * ou + t.uv[2] * ov);
+            });
             patch.definition = kLawnDefinition;
             patch.slope = lie;
             out.push_back(patch);
@@ -1335,6 +1410,36 @@ void grow_tile(const ZoneFloraGrower::Data& d, std::size_t tile, std::vector<Flo
     }
 }
 
+// Each lawn patch's colour evened out with the patches within kLawnEdgeCells squares, the nearer the more, in linear
+// light: no step between neighbours, whichever texture or triangle they stand on. `plants` holds the tile's and its
+// margin's patches (grow_lawn), so the tiles meet in the same colours.
+void blend_lawn_colours(std::span<FloraInstance> plants, glm::vec2 lo) {
+    constexpr int r = kLawnEdgeCells, side = 40 + 2 * r;
+    static_assert(kLawnCell * 40.0f == kZoneFloraTile);
+    const auto cell_of = [](float v) { return static_cast<int>(std::floor(v / kLawnCell)); };
+    const glm::ivec2 corner(cell_of(lo.x + 0.5f * kLawnCell) - r, cell_of(lo.y + 0.5f * kLawnCell) - r);
+    const auto index = [&](const FloraInstance& p) -> std::optional<glm::ivec2> {
+        const glm::ivec2 c = glm::ivec2(cell_of(p.position.x), cell_of(p.position.y)) - corner;
+        if (p.definition != kLawnDefinition || c.x < 0 || c.y < 0 || c.x >= side || c.y >= side) return std::nullopt;
+        return c;
+    };
+    std::vector<glm::vec4> light(std::size_t{side} * side, glm::vec4(0.0f)); // w: how many patches (floors over floors)
+    const auto at = [&](int x, int y) -> glm::vec4& {
+        return light[static_cast<std::size_t>(y) * side + static_cast<std::size_t>(x)];
+    };
+    for (const auto& p : plants)
+        if (const auto c = index(p)) at(c->x, c->y) += glm::vec4(light_of_colour(p.color), 1.0f);
+    for (auto& p : plants) {
+        const auto c = index(p);
+        if (!c) continue;
+        glm::vec4 sum(0.0f);
+        for (int y = std::max(c->y - r, 0); y <= std::min(c->y + r, side - 1); ++y)
+            for (int x = std::max(c->x - r, 0); x <= std::min(c->x + r, side - 1); ++x)
+                sum += at(x, y) * static_cast<float>((r + 1 - std::abs(x - c->x)) * (r + 1 - std::abs(y - c->y)));
+        if (sum.w > 0.0f) p.color = colour_of_light(glm::vec3(sum) / sum.w);
+    }
+}
+
 // The lawn's edge where it meets bare ground (a path, a road, a texture +green turns down) tapers: a patch is the
 // shorter the nearer the nearest bare square within kLawnEdgeCells (lawn_edge_factor), so the carpet does not end in
 // a wall along a texture's straight border; and fewer of its blades stand, as many as a draw of its own says
@@ -1402,8 +1507,10 @@ void ZoneFloraGrower::grow(std::size_t tile, std::vector<FloraInstance>& out,
     d_->missed += tally.missed;
     if (tally.missed > 0)
         log::debug("zone flora: tile {}: {} of {} plants have no drawn ground under them", tile, tally.missed, tally.tried);
-    if (tile < d_->tiles.size())
+    if (tile < d_->tiles.size()) {
+        blend_lawn_colours(std::span<FloraInstance>(out).subspan(first), d_->tiles[tile]);
         soften_lawn_edges(out, first, d_->tiles[tile], d_->tiles[tile] + glm::vec2(kZoneFloraTile));
+    }
 }
 
 void place_zone_flora(const Zone& zone, const ZoneFloraRules& rules, std::vector<eqg::FloraDefinition> definitions,
@@ -1473,6 +1580,15 @@ std::optional<ZoneFloraRules> load_zone_flora_rules(const std::filesystem::path&
     return rules;
 }
 
+std::optional<FloraSlopeChoice> parse_flora_slope(std::string_view args) {
+    const auto w = words(args);
+    if (w.size() != 1) return std::nullopt;
+    if (iequals(w[0], "off")) return FloraSlopeChoice{};
+    float degrees = 0.0f;
+    if (!number(w[0], degrees) || degrees < 0.0f || degrees > 90.0f) return std::nullopt;
+    return FloraSlopeChoice{degrees};
+}
+
 bool flora_kind_matches(std::string_view kind, std::string_view definition) {
     if (kind.find('/') != std::string_view::npos) return iequals(kind, definition);
     const auto slash = definition.find('/');
@@ -1520,12 +1636,17 @@ std::optional<FloraDonor> open_flora_donor(const GameDir& game, std::string_view
 }
 
 std::optional<ZoneFlora> make_zone_flora(const GameDir& game, const Zone& zone, const std::filesystem::path& rules_dir,
-                                         bool outdoor, const FloraExtraGround* extra) {
+                                         bool outdoor, const FloraExtraGround* extra, std::optional<float> max_slope) {
     if (!zone.flora.empty()) return std::nullopt;
     const core::profile::Zone timed("zone flora");
     std::string source;
     auto rules = load_zone_flora_rules(rules_dir, zone.name, outdoor, &source);
     if (!rules) return std::nullopt;
+    if (max_slope) {
+        log::info("{}: zone flora: ground up to {} degrees steep, not the rules' {} (/debug_flora_slope)", zone.name,
+                  *max_slope, rules->max_slope);
+        rules->max_slope = *max_slope;
+    }
     // The lawn needs no donor; the other kinds do, and are left out (logged) when theirs is missing.
     FloraDonors donor;
     if (!rules->donors.empty()) {
@@ -1566,10 +1687,11 @@ std::size_t add_zone_flora(const GameDir& game, Zone& zone, const std::filesyste
 }
 
 void ZoneFloraTask::start(const GameDir& game, const Zone& zone, std::filesystem::path rules_dir, bool outdoor,
-                          std::shared_ptr<const FloraExtraGround> extra) {
+                          std::shared_ptr<const FloraExtraGround> extra, std::optional<float> max_slope) {
     if (std::exchange(started_, true)) return;
-    auto work = [&game, &zone, &made = made_, rules_dir = std::move(rules_dir), outdoor, extra = std::move(extra)] {
-        made = make_zone_flora(game, zone, rules_dir, outdoor, extra.get());
+    auto work = [&game, &zone, &made = made_, rules_dir = std::move(rules_dir), outdoor, extra = std::move(extra),
+                 max_slope] {
+        made = make_zone_flora(game, zone, rules_dir, outdoor, extra.get(), max_slope);
     };
     if (pool_ && pool_->workers() > 0) task_ = pool_->run(std::move(work));
     else later_ = std::move(work);

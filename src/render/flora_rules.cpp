@@ -4,6 +4,8 @@
 #include <cmath>
 
 #include "assets/zone_flora.h"
+#include "core/ascii_case.h"
+#include "core/float_chars.h"
 
 namespace hailstone::render {
 
@@ -84,13 +86,56 @@ float lawn_patch_side(std::uint32_t patch_stride, float d) {
     return side * assets::kLawnCell;
 }
 
+std::optional<LawnLook> parse_lawn_look(std::string_view args, const LawnLook& now) {
+    LawnLook look = now;
+    const auto next = [&]() -> std::string_view {
+        const auto start = args.find_first_not_of(" \t");
+        if (start == std::string_view::npos) return args = {};
+        const auto end = std::min(args.find_first_of(" \t", start), args.size());
+        const std::string_view word = args.substr(start, end - start);
+        args = args.substr(end);
+        return word;
+    };
+    bool any = false;
+    for (std::string_view word = next(); !word.empty(); word = next()) {
+        any = true;
+        if (iequals(word, "before")) look.before = true;
+        else if (iequals(word, "after")) look.before = false;
+        else if (iequals(word, "reset")) look = {};
+        else if (iequals(word, "lean") || iequals(word, "thick")) {
+            const bool lean = iequals(word, "lean");
+            const std::string_view value = next();
+            float percent = 0.0f;
+            const auto r = float_from_chars(value.data(), value.data() + value.size(), percent);
+            const float most = (lean ? kMaxLawnLean : kMaxLawnThicken) * 100.0f;
+            if (r.ec != std::errc() || r.ptr != value.data() + value.size() || !(percent >= 0.0f && percent <= most))
+                return std::nullopt;
+            (lean ? look.lean : look.thicken) = percent / 100.0f;
+            look.before = false;
+        } else return std::nullopt;
+    }
+    if (!any) return std::nullopt;
+    return look;
+}
+
+float lawn_slope_layers(glm::vec2 slope, float thicken) {
+    // The ground's area over its square's, less 1; a tenth of a layer is left out, so gentle ground costs no draw.
+    const float more = std::sqrt(1.0f + glm::dot(slope, slope)) - 1.0f;
+    const float layers = more * thicken - 0.1f;
+    return layers > 0.0f ? std::min(layers, static_cast<float>(kMaxLawnLayers)) : 0.0f;
+}
+
+float lawn_layer_fade(float d) { return 1.0f - smooth(130.0f, kLawnMid, d); }
+
 Box lawn_patch_bounds(const assets::FloraInstance& patch, float side, float width) {
     // lawn.vert spreads roots over the square on the ground's plane. A blade grows to 110% of its
     // height and bends by at most that far. Allow its full width at the widest random scale and a
     // little slack for rounding at the edge of the view. Neither distance fade can enlarge a blade.
-    const float height = 1.1f * patch.height;
-    const float xy = 0.5f * side + height + 1.2f * width * (side / assets::kLawnCell) + 0.1f;
-    const float z = 0.5f * side * (std::abs(patch.slope.x) + std::abs(patch.slope.y)) + height + 0.1f;
+    // Bent over it is up to 1.08 times as long as it is high, and on a slope it may lie any way (lawn_slope_angle).
+    const float height = 1.1f * 1.08f * patch.height;
+    const float wide = 1.2f * width * (side / assets::kLawnCell);
+    const float xy = 0.5f * side + height + wide + 0.1f;
+    const float z = 0.5f * side * (std::abs(patch.slope.x) + std::abs(patch.slope.y)) + height + wide + 0.1f;
     const glm::vec3 extent(xy, xy, z);
     return {patch.position - extent, patch.position + extent};
 }

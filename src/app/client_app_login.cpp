@@ -1464,6 +1464,16 @@ void ClientApp::update_connection() {
         // A box shown in the zone the last box's left loaded: kept (step 3d), not loaded again.
         if (showing_box() && zone_ && *z == loaded_zone_name_) reuse_zone_for_box();
         else load_zone(*z);
+        flora_reload_ = false; // grown by it already
+    } else if (flora_reload_ && conn_->state() == S::InZone && screen_ == Screen::InGame && player_ready_ &&
+               !zone_settling()) {
+        // /debug_flora_slope: the same zone again behind the loading screen, as recover_device loads it.
+        flora_reload_ = false;
+        if (zone_) {
+            const std::string name = loaded_zone_name_; // unload_zone clears it
+            load_zone(name, true);
+            if (!display_.device_lost()) begin_zone_settle();
+        }
     }
     // Called off after all: the player stands in a zone, or is back at the characters.
     if (conn_->state() == S::InZone || conn_->state() == S::CharacterSelect)

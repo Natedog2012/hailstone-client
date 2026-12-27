@@ -748,7 +748,12 @@ Fog, weather, sky, EQG surfaces, lighting and spell particles are a look-and-fee
 - [ ] **Zone flora, open.**
   - A placed object's roof (a tent, a hut that is an object) still has grass under it.
   - Zones the default suits less well may want files of their own.
-  - A dev-UI view to try rules in a zone and save them.
+  - A dev-UI view to try rules in a zone and save them (`/debug_flora_slope` tries a slope limit and reads the files
+    again).
+  - Dranik's grass by its ground map and the steeper slopes, in a session; whether `max_slope 45` should be raised.
+  - The lawn's lean and thickness on slopes and its blended colours, in a session: whether 150 % and 200 % are right,
+    and the frame time on a steep, grassy view.
+  - The Bloodfields, the Causeway and the Wall of Slaughter have ground maps too (`+map`) and still grow by colour.
   - The classic lighting and the bending in a session.
 - [x] **Upscaling, temporal groundwork and TAA/TAAU** (docs/graphics.md "Temporal upscaling", `display.upscaler = taa`).
   - Projection jitter (Halton 2,3, FSR 2's phase count), kept off picking and the name plates.

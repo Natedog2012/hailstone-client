@@ -2453,7 +2453,14 @@ keeps bare). Lines are read in order; the first matching ground line wins.
 - `+green`: classic ground textures blend grass into cliff, sand or path in one picture, so this keeps a plant only
   where the texel under it is clearly green (`is_green_texel`: not water's teal, mud's olive or near-black).
   `+greenish` also takes dry and dark grass, for textures named as grass.
-- `max_slope` (degrees); `scale <min> <max>` (scattered plants' sizes); `lawn_height <min> <max>` (lawn blades, 1.8
+- `+dark`: with either, takes darker green too (down to `kDarkGreen`, 8 of 255, from 32 and 24). For one zone's ground
+  known to be grass: nearly black stone elsewhere can be a shade green.
+- `+map`: also grows wherever the zone's own ground map lays moss or grass, whatever the colour there. Four EQG zones
+  have such a map (`e_TexturePalette0` of the `C1DTP` ground shaders: Dranik, the Bloodfields, the Causeway and the
+  Wall of Slaughter): an 8-bit picture over the ground's colour picture, whose pixels number the detail pictures
+  (`e_TextureDetail0` to `9`). The loader keeps where the numbered picture's name says moss or grass
+  (`Material::grass_map`). Without a map it is `+green`. Only `flora/dranik.txt` asks for it so far.
+- `max_slope` (degrees; `/debug_flora_slope` tries another in play, docs/commands.md); `scale <min> <max>` (scattered plants' sizes); `lawn_height <min> <max>` (lawn blades, 1.8
   to 3 units by default; the grasslands' grow 2.4 to 4).
 - `include <name>`: another file's lines in place. A zone file puts its exceptions first, then `include default`;
   East Commonlands adds desert plants from `commonlands.eqg` on its sand that way. Includes nest four deep at most,
@@ -2492,14 +2499,32 @@ there.
 
 - `+green` goes by the majority of five texels round the centre (no speckle); each square goes to exactly one ground
   triangle.
-- A patch takes the colour of the ground texel at its centre. Its height wanders slowly over the zone between
+- A patch takes the mean colour, in linear light, of the grass texels on a 5 x 5 grid of spots three squares apart
+  round its centre (`grass_colour`), evened out again with the patches within three squares (`blend_lawn_colours`).
+  With its centre's texel alone, one odd texel several squares wide stood out as a block: on Dranik's ground maps
+  neighbours differed by up to 99 of 255 as drawn, and by at most 9 blended. Its height wanders slowly over the zone between
   `lawn_height`'s two values (value noise on a 48-unit lattice, `assets::lawn_height_noise`).
 - Beside bare ground (a path, a texture `+green` turns down) the lawn tapers over three squares (`lawn_edge_factor`:
   0.55 of the height beside it) and frays: a patch keeps a quarter to 85% of its blades beside bare ground, all of
   them three squares in (`lawn_edge_cover`).
 - A patch with fewer than three of its eight neighbours grown (a lone tuft) is dropped.
 - A square tests cover at a spot moved off its centre by smooth noise, up to three squares (`lawn_cover_offset`), so
-  bare ground under a platform does not trace its outline.
+  bare ground under a platform does not trace its outline. On a slope the terrain has to lie further over that spot,
+  so the next rise of steep, uneven ground does not count as a roof.
+
+#### Zone flora: the lawn on slopes
+
+`render::LawnLook`, both parts Hailstone's own:
+
+- **Lean.** A blade turns downhill by 1.5 times the ground's angle, its root staying upright (`lawn_slope_angle` in
+  `shaders/lawn_shape.glsl`; at most 50 degrees past square to the ground). Upright blades on a steep slope show an eye
+  that faces it only their tips and the ground between them.
+- **Thickness.** A square seen from above holds more ground the steeper it is. A steep patch is drawn up to three times
+  more, each layer with blades of its own (`lawn_slope_layers`, bits 8 and 9 of `FloraPlant::flags`): at 45 degrees 0.7
+  of a layer, at 60 degrees 1.9. The layers shrink away between 130 and 250 units, where the blades are wide. Ground
+  under about 18 degrees costs nothing more.
+
+`/debug_flora_look` tunes both and shows the look before them (docs/commands.md).
 
 #### Zone flora: the lawn's blades
 

@@ -1,0 +1,5 @@
+# Hailstone's own flora rules (assets/zone_flora.h, docs/graphics.md "Zone flora"). The Ruined City of Dranik: the
+# shared rules, with its ground (dcolor1 to dcolor4) grown by the zone's own ground map as well: its moss is often too
+# dark or too brown a green to be told by colour.
+ground dcolor* 0 +green +dark +map lawn
+include default

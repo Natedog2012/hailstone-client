@@ -647,6 +647,119 @@ TEST_CASE("zone flora: +green keeps the plants on the grass of a blended texture
     CHECK(blind.instances.empty());
 }
 
+TEST_CASE("zone flora: +dark takes darker green, +map what the zone's ground map lays as grass") {
+    CHECK_FALSE(is_green_texel(14, 18, 10)); // Dranik's moss in the dark
+    CHECK(is_green_texel(14, 18, 10, kDarkGreen));
+    CHECK_FALSE(is_green_texel(5, 7, 4, kDarkGreen));    // too dark to tell still
+    CHECK_FALSE(is_green_texel(18, 18, 18, kDarkGreen)); // grey stone
+    CHECK_FALSE(is_greenish_texel(17, 18, 12));
+    CHECK(is_greenish_texel(17, 18, 12, kDarkGreen));
+    const auto rules = parse_zone_flora_rules("ground a 0 +green +dark +map lawn\nground b 0 +map lawn\nground c 0 +green lawn\n");
+    REQUIRE(rules.ground.size() == 3);
+    CHECK((rules.ground[0].green_only && rules.ground[0].dark && rules.ground[0].map && !rules.ground[0].greenish));
+    CHECK((rules.ground[1].green_only && rules.ground[1].map && !rules.ground[1].dark));
+    CHECK((rules.ground[2].green_only && !rules.ground[2].map && !rules.ground[2].dark));
+
+    // Four strips of 32 units: green, dark green, brown that the map calls grass, brown.
+    Zone zone;
+    zone.terrain.push_back(square("moss.dds", 128.0f));
+    for (auto& v : zone.terrain[0].vertices) v.uv = glm::vec2(v.position) / 128.0f;
+    auto map = std::make_shared<GrassMap>();
+    map->width = 4;
+    map->height = 1;
+    map->grass = {0, 0, 1, 0};
+    zone.terrain[0].materials[0].grass_map = map;
+    const GroundTextures textures = [](std::string_view) -> std::optional<Image> {
+        Image im;
+        im.width = 4;
+        im.height = 1;
+        auto& px = im.mips.emplace_back();
+        for (int v : {60, 90, 40, 255, 14, 18, 10, 255, 90, 70, 50, 255, 90, 70, 50, 255})
+            px.push_back(static_cast<std::byte>(v));
+        return im;
+    };
+    // Which strips grow, by the patches well inside each.
+    const auto grown = [&](const char* text) {
+        ZoneFlora flora;
+        place_zone_flora(zone, parse_zone_flora_rules(text), {}, flora, textures);
+        std::array<std::size_t, 4> n{};
+        for (const auto& p : flora.instances) {
+            const float x = p.position.x / 32.0f;
+            if (x - std::floor(x) < 0.2f || x - std::floor(x) > 0.8f) continue;
+            ++n[static_cast<std::size_t>(std::clamp(x, 0.0f, 3.0f))];
+            // The ground's own colour, without the map's mark.
+            CHECK((p.color >> 24) == 0xffu);
+        }
+        std::string out;
+        for (const auto count : n) out += count > 100 ? '1' : count ? '?' : '0';
+        return out;
+    };
+    CHECK(grown("ground moss* 0 +green lawn\n") == "1000");
+    CHECK(grown("ground moss* 0 +green +dark lawn\n") == "1100");
+    CHECK(grown("ground moss* 0 +green +map lawn\n") == "1010");
+    CHECK(grown("ground moss* 0 +green +dark +map lawn\n") == "1110");
+    // Without a map, +map is +green.
+    zone.terrain[0].materials[0].grass_map.reset();
+    CHECK(grown("ground moss* 0 +map lawn\n") == "1000");
+}
+
+TEST_CASE("zone flora: /debug_flora_slope's angle takes the rules' place") {
+    CHECK(parse_flora_slope("55")->degrees == 55.0f);
+    CHECK(parse_flora_slope(" 47.5 ")->degrees == 47.5f);
+    CHECK(parse_flora_slope("0")->degrees == 0.0f);
+    REQUIRE(parse_flora_slope("OFF"));
+    CHECK_FALSE(parse_flora_slope("off")->degrees);
+    for (const char* bad : {"", "91", "-1", "steep", "45 60", "nan"}) CHECK_FALSE(parse_flora_slope(bad));
+
+    test::ScratchDir dir("flora_slope");
+    std::ofstream(dir.path() / "default.txt") << "max_slope 45\nground grass* 0 lawn\n";
+    const GameDir game(dir.path());
+    Zone hill; // about 50 degrees
+    hill.name = "hill";
+    hill.terrain.push_back(square("grass.bmp", 128.0f, 152.5f));
+    for (auto& v : hill.terrain[0].vertices) v.normal = glm::normalize(glm::vec3(0.0f, -152.5f, 128.0f));
+    CHECK_FALSE(make_zone_flora(game, hill, dir.path(), true));
+    CHECK(make_zone_flora(game, hill, dir.path(), true, nullptr, 55.0f));
+    CHECK_FALSE(make_zone_flora(game, hill, dir.path(), true, nullptr, 40.0f));
+    core::WorkerPool two(2);
+    ZoneFloraTask task(&two);
+    task.start(game, hill, dir.path(), true, nullptr, 55.0f);
+    CHECK(task.finish(hill) > 0);
+}
+
+TEST_CASE("zone flora: Dranik's moss grows by its ground map (game files)") {
+    const GameDir* game = test::game_dir();
+    if (!game || !game->exists("dranik.eqg")) return;
+    Zone zone = load_zone(*game, "dranik");
+    std::size_t maps = 0;
+    for (const auto& mesh : zone.terrain)
+        for (const auto& m : mesh.materials) maps += m.grass_map != nullptr;
+    CHECK(maps == 4);
+    const auto patches = [&](std::string_view text) {
+        ZoneFlora flora;
+        const auto include = [](std::string_view name) -> std::optional<std::string> {
+            std::ifstream in(std::string(HAILSTONE_SOURCE_DIR "/flora/") + std::string(name) + ".txt", std::ios::binary);
+            if (!in) return std::nullopt;
+            return std::string(std::istreambuf_iterator<char>(in), {});
+        };
+        place_zone_flora(zone, parse_zone_flora_rules(text, nullptr, include), {}, flora, zone_ground_textures(zone));
+        // Round three of the bare spots a player found.
+        std::array<std::size_t, 4> n{flora.instances.size()};
+        const glm::vec2 spots[] = {{-1002.5f, -858.8f}, {-907.4f, -877.8f}, {-985.2f, -948.9f}};
+        for (const auto& p : flora.instances)
+            for (std::size_t i = 0; i < 3; ++i)
+                if (glm::distance(glm::vec2(p.position), spots[i]) < 25.0f) ++n[i + 1];
+        return n;
+    };
+    const auto before = patches("include default\n"), after = patches("include dranik\n");
+    MESSAGE("patches " << before[0] << " -> " << after[0] << "; round the spots " << before[1] << ", " << before[2]
+                       << ", " << before[3] << " -> " << after[1] << ", " << after[2] << ", " << after[3]);
+    for (std::size_t i = 0; i < 4; ++i) {
+        CHECK(before[i] > 0);
+        CHECK(after[i] > before[i]);
+    }
+}
+
 TEST_CASE("zone flora: East Commonlands' ground (game files)") {
     const GameDir* game = test::game_dir();
     if (!game || !game->exists("ecommons.s3d")) return;
@@ -1287,8 +1400,123 @@ using glm::clamp;
 using glm::mix;
 using glm::smoothstep;
 using glm::uint;
+using std::atan;
 #include "../shaders/lawn_shape.glsl"
 } // namespace lawn_shape_test
+
+TEST_CASE("lawn: blades turn downhill by the slope, clear of the ground, and stay upright on the flat") {
+    using namespace lawn_shape_test;
+    for (float t : {0.0f, 0.5f, 1.0f}) {
+        CHECK(lawn_slope_angle(0.0f, 3.0f, t) == 0.0f);
+        CHECK(lawn_slope_angle(1.5f, 0.0f, t) == 0.0f); // the look before
+    }
+    CHECK(lawn_slope_angle(1.0f, 1.0f, 0.0f) == 0.0f); // the root
+    CHECK(lawn_slope_angle(1.0f, 1.0f, 1.0f) == doctest::Approx(glm::radians(45.0f))); // square to the ground
+    CHECK(lawn_slope_angle(1.0f, 1.5f, 1.0f) == doctest::Approx(glm::radians(67.5f)));
+    for (float steep : {0.2f, 1.0f, 3.0f, 50.0f})
+        for (float lean : {0.0f, 1.0f, render::kMaxLawnLean}) {
+            const float turn = lawn_slope_angle(steep, lean, 1.0f);
+            CHECK(turn <= std::atan(steep) + glm::radians(50.1f));
+            CHECK(lawn_slope_angle(steep, lean, 0.5f) <= turn);
+        }
+}
+
+TEST_CASE("lawn: /debug_flora_look's words") {
+    using render::LawnLook;
+    using render::parse_lawn_look;
+    const LawnLook now{.lean = 2.0f, .thicken = 3.0f, .before = false};
+    auto before = parse_lawn_look("before", now);
+    REQUIRE(before);
+    CHECK(before->before);
+    CHECK(before->shown_lean() == 0.0f);
+    CHECK(before->shown_thicken() == 0.0f);
+    CHECK(parse_lawn_look("AFTER", *before) == now); // the tuned look comes back
+    CHECK(parse_lawn_look("reset", *before) == LawnLook{});
+    CHECK(parse_lawn_look("lean 120", *before) == LawnLook{.lean = 1.2f, .thicken = 3.0f});
+    CHECK(parse_lawn_look(" lean 0  thick 1000 ", now) == LawnLook{.lean = 0.0f, .thicken = 10.0f});
+    for (const char* bad : {"", "  ", "lean", "lean x", "lean -1", "lean 301", "thick 1001", "thick nan", "120", "before it"})
+        CHECK_FALSE(parse_lawn_look(bad, now));
+}
+
+TEST_CASE("lawn: steep ground gets further layers of blades, gentle ground none") {
+    CHECK(render::lawn_slope_layers({0.0f, 0.0f}, 10.0f) == 0.0f);
+    CHECK(render::lawn_slope_layers({0.2f, 0.0f}, 2.0f) == 0.0f);
+    CHECK(render::lawn_slope_layers({1.0f, 0.0f}, 0.0f) == 0.0f);
+    CHECK(render::lawn_slope_layers({0.0f, -1.0f}, 2.0f) == doctest::Approx(0.7284f).epsilon(0.001));
+    CHECK(render::lawn_slope_layers({30.0f, 30.0f}, 10.0f) == static_cast<float>(render::kMaxLawnLayers));
+    CHECK(render::lawn_layer_fade(100.0f) == 1.0f);
+    CHECK(render::lawn_layer_fade(render::kLawnMid) == 0.0f);
+
+    // One patch at 60 degrees among the frame's instances.
+    Zone zone;
+    zone.flora.tile_size = kZoneFloraTile;
+    FloraInstance patch;
+    patch.position = {8.0f, 0.0f, 0.0f};
+    patch.width = kLawnCell;
+    patch.height = 2.0f;
+    patch.definition = kLawnDefinition;
+    patch.slope = {std::sqrt(3.0f), 0.0f};
+    patch.color = 0xff102030u;
+    patch.own_color = 0xff405060u;
+    zone.flora.instances = {patch};
+    zone.flora.tiles.push_back({{0.0f, 0.0f}, 0, 1});
+    render::FloraSelection selection(zone);
+    std::vector<render::FloraPlant> out(8);
+    // Everything in front of an eye at the origin looking along +x.
+    const glm::mat4 view = glm::perspectiveRH_ZO(1.5f, 1.0f, 0.1f, 1000.0f) *
+                           glm::lookAtRH(glm::vec3(0.0f), glm::vec3(1.0f, 0.0f, 0.0f), glm::vec3(0.0f, 0.0f, 1.0f));
+    auto drawn = selection.select(view, glm::vec3(0.0f), false, true, out, false);
+    REQUIRE(drawn.total == 3); // twice more ground than its square, thickened by 2, less a tenth: 1.9 layers
+    CHECK(out[0].flags == 255u);
+    CHECK(out[1].flags == (255u | 1u << 8));
+    CHECK((out[2].flags >> 8) == 2u);
+    CHECK((out[2].flags & 0xffu) == doctest::Approx(0.9f * 255.0f).epsilon(0.01));
+    for (int i = 0; i < 3; ++i) CHECK(out[static_cast<std::size_t>(i)].color == patch.color);
+    // No room for them all: never past the span.
+    drawn = selection.select(view, glm::vec3(0.0f), false, true, std::span(out).first(2), false);
+    CHECK(drawn.total == 2);
+    selection.set_lawn_look({.before = true});
+    drawn = selection.select(view, glm::vec3(0.0f), false, true, out, false);
+    REQUIRE(drawn.total == 1);
+    CHECK(out[0].color == patch.own_color);
+}
+
+TEST_CASE("zone flora: a lawn patch takes its neighbours' colour, the same across tiles, never a path's") {
+    // Grass with one odd square texel in 64, and a grey path the rule leaves out.
+    Image im;
+    im.width = im.height = 64;
+    auto& px = im.mips.emplace_back();
+    for (int y = 0; y < 64; ++y)
+        for (int x = 0; x < 64; ++x) {
+            const bool odd = x % 8 == 3 && y % 8 == 3, path = x >= 60;
+            const std::array<int, 3> c = path ? std::array{128, 128, 128} : odd ? std::array{20, 200, 20} : std::array{60, 90, 40};
+            for (int v : c) px.push_back(static_cast<std::byte>(v));
+            px.push_back(std::byte{0xff});
+        }
+    Zone zone;
+    zone.terrain.push_back(square("grass.bmp", 384.0f)); // 3 tiles each way, 6 units a texel
+    for (auto& v : zone.terrain[0].vertices) v.uv = glm::vec2(v.position) / 384.0f;
+    ZoneFlora flora;
+    place_zone_flora(zone, parse_zone_flora_rules("ground grass* 0 +green lawn\n"), {}, flora,
+                     [&](std::string_view) { return std::optional<Image>(im); });
+    std::map<std::pair<int, int>, std::array<int, 2>> green; // blended, own
+    for (const auto& p : flora.instances) {
+        const auto channel = [](std::uint32_t c, int k) { return static_cast<int>(c >> (8 * k) & 0xffu); };
+        CHECK(channel(p.color, 1) > channel(p.color, 0) + 20); // no path's grey in it
+        green[{static_cast<int>(std::floor(p.position.x / kLawnCell)), static_cast<int>(std::floor(p.position.y / kLawnCell))}] =
+            {channel(p.color, 1), channel(p.own_color, 1)};
+    }
+    REQUIRE(green.size() > 10000);
+    int worst = 0, worst_own = 0;
+    for (const auto& [at, c] : green)
+        for (const auto next : {std::pair{at.first + 1, at.second}, std::pair{at.first, at.second + 1}})
+            if (const auto it = green.find(next); it != green.end()) {
+                worst = std::max(worst, std::abs(c[0] - it->second[0]));
+                worst_own = std::max(worst_own, std::abs(c[1] - it->second[1]));
+            }
+    CHECK(worst_own == 110);
+    CHECK(worst <= 12);
+}
 
 TEST_CASE("zone flora: meadow blades vary within the original culling bounds") {
     using namespace lawn_shape_test;

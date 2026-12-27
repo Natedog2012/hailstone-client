@@ -109,6 +109,7 @@ void ClientApp::draw_portable(const SceneFrame& input, render::FrameTarget& targ
             update_flora_cover();
             portable_flora_->set_reach(flora_reach_);
             portable_flora_->set_density(static_cast<float>(grass_density_) / 100.0f);
+            portable_flora_->set_lawn_look(lawn_look_);
             portable_flora_->set_distant(distant);
         }
         // With a module that draws them (rhi::Objects, finished below) the objects add no draws here.

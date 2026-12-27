@@ -16,7 +16,7 @@ layout(push_constant) uniform Push {
     mat4 view_proj;
     vec4 time; // x seconds, y the last frame's (the motion's)
     vec4 lod;    // x this draw's blades, y segments, z kLawnCell, w kLawnBladeWidth
-    vec4 curve;  // x kLawnFull, y kLawnNear, z kLawnMid
+    vec4 curve;  // x kLawnFull, y kLawnNear, z kLawnMid, w render::LawnLook::lean
     vec4 counts; // xyz kLawnLods' blades at Grass Density (render::lawn_lod_blades)
 } pc;
 
@@ -42,7 +42,7 @@ vec3 point_shadow_data(int entry) {
 layout(location = 0) in vec4 i_position_turn; // xyz the patch's centre on the ground
 layout(location = 1) in vec4 i_size;          // x the square's side, y the blades' height, zw the slope (dz/dx, dz/dy)
 layout(location = 2) in uint i_color;         // the ground's colour (RGBA8)
-layout(location = 3) in uint i_flags;         // bits 0..7 the share of the blades that stand (of 255; an edge's fray)
+layout(location = 3) in uint i_flags;         // bits 0..7 the share of the blades that stand (of 255; an edge's fray), 8..9 the layer
 
 layout(location = 0) out vec3 v_light; // modern: the shadowless light; classic: the light
 layout(location = 1) out vec3 v_world;
@@ -132,6 +132,13 @@ vec3 blade_at(float sec, vec3 root, float height, float lean_turn, float lean, f
 
 }
 
+// `v` turned from upright towards `down` (level, a unit long) by the angle whose cosine and sine these are.
+vec3 turn_down(vec3 v, vec2 down, vec2 cos_sin) {
+    float along = dot(v.xy, down);
+    float turned = along * cos_sin.x + v.z * cos_sin.y;
+    return vec3(v.xy + down * (turned - along), v.z * cos_sin.x - along * cos_sin.y);
+}
+
 #include "scene_clip.glsl"
 
 void main() {
@@ -143,7 +150,8 @@ void main() {
     // The blade's own draws, from where the patch stands (the same blade every frame, in every draw) and its number.
     vec3 centre = i_position_turn.xyz;
     uvec2 cell = uvec2(ivec2(floor(centre.xy * 4.0)));
-    uint patch_seed = hash(cell.x * 73856093u ^ cell.y * 19349663u);
+    // Steep ground draws a patch more than once (render::lawn_slope_layers), each layer with blades of its own.
+    uint patch_seed = hash(cell.x * 73856093u ^ cell.y * 19349663u ^ (i_flags >> 8 & 3u) * 0x9e3779b9u);
     uint s = hash(patch_seed ^ uint(blade) * 83492791u);
     bool near_tuft = pieces == 3;
     int shoot = lawn_shoot(vertex);
@@ -232,6 +240,12 @@ void main() {
     vec3 across;
     vec3 p = blade_at(pc.time.x, root, height, lean_turn, lean, phase, facing, t, edge, width, far_shape,
                       bend, rise, across);
+    // On a slope the blade turns downhill, so an eye facing the slope sees its length, not its tip.
+    float steep = length(i_size.zw);
+    vec2 down = steep > 1e-4 ? -i_size.zw / steep : vec2(1.0, 0.0);
+    float turn = lawn_slope_angle(steep, pc.curve.w, t);
+    vec2 cos_sin = vec2(cos(turn), sin(turn));
+    p = root + turn_down(p - root, down, cos_sin);
 #ifdef HAILSTONE_SCENE_MOTION
     if (temporal.info.x > 0.0) {
         vec2 then_bend;
@@ -239,6 +253,7 @@ void main() {
         vec3 then_across;
         vec3 then_p = blade_at(pc.time.y, root, height, lean_turn, lean, phase, facing, t, edge, width, far_shape,
                                then_bend, then_rise, then_across);
+        then_p = root + turn_down(then_p - root, down, cos_sin);
         motion_clips(p, then_p, v_now, v_then);
     } else {
         v_now = v_then = vec4(0.0, 0.0, 0.0, 1.0);
@@ -247,7 +262,7 @@ void main() {
 
     // The face: across the blade and along it (the curve's slope there).
     vec3 along = normalize(vec3(bend * mix(2.0 * t, 1.0, far_shape), max(rise, 0.01)));
-    vec3 normal = normalize(cross(across, along));
+    vec3 normal = turn_down(normalize(cross(across, along)), down, cos_sin);
 
     v_world = p;
     v_normal = normal;

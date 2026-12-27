@@ -31,6 +31,8 @@ public:
 
     void set_reach(float reach) { selection_.set_reach(reach); }
     void set_density(float density) { selection_.set_density(density); }
+    // How the lawn looks on slopes (/debug_flora_look).
+    void set_lawn_look(const LawnLook& look) { selection_.set_lawn_look(look); }
     void set_distant(bool show) { selection_.set_distant(show); }
     void set_cover(FloraSelection::CoverSource source) { selection_.set_cover(std::move(source)); }
     void regrow(glm::vec2 lo, glm::vec2 hi) { selection_.regrow(lo, hi); }

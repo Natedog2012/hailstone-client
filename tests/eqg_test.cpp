@@ -59,6 +59,7 @@ void vec3(ByteWriter& w, float x, float y, float z) {
 struct TestMaterial {
     std::string name, shader, diffuse;
     std::string normal{};
+    std::vector<std::pair<std::string, std::string>> more{}; // further texture properties
 };
 
 struct TestTriangle {
@@ -70,14 +71,22 @@ std::vector<std::byte> make_model(bool terrain, std::uint32_t version, const std
                                   const std::vector<glm::vec3>& positions, const std::vector<glm::vec2>& uvs,
                                   const std::vector<TestTriangle>& tris) {
     Strings s;
-    std::vector<std::array<std::int32_t, 6>> refs;
+    struct Refs {
+        std::int32_t name, shader;
+        std::vector<std::array<std::int32_t, 2>> textures; // property, file
+    };
+    std::vector<Refs> refs;
     for (const auto& m : mats) {
         auto& ref = refs.emplace_back();
-        ref = {s.add(m.name), s.add(m.shader), s.add("e_TextureDiffuse0"), s.add(m.diffuse)};
-        if (!m.normal.empty()) {
-            ref[4] = s.add("e_TextureNormal0");
-            ref[5] = s.add(m.normal);
-        }
+        ref.name = s.add(m.name);
+        ref.shader = s.add(m.shader);
+        auto texture = [&](const std::string& property, const std::string& file) {
+            const std::int32_t at = s.add(property);
+            ref.textures.push_back({at, s.add(file)});
+        };
+        texture("e_TextureDiffuse0", m.diffuse);
+        if (!m.normal.empty()) texture("e_TextureNormal0", m.normal);
+        for (const auto& [property, file] : m.more) texture(property, file);
     }
     ByteWriter w;
     w.le<std::uint32_t>(terrain ? eqg::kTerMagic : eqg::kModMagic);
@@ -90,16 +99,13 @@ std::vector<std::byte> make_model(bool terrain, std::uint32_t version, const std
     w.bytes(s.bytes);
     for (std::size_t i = 0; i < mats.size(); ++i) {
         w.le<std::uint32_t>(static_cast<std::uint32_t>(i + 10)); // authored id, unused
-        w.le<std::int32_t>(refs[i][0]);
-        w.le<std::int32_t>(refs[i][1]);
-        w.le<std::uint32_t>(mats[i].normal.empty() ? 1 : 2);
-        w.le<std::int32_t>(refs[i][2]);
-        w.le<std::uint32_t>(2);
-        w.le<std::int32_t>(refs[i][3]);
-        if (!mats[i].normal.empty()) {
-            w.le<std::int32_t>(refs[i][4]);
+        w.le<std::int32_t>(refs[i].name);
+        w.le<std::int32_t>(refs[i].shader);
+        w.le<std::uint32_t>(static_cast<std::uint32_t>(refs[i].textures.size()));
+        for (const auto& [property, file] : refs[i].textures) {
+            w.le<std::int32_t>(property);
             w.le<std::uint32_t>(2);
-            w.le<std::int32_t>(refs[i][5]);
+            w.le<std::int32_t>(file);
         }
     }
     for (std::size_t i = 0; i < positions.size(); ++i) {
@@ -1656,6 +1662,76 @@ TEST_CASE("binary ZON: a banner's cloth is marked, a like-shaped object's of ano
     REQUIRE(flag);
     CHECK(flag->hangs);
     CHECK(zone.objects.at("OBJ_CURTAIN.MOD").cloth.empty());
+}
+
+TEST_CASE("binary ZON: a C1DTP ground's map tells where its moss lies, top row first") {
+    // An 8-bit BMP of 2 x 2, stored bottom row first: moss (entry 1) at the top left, entry 2 at the top right, the
+    // cliff (0) at the bottom left, and at the bottom right a number past the ten detail pictures.
+    std::string map = "ground.bmp", shader = "Opaque_MaxC1DTP.fx";
+    std::vector<std::byte> bmp;
+    {
+        ByteWriter w;
+        w.le<std::uint16_t>(0x4d42);
+        w.le<std::uint32_t>(62);
+        w.le<std::uint32_t>(0);
+        w.le<std::uint32_t>(54); // the pixels (no colour table: the numbers alone are read)
+        w.le<std::uint32_t>(40);
+        w.le<std::uint32_t>(2);
+        w.le<std::uint32_t>(2);
+        w.le<std::uint16_t>(1);
+        w.le<std::uint16_t>(8);
+        for (int i = 0; i < 6; ++i) w.le<std::uint32_t>(0);
+        for (int v : {0, 200, 0, 0, 1, 2, 0, 0}) w.le<std::uint8_t>(static_cast<std::uint8_t>(v));
+        bmp = w.take();
+    }
+    std::string detail = "Di_Moss01.dds";
+    bool expected = false;
+    SUBCASE("read") { expected = true; }
+    SUBCASE("no picture of moss or grass") { detail = "di_path01.dds"; }
+    SUBCASE("the map is missing") { map = "other.bmp"; }
+    SUBCASE("the map is damaged") { bmp.resize(56); }
+    SUBCASE("another shader") { shader = "Opaque_MaxC1.fx"; }
+    Strings s;
+    const auto file = s.add("ground.ter"), placement = s.add("placed");
+    ByteWriter w;
+    w.le<std::uint32_t>(eqg::kZonMagic);
+    w.le<std::uint32_t>(1);
+    w.le<std::uint32_t>(static_cast<std::uint32_t>(s.bytes.size()));
+    w.le<std::uint32_t>(1);
+    w.le<std::uint32_t>(1);
+    w.le<std::uint32_t>(0);
+    w.le<std::uint32_t>(0);
+    w.bytes(s.bytes);
+    w.le(file);
+    w.le<std::int32_t>(0);
+    w.le(placement);
+    vec3(w, 0, 0, 0);
+    vec3(w, 0, 0, 0);
+    w.f32(1.0f);
+    const auto model = make_model(true, 1,
+                                  {{"ground", shader, "colour.dds", {},
+                                    {{"e_TextureDetail0", "cliff.dds"}, {"e_TextureDetail1", detail},
+                                     {"e_TextureDetail2", "path.dds"}, {"e_TexturePalette0", "Ground.bmp"}}}},
+                                  {{0, 0, 0}, {10, 0, 0}, {0, 10, 0}}, {{0, 0}, {1, 0}, {0, 1}}, {{0, 1, 2, 0, 0}});
+    const auto archive = hailstone::test::pfs_fixtures::make_pfs(
+        {{"mosszone.zon", w.take()}, {"ground.ter", model}, {map, bmp}});
+    hailstone::test::ScratchDir dir("eqg_moss");
+    {
+        std::ofstream f(dir.path() / "mosszone.eqg", std::ios::binary);
+        f.write(reinterpret_cast<const char*>(archive.data()), static_cast<std::streamsize>(archive.size()));
+    }
+    const auto zone = load_zone(GameDir(dir.path()), "mosszone");
+    REQUIRE(zone.terrain.size() == 1);
+    REQUIRE(zone.terrain[0].materials.size() == 1);
+    const auto& grass = zone.terrain[0].materials[0].grass_map;
+    REQUIRE((grass != nullptr) == expected);
+    if (!grass) return;
+    CHECK(grass->width == 2);
+    CHECK(grass->height == 2);
+    CHECK(grass->grass == std::vector<std::uint8_t>{1, 0, 0, 0});
+    CHECK(grass->at(0.2f, 0.2f));
+    CHECK_FALSE(grass->at(0.7f, 0.2f));
+    CHECK_FALSE(grass->at(0.2f, 0.7f));
 }
 
 TEST_CASE("EQG zones: the cloth of the game's banners is found and hangs" *

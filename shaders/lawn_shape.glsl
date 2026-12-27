@@ -25,6 +25,14 @@ float lawn_curve(float t, float far_shape) {
     return mix(t * t, t, far_shape);
 }
 
+// How far a blade turns downhill from upright, in radians, on ground rising by `steep` a unit: `lean` times the
+// ground's own angle (render::LawnLook), at most 50 degrees past square to it, so a blade's own bend and the wind
+// seldom take it into the ground. `t` along the blade: the root stays upright and the rest follows round.
+float lawn_slope_angle(float steep, float lean, float t) {
+    float ground = atan(steep);
+    return clamp(lean * ground, 0.0f, ground + 0.8726646f) * t * (2.0f - t);
+}
+
 // The five triangles of a nearby tuft give three to its curving
 // centre and one to each side. The far draw keeps just the centre.
 int lawn_shoot(int vertex) {

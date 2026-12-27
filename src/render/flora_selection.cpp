@@ -212,10 +212,26 @@ FloraSelection::Selected FloraSelection::select(const glm::mat4& view_proj, cons
                 FloraPlant g;
                 g.position_turn = glm::vec4(p.position, 0.0f);
                 g.size = glm::vec4(side, p.height * fade * thin, p.slope.x, p.slope.y);
-                g.color = p.color;
-                g.flags = static_cast<std::uint32_t>(std::lround(std::clamp(p.cover, 0.0f, 1.0f) * 255.0f));
-                lawn_[lawn_step(dist)].push_back(g);
+                g.color = look_.before ? p.own_color : p.color;
+                const auto share = [&](float layer) {
+                    return static_cast<std::uint32_t>(std::lround(std::clamp(p.cover, 0.0f, 1.0f) * layer * 255.0f));
+                };
+                g.flags = share(1.0f);
+                auto& step = lawn_[lawn_step(dist)];
+                step.push_back(g);
                 ++lawn_count;
+                // Steep ground: the patch again with other blades, the last time with a share of them.
+                const float layers = lawn_slope_layers(p.slope, look_.shown_thicken());
+                const float near = layers > 0.0f ? lawn_layer_fade(dist) : 0.0f;
+                if (near <= 0.0f) continue;
+                g.size.y *= near;
+                for (std::uint32_t k = 0; static_cast<float>(k) < layers && count + lawn_count < capacity; ++k) {
+                    const std::uint32_t blades = share(std::min(layers - static_cast<float>(k), 1.0f));
+                    if (blades == 0) break;
+                    g.flags = blades | (k + 1) << 8;
+                    step.push_back(g);
+                    ++lawn_count;
+                }
                 continue;
             }
             // Past kFloraReach, a share of the plants by distance, the same ones from frame to frame (by index).
@@ -279,7 +295,7 @@ FloraPush FloraSelection::push(const glm::mat4& view_proj, double seconds, doubl
     const double wrapped = std::fmod(seconds, 4096.0);
     const double before = std::fmod(seconds_before, 4096.0) <= wrapped ? std::fmod(seconds_before, 4096.0) : wrapped;
     return FloraPush{view_proj, glm::vec4(static_cast<float>(wrapped), static_cast<float>(before), 0.0f, 0.0f),
-                     glm::vec4(0.0f), glm::vec4(kLawnFull, kLawnNear, kLawnMid, 0.0f),
+                     glm::vec4(0.0f), glm::vec4(kLawnFull, kLawnNear, kLawnMid, look_.shown_lean()),
                      glm::vec4(static_cast<float>(lawn_lod_blades(0, density_)),
                                static_cast<float>(lawn_lod_blades(1, density_)),
                                static_cast<float>(lawn_lod_blades(2, density_)), 0.0f)};

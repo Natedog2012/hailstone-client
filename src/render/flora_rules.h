@@ -3,6 +3,8 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
+#include <string_view>
 
 #include "assets/flora.h"
 #include "render/culling.h"
@@ -73,7 +75,34 @@ float lawn_patch_fade(std::uint32_t patch_stride, float d);
 // patches round it fade, so the cover stays whole.
 float lawn_patch_side(std::uint32_t patch_stride, float d);
 
-// Bounds of all blades a patch can draw, including wind and footsteps (shaders/lawn.vert).
+// How the lawn looks on slopes (Hailstone's own; /debug_flora_look tries others, not saved).
+struct LawnLook {
+    // How far the blades turn downhill, as a share of the slope's angle: 0 upright whatever the ground, 1 square to the
+    // ground, as on the flat, more hanging over it. Upright blades on a steep slope show an eye that faces it only
+    // their tips and the ground between (lawn_slope_angle, shaders/lawn_shape.glsl).
+    float lean = 1.5f;
+    // How much more grass a slope gets: 0 none; 1 makes up for a square seen from above having more ground the steeper
+    // it is; more is thicker (lawn_slope_layers).
+    float thicken = 2.0f;
+    // The look before both, and before the patches' colours were blended (FloraInstance::own_color), for comparing.
+    bool before = false;
+    float shown_lean() const { return before ? 0.0f : lean; }
+    float shown_thicken() const { return before ? 0.0f : thicken; }
+    bool operator==(const LawnLook&) const = default;
+};
+inline constexpr float kMaxLawnLean = 3.0f, kMaxLawnThicken = 10.0f;
+// /debug_flora_look's words over `now`: `before`, `after`, `reset`, `lean <percent>` and `thick <percent>` (the last two
+// show the new look), any of them together; nullopt for none or anything else.
+std::optional<LawnLook> parse_lawn_look(std::string_view args, const LawnLook& now);
+// How many times over a patch on ground of `slope` (dz/dx, dz/dy) is drawn besides the first, each time with blades of
+// its own: 0 on gentle ground, at most kMaxLawnLayers. The fraction is the last one's share of its blades.
+inline constexpr std::uint32_t kMaxLawnLayers = 3;
+float lawn_slope_layers(glm::vec2 slope, float thicken);
+// The height share of those further layers at distance `d`: they shrink away before kLawnMid, where the blades are
+// wide enough to cover the ground.
+float lawn_layer_fade(float d);
+
+// Bounds of all blades a patch can draw, including wind, footsteps and the lean on slopes (shaders/lawn.vert).
 // `width` is the widest level's lawn_blade_width, before scaling by the patch's side.
 Box lawn_patch_bounds(const assets::FloraInstance& patch, float side, float width);
 

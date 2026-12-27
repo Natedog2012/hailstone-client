@@ -113,7 +113,7 @@ bool ClientApp::load_zone_scenery(const std::string& short_name, bool gpu_reload
         // A module that draws the zone builds the land below, and the plants wait for it (the lawn grows on it).
         const bool module_zone = display_.portable() && display_.portable()->draws_zone();
         hooks.land_ready = [&](PreparedZone& p) {
-            if (wants_flora && !module_zone) p.start_flora(game_, platform::flora_dir(), outdoor);
+            if (wants_flora && !module_zone) p.start_flora(game_, platform::flora_dir(), outdoor, flora_slope_);
         };
         // The zone without its GPU objects (app/zone_prepare.h). Its workers go on reading the zone while this thread
         // makes those below, and are waited for where their results are used: nothing changes the zone until then. On
@@ -185,11 +185,11 @@ bool ClientApp::load_zone_scenery(const std::string& short_name, bool gpu_reload
             options.terrain_cache = terrain_cache_path(server_profile_.id, zone_->name);
             options.land_ready = [&](const std::shared_ptr<const render::HorizonBuild>& land) {
                 prepared->land = land;
-                if (wants_flora) prepared->start_flora(game_, platform::flora_dir(), outdoor);
+                if (wants_flora) prepared->start_flora(game_, platform::flora_dir(), outdoor, flora_slope_);
             };
             portable_zone_ = std::make_unique<render::PortableZone>(*renderer, *zone_, &options);
             // A build that never got as far as the land; nothing where the plants have started.
-            if (wants_flora) prepared->start_flora(game_, platform::flora_dir(), outdoor);
+            if (wants_flora) prepared->start_flora(game_, platform::flora_dir(), outdoor, flora_slope_);
         } else {
             if (!render::build_for_device(display_, "ZoneRenderer", [&] {
                     zone_renderer_ =

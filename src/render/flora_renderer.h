@@ -67,6 +67,8 @@ public:
     // How thick the lawn is: kMinGrassDensity .. kMaxGrassDensity (display.grass_density).
     virtual void set_density(float density);
     float density() const { return selection_.density(); }
+    // How the lawn looks on slopes (/debug_flora_look).
+    void set_lawn_look(const LawnLook& look) { selection_.set_lawn_look(look); }
 
     // Cover the zone's files do not hold (the server's doors and objects, a campfire; assets::FloraCover), asked
     // for each tile as it grows with the tile's square and assets::kFloraCoverMargin round it: a test the tile's
