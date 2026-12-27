@@ -210,6 +210,19 @@ glm::vec3 wheel_follow_position(const glm::vec3& eye, const glm::vec3& back, flo
     return sweep(eye, wanted, kSweepRadius).value_or(eye);
 }
 
+float wheel_zoom_target(float distance, float notches, float max_distance) {
+    if (notches == 0.0f) return distance;
+    const float target = distance - notches * std::clamp(distance * 0.25f, 2.0f, 4.0f);
+    // Outward always leaves first person, however small the wheel's fraction.
+    if (target < kWheelNearest) return notches > 0.0f ? 0.0f : std::min(kWheelNearest, max_distance);
+    return std::min(target, max_distance);
+}
+
+float ease_wheel_distance(float drawn, float target, float dt) {
+    const float next = drawn + (target - drawn) * (1.0f - std::exp(-18.0f * std::max(dt, 0.0f)));
+    return std::abs(target - next) < 0.01f ? target : next;
+}
+
 CameraPose update_camera(int type, GameCamera& cam, const CameraTarget& target, const CameraSweep& sweep) {
     switch (type) {
     case kCameraOverhead: return overhead(cam, target, sweep);

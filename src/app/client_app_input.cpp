@@ -293,7 +293,7 @@ void ClientApp::apply_camera_selection(const game::CameraSelection& s) {
         wheel_follow_pitch_offset_ = 0.0f;
     }
     camera_type_ = s.type;
-    camera_distance_ = s.distance;
+    camera_distance_ = drawn_camera_distance_ = s.distance;
     pad_camera_distance_ = s.pad_distance;
 }
 

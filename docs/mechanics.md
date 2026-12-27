@@ -280,6 +280,9 @@ sweep a 0.25 sphere from the player's eye toward the camera's intended position 
 - TOGGLECAM cycles 0 -> 1 -> .. -> 5 -> 0, and from camera 6 or 7 to overhead. FIRST_PERSON_CAMERA .. TETHER_CAMERA
   pick one.
 - The mouse wheel zooms only between first person and camera 6; any other camera puts that camera's distance to 0.
+  The camera glides to the distance the wheel asks for in about a sixth of a second (`ease_wheel_distance`). A notch
+  is a quarter of the distance, 2 to 4 units (`wheel_zoom_target`). Both are Hailstone's own. Scenery still stops the
+  camera at once, and switching cameras does not glide.
 - In wheel-follow, tilting the camera does not steer a dry levitating character down. First-person pitch and the
   Move Down command still steer descent. Zooming from wheel-follow into first person carries the view angle over
   to the character. Wheel-follow pitch still steers swimming and true flight in Hailstone.

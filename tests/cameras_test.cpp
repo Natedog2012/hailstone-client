@@ -314,6 +314,33 @@ TEST_CASE("wheel_follow_position: the camera behind the player stops where the s
     CHECK(wheel_follow_position(eye, back, 15.0f, refused) == eye);
 }
 
+TEST_CASE("wheel_zoom_target: finer steps up close, first person below the nearest distance") {
+    CHECK(wheel_zoom_target(0.0f, -1.0f, 100.0f) == doctest::Approx(2.0f));
+    CHECK(wheel_zoom_target(0.0f, -0.1f, 100.0f) == doctest::Approx(kWheelNearest)); // a fine wheel gets out too
+    CHECK(wheel_zoom_target(0.0f, 1.0f, 100.0f) == 0.0f);
+    CHECK(wheel_zoom_target(4.0f, 1.0f, 100.0f) == doctest::Approx(2.0f));
+    CHECK(wheel_zoom_target(2.0f, 1.0f, 100.0f) == 0.0f);
+    CHECK(wheel_zoom_target(12.0f, -1.0f, 100.0f) == doctest::Approx(15.0f));
+    CHECK(wheel_zoom_target(40.0f, 1.0f, 100.0f) == doctest::Approx(36.0f));
+    CHECK(wheel_zoom_target(99.0f, -1.0f, 100.0f) == doctest::Approx(100.0f));
+    CHECK(wheel_zoom_target(1.0f, 0.0f, 100.0f) == doctest::Approx(1.0f)); // no wheel, no change
+}
+
+TEST_CASE("ease_wheel_distance: glides without overshoot, the same at any frame rate") {
+    float slow = 20.0f, fast = 20.0f;
+    for (int i = 0; i < 3; ++i) slow = ease_wheel_distance(slow, 40.0f, 1.0f / 30.0f);
+    for (int i = 0; i < 24; ++i) {
+        const float next = ease_wheel_distance(fast, 40.0f, 1.0f / 240.0f);
+        CHECK(next > fast);
+        CHECK(next < 40.0f);
+        fast = next;
+    }
+    CHECK(slow == doctest::Approx(fast).epsilon(0.001));
+    for (int i = 0; i < 240; ++i) fast = ease_wheel_distance(fast, 40.0f, 1.0f / 240.0f);
+    CHECK(fast == 40.0f); // it arrives
+    CHECK(ease_wheel_distance(20.0f, 0.0f, 0.0f) == 20.0f);
+}
+
 TEST_CASE("knockout's overhead camera keeps the wheel camera's distance and restores it") {
     CameraSelection s{kCameraWheelFollow, 35.0f, 20.0f};
     const int saved = s.type;
