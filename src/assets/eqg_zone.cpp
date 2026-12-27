@@ -209,12 +209,16 @@ void read_grass_maps(const ModelFile& m, Mesh& mesh,
         std::array<std::uint8_t, 10> grass{};
         for (std::size_t i = 0; i < grass.size(); ++i) {
             const std::string detail = lower(def->texture("e_TextureDetail" + std::to_string(i)));
-            grass[i] = contains(detail, "moss") || contains(detail, "grass") ? GrassMap::kGrass
+            grass[i] = contains(detail, "moss")    ? GrassMap::kMoss
+                       : contains(detail, "grass") ? GrassMap::kGrass
                        : contains(detail, "cliff") || contains(detail, "rock") ? GrassMap::kRock
                                                                                 : std::uint8_t{0};
         }
         const std::string name = lower(def->texture("e_TexturePalette0"));
-        if (name.empty() || std::find(grass.begin(), grass.end(), GrassMap::kGrass) == grass.end()) continue;
+        if (name.empty() || std::none_of(grass.begin(), grass.end(), [](std::uint8_t kind) {
+                return kind == GrassMap::kGrass || kind == GrassMap::kMoss;
+            }))
+            continue;
         const auto data = read(name);
         const auto map = data ? wld::decode_palette_map(*data) : std::nullopt;
         if (!map) {

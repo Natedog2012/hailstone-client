@@ -33,7 +33,7 @@ function(hailstone_dx12_shaders target)
   # Where the zone's depth pre-pass is drawn, the clouds only where sky shows, as Vulkan's: clouds.comp as it is
   # (clouds_masked) over cloud_mask.comp's tiles, made from the module's conventional depth.
   hailstone_compile_shader(cloud_mask_conventional.comp shaders/cloud_mask.comp -DHAILSTONE_CONVENTIONAL_DEPTH=1)
-  # Skip Hidden Grass, over the module's conventional depth: one sample, or every sample of each pixel.
+  # Skipping hidden grass, over the module's conventional depth: one sample, or every sample of each pixel.
   hailstone_compile_shader(lawn_cull_conventional.comp shaders/lawn_cull.comp -DHAILSTONE_CONVENTIONAL_DEPTH=1)
   hailstone_compile_shader(lawn_cull_ms_conventional.comp shaders/lawn_cull.comp -DHAILSTONE_CONVENTIONAL_DEPTH=1
                            -DHAILSTONE_MSAA_DEPTH=1)

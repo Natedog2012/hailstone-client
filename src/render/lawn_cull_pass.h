@@ -1,6 +1,6 @@
 #pragma once
 
-// Skip Hidden Grass on Vulkan (render/lawn_cull.h): a compute pass between the opaque scene and the grass, in
+// Skipping hidden grass on Vulkan (render/lawn_cull.h): a compute pass between the opaque scene and the grass, in
 // VkContext::after_zone_depth, that packs the lawn's squares which can show and writes each draw's indirect command.
 
 #include <array>

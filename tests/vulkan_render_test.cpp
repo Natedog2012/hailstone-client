@@ -1160,7 +1160,7 @@ TEST_CASE("Vulkan renderer: zone changes, failed UI uploads and simulated device
         CHECK(tiles.view_proj() == view);
         CHECK(std::vector<float>(tiles.tiles().begin(), tiles.tiles().end()) == expected);
     }
-    SUBCASE("Skip Hidden Grass leaves out the squares behind the scene, and only those") {
+    SUBCASE("Skipping hidden grass leaves out the squares behind the scene, and only those") {
         options.msaa = 1;
         options.modern_lighting = true;
         vk.set_scene_options(options, shaders);

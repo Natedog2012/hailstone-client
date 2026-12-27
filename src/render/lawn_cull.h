@@ -1,6 +1,6 @@
 #pragma once
 
-// Skip Hidden Grass (display.grass_hide_covered, shaders/lawn_cull.comp): the lawn's squares behind walls and hills are
+// Skipping hidden grass (shaders/lawn_cull.comp): the lawn's squares behind walls and hills are
 // left out before their blades are worked out. This is the setup Vulkan (render/lawn_cull_pass.h) and the Direct3D 12
 // module (render/d3d12/flora_passes.inc) share.
 

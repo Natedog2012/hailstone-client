@@ -1,6 +1,6 @@
 #version 450
 
-// Skip Hidden Grass (display.grass_hide_covered; render/lawn_cull.h): which of the lawn's squares can show, tested
+// Skipping hidden grass (render/lawn_cull.h): which of the lawn's squares can show, tested
 // against the depth of everything opaque drawn before the grass in this same frame, so nothing appears late as the
 // camera moves. Three jobs (pc.job.x): 0 the farthest depth of each 8 x 8 pixels, 1 the farthest of each 8 x 8 of
 // those, 2 one draw's squares: those that can show are packed, in the draw's own range, into the buffer it reads, and

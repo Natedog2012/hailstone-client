@@ -46,7 +46,7 @@ VkShaderModule load_shader(VkDevice device, const std::filesystem::path& path) {
 
 void FloraRenderer::set_reach(float reach) { selection_.set_reach(reach); }
 
-void FloraRenderer::set_density(float density) { selection_.set_density(density); }
+void FloraRenderer::set_density(LawnDensity density) { selection_.set_density(density); }
 
 void FloraRenderer::set_pushers(std::span<const glm::vec4> pushers) { selection_.set_pushers(pushers); }
 
@@ -205,17 +205,16 @@ void FloraRenderer::prepare(const FrameInfo& frame, const glm::mat4& view_proj, 
     lighting_buffers_->write(frame.frame_slot, &lighting, sizeof(SceneLighting));
     const FloraFrame ff = selection_.frame(lighting, modern, materials ? static_cast<std::uint32_t>(vk_.scene_samples()) : 0u);
     frame_buffers_->write(frame.frame_slot, &ff, sizeof(ff));
-    static_assert(rhi::Flora::kMaxDraws >= 1 + FloraSelection::kLawnDraws);
+    static_assert(rhi::Flora::kMaxDraws >= 1 + kLawnStepCount);
     if (picked_.plants) {
         draws_[draw_count_] = {};
         draws_[draw_count_].vertices = 12;
         draws_[draw_count_++].count = picked_.plants;
     }
-    for (std::size_t n = 0; n < FloraSelection::kLawnDraws; ++n) {
-        const std::size_t k = FloraSelection::lawn_draw_at(n);
+    for (std::size_t k = 0; k < kLawnStepCount; ++k) {
         if (!picked_.lawn_count[k]) continue;
         const LawnLod lod = selection_.lawn_draw_of(k, same_eye);
-        const glm::vec4 push_lod = selection_.lawn_push_lod(k, lod);
+        const glm::vec4 push_lod = FloraSelection::lawn_push_lod(lod, selection_.blade_width());
         auto& d = draws_[draw_count_++];
         d = {};
         d.lawn = 1;
@@ -223,8 +222,8 @@ void FloraRenderer::prepare(const FrameInfo& frame, const glm::mat4& view_proj, 
         d.first = picked_.lawn_first[k];
         d.count = picked_.lawn_count[k];
         std::memcpy(d.lod, &push_lod, sizeof(d.lod));
-        d.indexed = shared_corners_ && lod.shares_corners() ? 1u : 0u;
-        d.wide = selection_.lawn_draw_wide(k);
+        d.indexed = lod.shares_corners() ? 1u : 0u;
+        d.wide = selection_.lawn_widest();
         d.number = static_cast<std::uint32_t>(k);
     }
     if (lap) lap->mark("grass upload");

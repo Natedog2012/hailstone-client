@@ -66,18 +66,16 @@ public:
     float reach() const { return selection_.reach(); }
     // Grow plants on the extra ground only while the land round the zone is drawn.
     virtual void set_distant(bool show);
-    // How thick the lawn is: kMinGrassDensity .. kMaxGrassDensity (display.grass_density).
-    virtual void set_density(float density);
-    float density() const { return selection_.density(); }
+    // How thick the lawn is, near and far off: kMinGrassDensity .. kMaxGrassDensity (render::LawnDensity).
+    virtual void set_density(LawnDensity density);
+    LawnDensity density() const { return selection_.density(); }
     // How the lawn looks on slopes (/debug_flora_look).
     void set_lawn_look(const LawnLook& look) { selection_.set_lawn_look(look); }
-    void set_simple_layers(bool on, float start) { selection_.set_simple_layers(on, start); }
-    void set_simple_thickness(float share) { selection_.set_simple_thickness(share); }
+    void set_moss_height(float share) { selection_.set_moss_height(share); }
+    void set_length(float full, float far_off) { selection_.set_length(full, far_off); }
     void set_slope_fade(float units) { selection_.set_slope_fade(units); }
     void set_fade(const GrassFade& fade) { selection_.set_fade(fade); }
-    // Whether the tufts' draws take their shared corners once (lawn_tuft_corners).
-    void set_shared_corners(bool on) { shared_corners_ = on; }
-    // Skip Hidden Grass (display.grass_hide_covered): leave out the lawn's squares the opaque scene hides
+    // Leave out the lawn's squares the opaque scene hides
     // (render/lawn_cull_pass.h). Only where the caller runs prepare and cull before draw.
     void set_hide_covered(bool on) { hide_covered_ = on; }
     // Whether prepare and cull are wanted this frame, and once prepared, whether there is a lawn to cull.
@@ -86,9 +84,10 @@ public:
     // Count what is drawn and left out (the performance window), and the last frame's.
     void set_counting(bool on) { selection_.set_counting(on); }
     const FloraStats& stats() const { return stats_; }
-    void set_simple_width(float share) { selection_.set_simple_width(share); }
-    void set_far_ground(bool on) { selection_.set_far_ground(on); }
     void set_full_distance(float units) { selection_.set_full_distance(units); }
+    void set_far_start(float units) { selection_.set_far_start(units); }
+    void set_far_end(float units) { selection_.set_far_end(units); }
+    void set_tuning(const LawnTuning& tuning) { selection_.set_tuning(tuning); }
     void set_player(std::optional<glm::vec3> feet) { selection_.set_player(feet); }
     void set_zoom(float units, float fill_share) { selection_.set_zoom(units, fill_share); }
 
@@ -147,7 +146,6 @@ private:
     std::array<Buffer, VkContext::kFramesInFlight> instances_{};
     std::array<void*, VkContext::kFramesInFlight> mapped_{};
     Buffer corners_; // lawn_tuft_corners
-    bool shared_corners_ = true;
     std::unique_ptr<LawnCullPass> cull_; // null: no lawn, or not on this GPU
     bool hide_covered_ = false;
     // prepare's, until draw takes them; culled_: cull tested the lawn's draws.

@@ -16,7 +16,7 @@
 #include "dx12/lawn_portable.h"
 #include "dx12/lawn_vs.h"
 
-// Skip Hidden Grass (render/lawn_cull.h, shaders/lawn_cull.comp as Vulkan's, over the module's conventional depth):
+// Skipping hidden grass (render/lawn_cull.h, shaders/lawn_cull.comp as Vulkan's, over the module's conventional depth):
 //   b0 the push block, t0 the scene's depth (Texture2DMS in lawn_cull_ms), u1 the tiles, t2 the plants, u3 those kept,
 //   u4 the draws' commands
 struct LawnCullPipelines {

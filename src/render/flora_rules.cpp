@@ -30,15 +30,20 @@ float smooth(float a, float b, float x) {
 }
 } // namespace
 
-std::uint32_t lawn_lod_blades(std::size_t k, float density) {
+std::uint32_t lawn_lod_blades(std::size_t k, LawnDensity density) {
     if (k >= kLawnLods.size()) return 0;
-    const float share = std::isnan(density) ? 1.0f : std::clamp(density, kMinGrassDensity, kMaxGrassDensity);
-    const float n = static_cast<float>(kLawnLods[k].blades) * share;
-    return std::max<std::uint32_t>(1, static_cast<std::uint32_t>(std::lround(n)));
+    const auto blades = [k](float share, float least) {
+        share = std::isnan(share) ? 1.0f : std::clamp(share, least, kMaxGrassDensity);
+        if (share <= 0.0f) return 0u;
+        const float n = static_cast<float>(kLawnLods[k].blades) * share;
+        return std::max<std::uint32_t>(1, static_cast<std::uint32_t>(std::lround(n)));
+    };
+    if (k == 0) return blades(density.full, kMinGrassDensity);
+    return std::min(lawn_lod_blades(0, density), blades(density.far_off, 0.0f));
 }
 
 // lawn.vert's lawn_blades, line for line (the push block's counts are lawn_lod_blades').
-float lawn_blades(float d, float density) {
+float lawn_blades(float d, LawnDensity density) {
     const auto n0 = static_cast<float>(lawn_lod_blades(0, density)), n1 = static_cast<float>(lawn_lod_blades(1, density)),
                n2 = static_cast<float>(lawn_lod_blades(2, density));
     if (!(d > kLawnFull)) return n0;
@@ -47,8 +52,15 @@ float lawn_blades(float d, float density) {
     return n2;
 }
 
-float lawn_blade_width(float d, float density) {
-    return kLawnBladeWidth * std::sqrt(static_cast<float>(lawn_lod_blades(0, density)) / lawn_blades(d, density));
+float lawn_length(float d, float full, float far_off) {
+    return full + (far_off - full) * smooth(kLawnFull, kLawnNear, d);
+}
+
+float lawn_blade_width(float d, LawnDensity density) {
+    // lawn_shape.glsl's lawn_widening, line for line.
+    const float full = static_cast<float>(lawn_lod_blades(0, density)), shown = lawn_blades(d, density);
+    const float usual_full = static_cast<float>(kLawnLods[0].blades), usual = lawn_blades(d);
+    return kLawnBladeWidth * std::sqrt(std::min(full / std::max(shown, 1.0f), usual_full / usual));
 }
 
 std::size_t lawn_lod(float d) { return d < kLawnNear ? 0 : d < kLawnMid ? 1 : 2; }
@@ -75,7 +87,7 @@ std::span<const std::uint16_t> lawn_tuft_corners() {
 
 float lawn_step_start(std::size_t step) { return step == 0 ? 0.0f : kLawnSteps[step - 1]; }
 
-std::uint32_t lawn_step_blades(std::size_t step, float density) {
+std::uint32_t lawn_step_blades(std::size_t step, LawnDensity density) {
     if (step >= kLawnStepCount) return 0;
     const float start = lawn_step_start(step);
     // A hundredth of a blade to spare: the shader's sum of the same distance may differ in the last bit.
@@ -84,21 +96,21 @@ std::uint32_t lawn_step_blades(std::size_t step, float density) {
     return std::min(lawn_lod_blades(lawn_lod(start), density), standing);
 }
 
-std::uint32_t lawn_draw_blades(std::size_t step, float density, bool same_eye) {
+std::uint32_t lawn_draw_blades(std::size_t step, LawnDensity density, bool same_eye) {
     if (step >= kLawnStepCount) return 0;
     return same_eye ? lawn_step_blades(step, density) : lawn_lod_blades(lawn_lod(lawn_step_start(step)), density);
 }
 
-float lawn_patch_fade(std::uint32_t patch_stride, float d) {
-    const float gone = patch_stride >= 4 ? -1.0f : patch_stride >= 2 ? kFloraReach * 2.0f : kFloraReach;
+float lawn_patch_fade(std::uint32_t patch_stride, float d, float wide_at) {
+    const float gone = patch_stride >= 4 ? -1.0f : patch_stride >= 2 ? wide_at * 2.0f : wide_at;
     if (gone < 0.0f) return 1.0f;
     return 1.0f - smooth(gone - kLawnStrideBand, gone, d);
 }
 
-float lawn_patch_side(std::uint32_t patch_stride, float d) {
+float lawn_patch_side(std::uint32_t patch_stride, float d, float wide_at) {
     float side = 1.0f;
-    if (patch_stride >= 2) side += smooth(kFloraReach - kLawnStrideBand, kFloraReach, d);
-    if (patch_stride >= 4) side += 2.0f * smooth(kFloraReach * 2.0f - kLawnStrideBand, kFloraReach * 2.0f, d);
+    if (patch_stride >= 2) side += smooth(wide_at - kLawnStrideBand, wide_at, d);
+    if (patch_stride >= 4) side += 2.0f * smooth(wide_at * 2.0f - kLawnStrideBand, wide_at * 2.0f, d);
     return side * assets::kLawnCell;
 }
 
@@ -132,7 +144,8 @@ std::optional<LawnLook> parse_lawn_look(std::string_view args, const LawnLook& n
                                          : share == &look.thicken ? kMaxLawnThicken
                                          : share == &look.fill    ? kMaxLawnFill
                                                                   : 1.0f);
-            if (r.ec != std::errc() || r.ptr != value.data() + value.size() || !(percent >= 0.0f && percent <= most))
+            const float least = share == &look.lean ? -most : 0.0f;
+            if (r.ec != std::errc() || r.ptr != value.data() + value.size() || !(percent >= least && percent <= most))
                 return std::nullopt;
             *share = percent / 100.0f;
             look.before = false;
@@ -143,40 +156,29 @@ std::optional<LawnLook> parse_lawn_look(std::string_view args, const LawnLook& n
 }
 
 LawnLookOption lawn_look_option(std::string_view name, LawnLook& look) {
-    if (name == "grass_lean") return {&look.lean, kMaxLawnLean};
-    if (name == "grass_slope_thickness") return {&look.thicken, kMaxLawnThicken};
-    if (name == "grass_face") return {&look.face, 1.0f};
-    if (name == "grass_fill") return {&look.fill, kMaxLawnFill};
+    if (name == "grass_lean") return {&look.lean, -kMaxLawnLean, kMaxLawnLean};
+    if (name == "grass_slope_thickness") return {&look.thicken, 0.0f, kMaxLawnThicken};
+    if (name == "grass_face") return {&look.face, 0.0f, 1.0f};
+    if (name == "grass_fill") return {&look.fill, 0.0f, kMaxLawnFill};
     return {};
 }
 
-float lawn_ground_share(float d, float start) {
-    return smooth(start + kFarGroundTurn, start + kFarGroundTurn + kFarGroundBand, d);
-}
-
 std::uint32_t lawn_layer_bits(std::uint32_t n, bool fill) {
-    return (n & 7u) << 8 | (fill ? 1u << 11 : 0u) | (n >> 3 & 3u) << 12;
+    return (n & 7u) << 8 | (fill ? 1u << 11 : 0u);
 }
 
-LawnLayerMix lawn_layer_mix(float d, float start) {
-    if (!(start > 0.0f)) return {0.0f, 1.0f};
-    const float half = std::min(start * 0.25f, 10.0f); // each takes half of the way
-    return {1.0f - smooth(start + half, start + 2.0f * half, d), smooth(start, start + half, d)};
+float lawn_slope_layers(glm::vec2 slope, float thicken, float start) {
+    // The ground's area over its square's, less that at `start`.
+    const float layers = (std::sqrt(1.0f + glm::dot(slope, slope)) - 1.0f / std::cos(start)) * thicken;
+    // A layer of so few blades costs a whole draw of the patch and does not show.
+    constexpr float kLeast = 0.03f;
+    return layers > kLeast ? std::min(layers, static_cast<float>(kMaxLawnLayers)) : 0.0f;
 }
 
-float lawn_slope_layers(glm::vec2 slope, float thicken) {
-    // The ground's area over its square's, less 1; a tenth of a layer is left out, so gentle ground costs no draw.
-    const float more = std::sqrt(1.0f + glm::dot(slope, slope)) - 1.0f;
-    // None to 45 degrees, all of them from 50: no line where a hillside passes it.
-    const float steep = smooth(1.0f, kThickenWhole, glm::length(slope));
-    const float layers = more * thicken * steep - 0.1f;
-    return layers > 0.0f ? std::min(layers, static_cast<float>(kMaxLawnLayers)) : 0.0f;
-}
-
-float lawn_fill_layers(float off, float zoom, float fill) {
+float lawn_fill_layers(float off, float zoom, float fill, float per_zoom, float full_zoom) {
     if (!(fill > 0.0f) || !(zoom > 0.0f)) return 0.0f;
-    const float radius = kFillPerZoom * zoom;
-    return std::min(fill, kMaxLawnFill) * smooth(0.0f, kFillZoom, zoom) * (1.0f - smooth(0.5f * radius, radius, off));
+    const float radius = per_zoom * zoom;
+    return std::min(fill, kMaxLawnFill) * smooth(0.0f, full_zoom, zoom) * (1.0f - smooth(0.5f * radius, radius, off));
 }
 
 float lawn_fill_view(float radians, int start) {
@@ -191,14 +193,17 @@ float flora_edge_fade(float d, float reach, const GrassFade& fade) {
     return 1.0f - fade.amount * (1.0f - std::clamp((reach - d) / over, 0.0f, 1.0f));
 }
 
-float lawn_layer_fade(float d, float start) { return 1.0f - smooth(start, start + kLayerFadeBand, d); }
+float lawn_layer_fade(float d, float start, float band) {
+    if (!(band > 0.0f)) return d <= start ? 1.0f : 0.0f;
+    return 1.0f - smooth(start, start + band, d);
+}
 
-Box lawn_patch_bounds(const assets::FloraInstance& patch, float side, float width) {
+Box lawn_patch_bounds(const assets::FloraInstance& patch, float side, float width, float length) {
     // lawn.vert spreads roots over the square on the ground's plane. A blade grows to 110% of its
     // height and bends by at most that far. Allow its full width at the widest random scale and a
     // little slack for rounding at the edge of the view. Neither distance fade can enlarge a blade.
     // Bent over it is up to 1.08 times as long as it is high, and on a slope it may lie any way (lawn_slope_angle).
-    const float height = 1.1f * 1.08f * patch.height;
+    const float height = 1.1f * 1.08f * patch.height * length;
     const float wide = 1.2f * width * (side / assets::kLawnCell);
     const float xy = 0.5f * side + height + wide + 0.1f;
     const float z = 0.5f * side * (std::abs(patch.slope.x) + std::abs(patch.slope.y)) + height + wide + 0.1f;
@@ -206,9 +211,9 @@ Box lawn_patch_bounds(const assets::FloraInstance& patch, float side, float widt
     return {patch.position - extent, patch.position + extent};
 }
 
-std::uint32_t lawn_stride(float d) {
-    if (!(d > kFloraReach)) return 1;
-    return d > kFloraReach * 2.0f ? 4 : 2;
+std::uint32_t lawn_stride(float d, float wide_at) {
+    if (!(d > wide_at)) return 1;
+    return d > wide_at * 2.0f ? 4 : 2;
 }
 
 std::uint32_t lawn_patch_stride(glm::vec2 p) {

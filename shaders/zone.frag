@@ -1019,73 +1019,6 @@ float ground_contact(vec3 p) {
     return result;
 }
 
-// Ground that looks like the lawn's simple layers do from afar, where those thin away (render::zone_far_ground;
-// pc.extra2: x the slot of assets::far_grass_blades, y how far from the player, pc.extra3.xyz, it starts, w the
-// steepest ground's normal's z, 0 for none of it). pc.tex.z says where the lawn grows and in what colour (assets::lawn_ground_cover). It is lawn.frag's
-// colour and light on the ground itself: `base` (display values) and g_light turn into the grass's by the same share.
-void far_grass(inout vec3 base, vec3 n) {
-    vec4 cover = tex(pc.tex.z, v_uv_in);
-    vec3 dx = dFdx(v_world), dy = dFdy(v_world);
-    float d = distance(v_world, scene.camera_pos.xyz);
-    float amount = smoothstep(pc.extra2.y, pc.extra2.y + 40.0, distance(v_world, pc.extra3.xyz)) * smoothstep(0.3, 0.6, cover.a) *
-                   smoothstep(pc.extra2.w - 0.04, pc.extra2.w + 0.04, n.z);
-    if (amount <= 0.0) return;
-    // The blades: red how far up one the texel is, green half its shade, blue the light left among the roots. Laid from
-    // the side each slope faces, at a small repeat and, further out where that blurs away, a larger one turned.
-    vec3 blades = vec3(0.5, 0.49, 0.82); // their average
-    if (pc.extra2.x > 0.5) {
-        uint slot = uint(pc.extra2.x + 0.5);
-        vec3 side = pow(abs(n), vec3(4.0));
-        side /= max(side.x + side.y + side.z, 1e-4);
-        float coarse = smoothstep(80.0, 220.0, d);
-        const mat2 turn = mat2(0.8, 0.6, -0.6, 0.8);
-        blades = vec3(0.0);
-        #define FAR_GRASS(at, gx, gy) ZONE_GRAD(slot, at, gx, gy).rgb
-        #define FAR_GRASS_SIDES(w, gx, gy)                                                                             \
-            (FAR_GRASS((w).xy, (gx).xy, (gy).xy) * side.z + FAR_GRASS((w).yz, (gx).yz, (gy).yz) * side.x +             \
-             FAR_GRASS((w).xz, (gx).xz, (gy).xz) * side.y)
-        if (coarse < 1.0) blades += (1.0 - coarse) * FAR_GRASS_SIDES(v_world / 14.0, dx / 14.0, dy / 14.0);
-        if (coarse > 0.0) {
-            vec3 w = vec3(turn * v_world.xy, v_world.z) / 45.0;
-            vec3 wx = vec3(turn * dx.xy, dx.z) / 45.0, wy = vec3(turn * dy.xy, dy.z) / 45.0;
-            blades += coarse * FAR_GRASS_SIDES(w, wx, wy);
-        }
-        #undef FAR_GRASS_SIDES
-        #undef FAR_GRASS
-    }
-    float up = blades.x, shade = 2.0 * blades.y;
-    // lawn.frag's colour.
-    float distant = smoothstep(40.0, 250.0, d);
-    vec3 ground = to_linear(cover.rgb);
-    float lum = max(dot(ground, vec3(0.2126, 0.7152, 0.0722)), 1e-4);
-    ground = max(mix(vec3(lum), ground, mix(0.98, 0.74, distant)), vec3(0.0)) * (clamp(lum, 0.045, 0.1) / lum);
-    vec3 grass = ground * mix(0.85, 1.35, up) * mix(vec3(1.0), vec3(1.06, 1.04, 0.8), up * up) * shade;
-    grass = mix(grass, ground, 0.55 * distant);
-    if (g_modern && scene.detail.y > 0.5)
-        grass *= mix(vec3(0.96, 1.02, 0.98), vec3(1.09, 1.01, 0.86), smoothstep(0.9, 1.18, shade));
-    grass *= mix(blades.z, 0.88, distant);
-    vec3 shown = mix(grass * 12.92, 1.055 * pow(max(grass, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055,
-                     greaterThan(grass, vec3(0.0031308)));
-    base = mix(base, shown, amount);
-    if (!g_modern || (pc.tex2.z & kUnlit) != 0u) return;
-    // Its light (lawn.vert blade_light and lawn.frag): the sky's, the baked light round the player and the sun on
-    // level ground, whichever way the land leans. What the zone's lamps and the spells add to the ground is kept.
-    float sky_share;
-    vec3 placed = probe_light(scene.probe, scene.sky.w, sky_share);
-    vec3 ambient = hemisphere(vec3(0.0, 0.0, 1.0), scene.sky.rgb, scene.ground.rgb) * sky_share + placed +
-                   to_linear(scene.special_ambient.rgb) + scene.vision.rgb;
-    vec3 sun = scene.light.rgb * g_shadow;
-    vec3 through = vec3(0.07 * up * (1.0 - 0.7 * distant) * length(scene.to_light.xy));
-    if (scene.detail.y > 0.5) through *= vec3(1.38, 1.23, 0.78);
-    vec3 own = baked_to_linear(v_color.rgb * scene.sky.w + scene.special_ambient.rgb) +
-               v_color.a * (hemisphere(n, scene.sky.rgb, scene.ground.rgb) + scene.vision.rgb +
-                            sun * max(dot(n, scene.to_light.xyz), 0.0));
-    vec3 lamps = max(g_light - own, vec3(0.0));
-    vec3 light = ambient + sun * (max(scene.to_light.z, 0.0) * 0.85 + through) + lamps;
-    g_light = mix(g_light, max(light, vec3(scene.params.w)), amount);
-    g_ambient = mix(g_ambient, ao_luminance(ambient), amount);
-}
-
 float grass_weight(vec3 c) {
     return smoothstep(-0.015, 0.055, c.g - max(c.r, c.b * 1.12));
 }
@@ -1561,7 +1494,6 @@ void main() {
             float grain = value_noise(v_world.xy * 0.57) - 0.5;
             t.rgb *= 1.0 + cover * (vec3(0.20, 0.13, 0.065) * broad + 0.055 * grain);
         }
-        if (pc.extra2.w > 0.0 && (flags & (kWaterSurface | kLavaSurface | kLandSplat)) == 0u) far_grass(t.rgb, n);
         if (g_modern && (flags & kGroundLayers) != 0u)
             color = ground_layers(to_linear(t.rgb), bare_ground, strongest_layer) * g_light * cavity;
         else

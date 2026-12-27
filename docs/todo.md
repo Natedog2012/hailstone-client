@@ -750,16 +750,10 @@ Fog, weather, sky, EQG surfaces, lighting and spell particles are a look-and-fee
   - Zones the default suits less well may want files of their own.
   - A dev-UI view to try rules in a zone and save them (`/debug_flora_slope` tries a slope limit and reads the files
     again).
-  - Dranik's grass by its ground map and the steeper slopes, in a session; whether the 45 of Slope Limit
-    (`max_slope 45`) should be raised.
-  - The lawn's new defaults (slope thickness 600 %, fill 300 %): the frame time on a steep, grassy view and looking down
-    with the camera zoomed back, and whether Medium graphics should have less.
-  - Shared Blade Corners (`display.grass_shared_corners`): what it saves; then whether the option stays.
-  - Skip Hidden Grass (`display.grass_hide_covered`): what it saves behind walls and what the test costs in open ground,
-    with Direct3D 12 and Vulkan; then whether the option stays.
-  - Grass-Coloured Far Ground (`display.grass_far_ground`): how it looks and what it saves in Dranik;
-    on by default, or out again. It leaves out the land past the zone's edge.
-  - The Bloodfields, the Causeway and the Wall of Slaughter have ground maps too (`+map`) and still grow by colour.
+  - The Default grass preset (docs/graphics.md "Grass Preset"): the frame time on a steep, grassy view, and whether its
+    Close Grass Distance of 116 can come down (80 has about half the area of whole grass).
+  - Moss Grass Height, and the Bloodfields, the Causeway and the Wall of Slaughter by their ground maps, in a session.
+  - What skipping hidden grass costs in open ground, with Direct3D 12 and Vulkan.
   - The classic lighting and the bending in a session.
 - [x] **Upscaling, temporal groundwork and TAA/TAAU** (docs/graphics.md "Temporal upscaling", `display.upscaler = taa`).
   - Projection jitter (Halton 2,3, FSR 2's phase count), kept off picking and the name plates.

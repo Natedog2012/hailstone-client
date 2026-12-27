@@ -21,16 +21,36 @@ float lawn_profile(float t, float far_shape) {
     return (1.0f - t) * mix(shoulder, 1.12f, far_shape);
 }
 
+// How many times as wide as near the player a blade is where `shown` of its square's `full` stand, and `usual` of
+// `usual_full` would at a density of 100 %. It widens for the distance, so the lawn keeps its cover, and not for a Far
+// Grass Density under the near one: that is sparser, not coarser.
+float lawn_widening(float full, float shown, float usual_full, float usual) {
+    return sqrt(min(full / max(shown, 1.0f), usual_full / usual));
+}
+
 float lawn_curve(float t, float far_shape) {
     return mix(t * t, t, far_shape);
 }
 
-// How far a blade turns downhill from upright, in radians, on ground rising by `steep` a unit: `lean` times the
-// ground's own angle (render::LawnLook), at most 50 degrees past square to it, so a blade's own bend and the wind
-// seldom take it into the ground. `t` along the blade: the root stays upright and the rest follows round.
-float lawn_slope_angle(float steep, float lean, float t) {
+// How far a blade turns downhill from upright, in radians, on ground rising by `steep` a unit; uphill is negative.
+// Upright up to `start` radians (20 degrees unless set), where render::lawn_slope_layers starts too, and from there by how much of the way to 90 the
+// ground has gone. `lean` is render::LawnLook's. Over 0 it turns uphill, towards lying along the slope: at 1 by that
+// share of the way (0.36 at 45 degrees), so the steeper the ground, the closer it lies. Under 0 it turns downhill by that
+// share of 90 degrees, at most 50 degrees past square to the ground. `t` along the blade: the root stays upright and the
+// rest follows round.
+float lawn_slope_angle(float steep, float lean, float start, float t) {
     float ground = atan(steep);
-    return clamp(lean * ground, 0.0f, ground + 0.8726646f) * t * (2.0f - t);
+    float share = max(ground - start, 0.0f) / (1.57079633f - start);
+    float up = min(max(lean, 0.0f) * share, 1.0f) * (1.57079633f - ground);
+    float down = min(max(-lean, 0.0f) * share * 1.57079633f, ground + 0.8726646f);
+    return (down - up) * t * (2.0f - t);
+}
+
+// How far to lift a point of a blade off the slope, along the ground's normal: `over` is how far over the ground's plane
+// it is, `t` how far up a blade `height` tall. One that leans uphill lies on the ground, not in it, where its own bend
+// or the wind would take it.
+float lawn_slope_rest(float over, float height, float t) {
+    return max(0.08f * height * t - over, 0.0f);
 }
 
 // How far to turn a blade's flat side, in radians, from `off` (the angle between its width and the line across the

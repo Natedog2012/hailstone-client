@@ -117,6 +117,11 @@ end
 -- The tag after an extension's label (a row's `ext`).
 local EXT_TAG = "Hailstone"
 
+-- A line over the grass rows of one group, and over what follows them; none where there are no grass rows.
+local function grassHeading(text)
+  return API.settings.Option("grass") ~= nil and { note = text } or nil
+end
+
 local function optionRow(label, name, choices, values)
   local v = API.settings.Option(name)
   if v == nil then return nil end
@@ -181,18 +186,22 @@ local function bitRow(label, name, mask)
   end, option = name, key = "setting:" .. name .. ":" .. mask }
 end
 
--- Hailstone's Light Tweaks presets (option_choices "light_tweaks": the presets, then Custom). Custom shows while the
--- sliders match no preset but is never stepped onto, so left and right always land on a preset.
-local function lightTweaksRow()
-  local v = API.settings.Option("light_tweaks")
-  local choices = API.settings.OptionChoices("light_tweaks")
+-- Hailstone's presets of sliders ("light_tweaks", "grass_tweaks"; option_choices: the presets, then Custom). Custom shows
+-- while the sliders match no preset but is never stepped onto, so left and right always land on a preset; with
+-- `custom` it is stepped onto too, which brings the player's own sliders back.
+local function tweaksRow(label, name, custom)
+  local v = API.settings.Option(name)
+  local choices = API.settings.OptionChoices(name)
   if v == nil or choices == nil or #choices < 2 then return nil end
   local presets = #choices - 1
-  return { "Light tweaks", choices[v + 1] or "Custom", function(dir)
+  return { label, choices[v + 1] or "Custom", function(dir)
     local n
-    if v < presets then n = (v + dir) % presets else n = dir > 0 and 0 or presets - 1 end
-    API.settings.SetOption("light_tweaks", n)
-  end, option = "light_tweaks" }
+    if custom then n = (v + dir) % #choices
+    elseif v < presets then n = (v + dir) % presets else n = dir > 0 and 0 or presets - 1 end
+    API.settings.SetOption(name, n)
+    -- No sliders of the player's own to bring back: on to the next preset.
+    if custom and n == presets and API.settings.Option(name) == v then API.settings.SetOption(name, dir > 0 and 0 or presets - 1) end
+  end, option = name }
 end
 
 -- The Upscaler row's choices: the client's four, then the renderer's own (MetalFX) and the upscaler add-ons installed
@@ -1040,26 +1049,41 @@ local PAGES = {
       tickRow("Bloom", "bloom", function(t) return pctText(t * 5) end),
       tickRow("View distance", "view_distance", function(t) return string.format("%.2fx", 1 + t * 0.25) end),
       tickRow("Far clip plane", "clip_plane", function(t) return pctText(t * 100 // 20) end),
-      optionRow("Grass", "grass", "bool"),
-      optionRow("Grass distance", "flora_distance", { 400, 1200, 100, " units" }),
-      optionRow("Grass fade out amount", "grass_fade_amount", { 0, 100, 10, " %" }),
-      optionRow("Grass fade out length", "grass_fade_length", { 0, 100, 5, " %" }),
+      grassHeading("Grass - All"),
+      tweaksRow("Grass preset (Apply)", "grass_tweaks", true),
+      optionRow("Radial flora", "grass", "bool"),
+      optionRow("Flora distance", "flora_distance", { 400, 1200, 100, " units" }),
+      optionRow("Blade width", "grass_blade_width", { 25, 300, 5, " %" }),
+      optionRow("Face camera", "grass_face", { 0, 100, 10, " %" }),
+      optionRow("Moss grass height", "grass_moss_height", { 25, 100, 5, " %" }),
+      optionRow("Fade out amount", "grass_fade_amount", { 0, 100, 10, " %" }),
+      optionRow("Fade out length", "grass_fade_length", { 0, 100, 5, " %" }),
+      optionRow("Slope limit (Apply)", "grass_slope_limit", { 45, 90, 5, " degrees" }),
+      optionRow("Slope start angle", "grass_slope_start", { 0, 80, 5, " degrees" }),
+      optionRow("Slope thickness", "grass_slope_thickness", { 0, 1000, 50, " %" }),
+      optionRow("Slope lean", "grass_lean", { -300, 300, 10, " %" }),
+      optionRow("Slope fade distance", "grass_slope_fade", { 0, 1000, 50, " units" }),
+      optionRow("Slope fade length", "grass_slope_fade_length", { 0, 500, 20, " units" }),
+      grassHeading("Grass - Close"),
       optionRow("Grass density", "grass_density", { 25, 300, 25, " %" }),
-      optionRow("Full grass distance", "grass_full_distance", { 40, 200, 20, " units" }),
-      optionRow("Grass slope limit (Apply)", "grass_slope_limit", { 45, 90, 5, " degrees" }),
-      optionRow("Grass slope thickness", "grass_slope_thickness", { 0, 1000, 50, " %" }),
-      optionRow("Grass slope fade distance", "grass_slope_fade", { 0, 1000, 50, " units" }),
-      optionRow("Grass slope lean", "grass_lean", { 0, 300, 10, " %" }),
-      optionRow("Grass fill from above", "grass_fill", { 0, 700, 50, " %" }),
-      optionRow("Grass fill start angle", "grass_fill_angle", { 0, 80, 5, " degrees" }),
-      optionRow("Simpler far grass", "grass_simple", "bool"),
-      optionRow("Simple grass distance", "grass_simple_distance", { 0, 200, 10, " units" }),
-      optionRow("Simple grass thickness", "grass_simple_thickness", { 0, 300, 25, " %" }),
-      optionRow("Simple grass width", "grass_simple_width", { 50, 300, 25, " %" }),
-      optionRow("Grass-coloured far ground", "grass_far_ground", "bool"),
-      optionRow("Shared blade corners", "grass_shared_corners", "bool"),
-      optionRow("Skip hidden grass", "grass_hide_covered", "bool"),
-      optionRow("Grass faces camera", "grass_face", { 0, 100, 10, " %" }),
+      optionRow("Grass length", "grass_length", { 25, 200, 5, " %" }),
+      optionRow("Grass distance", "grass_full_distance", { 40, 200, 20, " units" }),
+      grassHeading("Grass - Far"),
+      optionRow("Grass density", "grass_density_far", { 0, 300, 25, " %" }),
+      optionRow("Grass length", "grass_length_far", { 25, 200, 5, " %" }),
+      optionRow("Start distance", "grass_far_start", { 50, 600, 25, " units" }),
+      optionRow("End distance", "grass_far_end", { 50, 1200, 50, " units" }),
+      optionRow("Blade widening", "grass_far_widening", { 0, 200, 10, " %" }),
+      optionRow("Wide squares", "grass_wide_squares", "bool"),
+      optionRow("Wide squares start", "grass_wide_start", { 50, 1100, 50, " units" }),
+      optionRow("Flat blades", "grass_far_plain", "bool"),
+      optionRow("Flat blades distance", "grass_plain_distance", { 60, 1700, 50, " units" }),
+      grassHeading("Grass - Above"),
+      optionRow("Fill amount", "grass_fill", { 0, 700, 50, " %" }),
+      optionRow("Fill start angle", "grass_fill_angle", { 0, 80, 5, " degrees" }),
+      optionRow("Fill size", "grass_fill_size", { 25, 400, 25, " %" }),
+      optionRow("Fill full zoom", "grass_fill_zoom", { 1, 60, 2, " units" }),
+      grassHeading("Scenery"),
       optionRow("Tree detail distance", "tree_detail", { 50, 200, 10, " %" }),
       optionRow("Flag movement", "flag_sway", { 0, 200, 10, " %" }),
       optionRow("Flag speed", "flag_sway_speed", { 0, 200, 10, " %" }),
@@ -1069,7 +1093,7 @@ local PAGES = {
       optionRow("Tone map", "tonemap", { "Automatic", "None", "AgX", "ACES" }),
       tickRow("Exposure", "exposure", function(t) return string.format("%+.1f EV", -2 + t * 0.2) end),
       optionRow("Colour grade", "color_grade", "bool"),
-      lightTweaksRow(),
+      tweaksRow("Light tweaks", "light_tweaks"),
       optionRow("Ambient light", "ambient_light", { 0, 100, 10, " %" }),
       optionRow("Baked lamp light", "baked_lamp_light", { 0, 300, 10, " %" }),
       optionRow("Lamp light distance", "lamp_light_distance", { 100, 1500, 100, " units" }),

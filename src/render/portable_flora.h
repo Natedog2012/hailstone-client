@@ -30,23 +30,23 @@ public:
     PortableFlora& operator=(const PortableFlora&) = delete;
 
     void set_reach(float reach) { selection_.set_reach(reach); }
-    void set_density(float density) { selection_.set_density(density); }
+    float reach() const { return selection_.reach(); }
+    void set_density(LawnDensity density) { selection_.set_density(density); }
     // How the lawn looks on slopes (/debug_flora_look).
     void set_lawn_look(const LawnLook& look) { selection_.set_lawn_look(look); }
-    void set_simple_layers(bool on, float start) { selection_.set_simple_layers(on, start); }
-    void set_simple_thickness(float share) { selection_.set_simple_thickness(share); }
+    void set_moss_height(float share) { selection_.set_moss_height(share); }
+    void set_length(float full, float far_off) { selection_.set_length(full, far_off); }
     void set_slope_fade(float units) { selection_.set_slope_fade(units); }
     void set_fade(const GrassFade& fade) { selection_.set_fade(fade); }
-    // Whether the tufts' draws take their shared corners once (lawn_tuft_corners).
-    void set_shared_corners(bool on) { shared_corners_ = on; }
-    // Skip Hidden Grass (rhi::Flora::hide_covered), for a module that has it.
+    // Leave out the squares the scene hides (rhi::Flora::hide_covered), for a module that has it.
     void set_hide_covered(bool on) { hide_covered_ = on; }
     // Count what is drawn and left out (the performance window), and the last build's.
     void set_counting(bool on) { selection_.set_counting(on); }
     const FloraStats& stats() const { return stats_; }
-    void set_simple_width(float share) { selection_.set_simple_width(share); }
-    void set_far_ground(bool on) { selection_.set_far_ground(on); }
     void set_full_distance(float units) { selection_.set_full_distance(units); }
+    void set_far_start(float units) { selection_.set_far_start(units); }
+    void set_far_end(float units) { selection_.set_far_end(units); }
+    void set_tuning(const LawnTuning& tuning) { selection_.set_tuning(tuning); }
     void set_player(std::optional<glm::vec3> feet) { selection_.set_player(feet); }
     void set_zoom(float units, float fill_share) { selection_.set_zoom(units, fill_share); }
     void set_distant(bool show) { selection_.set_distant(show); }
@@ -75,7 +75,7 @@ private:
     SceneLighting lighting_{};
     FloraFrame frame_{};
     rhi::Flora flora_{};
-    bool shared_corners_ = true, hide_covered_ = false;
+    bool hide_covered_ = false;
     rhi::FloraCounts tested_; // the module's, of an earlier frame
     FloraStats stats_;
     // Last: its growth thread stops and joins first as this goes.

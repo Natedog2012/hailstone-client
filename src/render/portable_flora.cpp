@@ -13,7 +13,7 @@
 
 namespace hailstone::render {
 
-static_assert(rhi::Flora::kMaxDraws >= 1 + FloraSelection::kLawnDraws, "the pictured plants and the lawn's");
+static_assert(rhi::Flora::kMaxDraws >= 1 + kLawnStepCount, "the pictured plants and the lawn's");
 
 PortableFlora::PortableFlora(Renderer& renderer, const assets::Zone& zone)
     : renderer_(renderer), zone_(zone), selection_(zone) {
@@ -79,16 +79,15 @@ const rhi::Flora* PortableFlora::build(const glm::mat4& view_proj, const glm::ve
     const auto corners = lawn_tuft_corners();
     flora_.corners = corners.data();
     flora_.corner_count = static_cast<std::uint32_t>(corners.size());
-    for (std::size_t n = 0; n < FloraSelection::kLawnDraws; ++n) {
-        const std::size_t k = FloraSelection::lawn_draw_at(n);
+    for (std::size_t k = 0; k < kLawnStepCount; ++k) {
         if (!picked.lawn_count[k]) continue;
         const LawnLod lod = selection_.lawn_draw_of(k, same_eye);
         auto& d = flora_.draws[flora_.draw_count++];
         d = {1, lod.vertices(), picked.lawn_first[k], picked.lawn_count[k], {}};
-        const glm::vec4 push_lod = selection_.lawn_push_lod(k, lod);
+        const glm::vec4 push_lod = FloraSelection::lawn_push_lod(lod, selection_.blade_width());
         std::memcpy(d.lod, &push_lod, sizeof(d.lod));
-        d.indexed = shared_corners_ && lod.shares_corners() ? 1u : 0u;
-        d.wide = selection_.lawn_draw_wide(k);
+        d.indexed = lod.shares_corners() ? 1u : 0u;
+        d.wide = selection_.lawn_widest();
         d.number = static_cast<std::uint32_t>(k);
     }
     return &flora_;

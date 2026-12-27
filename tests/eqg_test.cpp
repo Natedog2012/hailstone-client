@@ -1687,6 +1687,7 @@ TEST_CASE("binary ZON: a C1DTP ground's map tells where its moss lies, top row f
     std::string detail = "Di_Moss01.dds";
     bool expected = false;
     SUBCASE("read") { expected = true; }
+    SUBCASE("grass, not moss") { detail = "ft_Grass01.dds", expected = true; }
     SUBCASE("no picture of moss or grass") { detail = "di_path01.dds"; }
     SUBCASE("the map is missing") { map = "other.bmp"; }
     SUBCASE("the map is damaged") { bmp.resize(56); }
@@ -1726,10 +1727,11 @@ TEST_CASE("binary ZON: a C1DTP ground's map tells where its moss lies, top row f
     const auto& grass = zone.terrain[0].materials[0].grass_map;
     REQUIRE((grass != nullptr) == expected);
     if (!grass) return;
+    const std::uint8_t kind = detail == "Di_Moss01.dds" ? GrassMap::kMoss : GrassMap::kGrass;
     CHECK(grass->width == 2);
     CHECK(grass->height == 2);
-    CHECK(grass->grass == std::vector<std::uint8_t>{GrassMap::kGrass, 0, GrassMap::kRock, 0});
-    CHECK(grass->at(0.2f, 0.2f) == GrassMap::kGrass);
+    CHECK(grass->grass == std::vector<std::uint8_t>{kind, 0, GrassMap::kRock, 0});
+    CHECK(grass->at(0.2f, 0.2f) == kind);
     CHECK(grass->at(0.7f, 0.2f) == 0);
     CHECK(grass->at(0.2f, 0.7f) == GrassMap::kRock);
 }

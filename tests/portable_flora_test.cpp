@@ -120,7 +120,7 @@ TEST_CASE("Portable flora: the Vulkan renderer's plants, lighting, frame and dra
     CHECK(static_cast<const FloraFrame*>(f->frame)->classic.w == 1.0f);
     CHECK(f->coverage == 1);
 
-    // Skip Hidden Grass, and its counts only while they are asked for.
+    // Hidden grass skipped, and its counts only while they are asked for.
     CHECK(f->hide_covered == 0);
     CHECK(f->counts == nullptr);
     flora.set_hide_covered(true);

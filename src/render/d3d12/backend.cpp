@@ -664,7 +664,7 @@ struct Slot {
     Allocation environment, skyline;
     Allocation rings; // the target rings' instances (rhi::Rings), Rings::kMax of them
     Allocation flora_lighting, flora_frame, flora_plants, flora_corners; // rhi::Flora's buffers, copied
-    // Skip Hidden Grass (flora_passes.inc cull_lawn): the depth's tiles, the squares kept, the draws' commands (and as
+    // Skipping hidden grass (flora_passes.inc cull_lawn): the depth's tiles, the squares kept, the draws' commands (and as
     // they begin, uploaded), and their counts read back. `asked`: the draws of this slot's last frame that were tested.
     struct LawnCull {
         ComPtr<ID3D12Resource> tiles, kept, commands, read;
@@ -867,7 +867,7 @@ private:
     // scene's draws at its index, after the rings there.
     void prepare_flora(const Frame& frame, Slot& slot, UINT samples);
     void draw_flora();
-    // Skip Hidden Grass: its buffers, with the last use's counts read (prepare); then the test, with the push block's
+    // Skipping hidden grass: its buffers, with the last use's counts read (prepare); then the test, with the push block's
     // jittered matrix (draw_flora). False: every square is drawn.
     void prepare_lawn_cull(const Flora& flora, Slot& slot, UINT samples);
     bool cull_lawn(const float* view_proj);

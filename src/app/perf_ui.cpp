@@ -1127,9 +1127,7 @@ void PerfUi::draw(const PerfInputs& in) {
                     static_cast<double>(r.squares) / 1e3);
             };
             const auto& g = *in.grass;
-            grass("Grass drawn", {g.full.squares + g.simple.squares, g.full.triangles + g.simple.triangles});
-            grass("  full", g.full);
-            grass("  simple", g.simple);
+            grass("Grass drawn", g.drawn);
             if (g.tested) grass("  skipped, hidden", g.hidden);
             else row("  skipped, hidden", "not tested");
             grass("  skipped, off screen", g.off_screen);

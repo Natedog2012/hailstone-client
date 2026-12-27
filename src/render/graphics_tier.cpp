@@ -27,7 +27,7 @@ constexpr std::uint64_t kGiB = 1024ull * 1024ull * 1024ull;
 // the player's.
 // The ground's relief (a texture pack's height maps, a ray march per pixel): off on Low; on (the default) on Medium and
 // High.
-constexpr std::size_t kKeyCount = 17;
+constexpr std::size_t kKeyCount = 19;
 
 constexpr std::array<TierSetting, kKeyCount> kLow = {{
     {"display.shadows", "0"},
@@ -41,6 +41,8 @@ constexpr std::array<TierSetting, kKeyCount> kLow = {{
     {"display.horizon_hills", "0"},
     {"display.volumetric_clouds", "0"},
     {"display.grass_density", "50"},
+    {"display.grass_density_far", "50"},
+    {"display.grass_full_distance", "40"},
     {"display.tree_detail", "50"},
     {"display.upscaler", "off"},
     {"display.frame_gen", "0"},
@@ -61,6 +63,8 @@ constexpr std::array<TierSetting, kKeyCount> kMedium = {{
     {"display.horizon_hills", ""},
     {"display.volumetric_clouds", ""},
     {"display.grass_density", "75"},
+    {"display.grass_density_far", "75"},
+    {"display.grass_full_distance", "40"},
     {"display.tree_detail", ""},
     {"display.upscaler", "", true},
     {"display.frame_gen", "", true},
@@ -81,6 +85,8 @@ constexpr std::array<TierSetting, kKeyCount> kHigh = {{
     {"display.horizon_hills", ""},
     {"display.volumetric_clouds", ""},
     {"display.grass_density", ""},
+    {"display.grass_density_far", ""},
+    {"display.grass_full_distance", ""},
     {"display.tree_detail", ""},
     {"display.upscaler", "", true},
     {"display.frame_gen", "", true},

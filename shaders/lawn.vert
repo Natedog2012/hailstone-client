@@ -14,10 +14,10 @@
 
 layout(push_constant) uniform Push {
     mat4 view_proj;
-    vec4 time; // x seconds, y the last frame's (the motion's)
+    vec4 time; // x seconds, y the last frame's (the motion's); render::LawnTuning's z far_widening, w slope_start
     vec4 lod;    // x this draw's blades, y segments, z kLawnCell, w kLawnBladeWidth
     vec4 curve;  // x kLawnFull, y kLawnNear, z kLawnMid, w render::LawnLook::lean
-    vec4 counts; // xyz kLawnLods' blades at Grass Density (render::lawn_lod_blades), w render::LawnLook::face
+    vec4 counts; // xyz kLawnLods' blades at the grass densities (render::lawn_lod_blades), w render::LawnLook::face
 } pc;
 
 // render/scene_lighting.h SceneLighting.
@@ -43,7 +43,7 @@ vec3 point_shadow_data(int entry) {
 layout(location = 0) in vec4 i_position_turn; // xyz the patch's centre on the ground
 layout(location = 1) in vec4 i_size;          // x the square's side, y the blades' height, zw the slope (dz/dx, dz/dy)
 layout(location = 2) in uint i_color;         // the ground's colour (RGBA8)
-layout(location = 3) in uint i_flags;         // bits 0..7 the share of the blades that stand (of 255; an edge's fray), 8..10 the layer, 11 one that fills in for an eye above, 12..13 the layer past 7, 14 a simple one
+layout(location = 3) in uint i_flags;         // bits 0..7 the share of the blades that stand (of 255; an edge's fray), 8..10 the layer, 11 one that fills in for an eye above
 
 layout(location = 0) out vec3 v_light; // modern: the shadowless light; classic: the light
 layout(location = 1) out vec3 v_world;
@@ -74,14 +74,15 @@ float next(inout uint s) {
     return float(s & 0xffffu) / 65535.0;
 }
 
-// render/flora_rules.cpp lawn_blades, line for line: how many of a patch's blades stand at distance `d`, of the three
-// levels' `counts` and distances `curve`.
-float lawn_blades(float d, vec3 counts, vec3 curve) {
-    if (!(d > curve.x)) return counts.x;
-    if (d <= curve.y) return mix(counts.x, counts.y, smoothstep(curve.x, curve.y, d));
-    if (d <= curve.z) return mix(counts.y, counts.z, smoothstep(curve.y, curve.z, d));
+// render/flora_rules.cpp lawn_blades, line for line: how many of a patch's blades stand at distance `d`, with `counts`
+// for its levels.
+float lawn_blades(float d, vec3 counts) {
+    if (!(d > pc.curve.x)) return counts.x;
+    if (d <= pc.curve.y) return mix(counts.x, counts.y, smoothstep(pc.curve.x, pc.curve.y, d));
+    if (d <= pc.curve.z) return mix(counts.y, counts.z, smoothstep(pc.curve.y, pc.curve.z, d));
     return counts.z;
 }
+const vec3 kUsualBlades = vec3(49.0, 16.0, 9.0); // render::kLawnLods
 
 // Where a point of a blade is at `sec` seconds (the wind moves it): also its bend, rise and the way across it, for
 // its face. Run again at the last frame's time for its motion (shaders/motion.glsl).
@@ -134,6 +135,12 @@ vec3 blade_at(float sec, vec3 root, float height, float lean_turn, float lean, f
 
 }
 
+// `v`, a blade's point from its root, lifted out of ground of `slope` (lawn_slope_rest).
+vec3 rest_on_slope(vec3 v, vec2 slope, float height, float t) {
+    vec3 n = normalize(vec3(-slope, 1.0));
+    return v + n * lawn_slope_rest(dot(v, n), height, t);
+}
+
 // `v` turned from upright towards `down` (level, a unit long) by the angle whose cosine and sine these are.
 vec3 turn_down(vec3 v, vec2 down, vec2 cos_sin) {
     float along = dot(v.xy, down);
@@ -178,12 +185,10 @@ void main() {
     vec3 centre = i_position_turn.xyz;
     uvec2 cell = uvec2(ivec2(floor(centre.xy * 4.0)));
     // Steep ground draws a patch more than once (render::lawn_slope_layers), each layer with blades of its own.
-    uint patch_seed = hash(cell.x * 73856093u ^ cell.y * 19349663u ^ (i_flags >> 8 & 63u) * 0x9e3779b9u);
+    uint patch_seed = hash(cell.x * 73856093u ^ cell.y * 19349663u ^ (i_flags >> 8 & 15u) * 0x9e3779b9u);
     // A filling layer (render::lawn_fill_layers): new blades among the others round the player while the camera is zoomed
     // out, splayed any way over the ground between, and shrunk away again as it comes in. They never turn to it.
     bool fill = (i_flags >> 11 & 1u) != 0u;
-    // Drawn as fewer, wider, single triangles (render::kLawnSimpleBlades). The first layer keeps its blades' places.
-    bool simple = (i_flags >> 14 & 1u) != 0u;
     uint s = hash(patch_seed ^ uint(blade) * 83492791u);
     bool near_tuft = pieces == 3;
     int shoot = lawn_shoot(vertex);
@@ -209,16 +214,13 @@ void main() {
     // The lawn thins by the distance from the player, however far the camera is drawn back. The CPU's patch distance:
     // using individual roots here can leave a blade standing when the next draw drops it.
     float off = distance(centre, frame.player.xyz);
-    // The simple blades all stand at every distance (render::kLawnSimpleBlades), as wide as so many of the plain count
-    // (kLawnLods) are, whatever Grass Density and Full Grass Distance have made of the tufts' (pc.counts, pc.curve).
-    float all = simple ? 49.0 : pc.counts.x;
-    float shown = simple ? 24.0 : lawn_blades(off, pc.counts.xyz, pc.curve.xyz);
+    float shown = lawn_blades(off, pc.counts.xyz);
     float grown = lawn_growth(shown, float(blade));
-    float far_shape = simple ? 1.0 : smoothstep(pc.curve.y, pc.curve.z, off);
+    float far_shape = smoothstep(pc.curve.y, pc.curve.z, off);
     // At the lawn's edge only a share of them, by a draw of their own (the same blades in every draw).
     float standing = float(i_flags & 0xffu) / 255.0;
     float draw = float(hash(s ^ 0x5bd1e995u) & 0xffffu) / 65535.0;
-    if (fill || simple) grown *= lawn_fill_growth(standing, draw); // a simple layer comes and goes with distance: none pops
+    if (fill) grown *= lawn_fill_growth(standing, draw);
     else if (draw >= standing) grown = 0.0;
     float height = i_size.y * (0.85 + 0.25 * next(s)) * grown;
     // Combed: the blades lean the way a slowly turning field over the zone points (broad swathes of grass lying
@@ -230,7 +232,8 @@ void main() {
     float facing = next(s) * 6.2831853;
     float lean = height * (0.4 + 0.25 * next(s));
     // Wider as fewer stand (render::lawn_blade_width), and as the patch covers more squares far off.
-    float width = pc.lod.w * sqrt(all / max(shown, 1.0)) * (i_size.x / pc.lod.z) * (0.8 + 0.4 * next(s));
+    float widening = mix(1.0, lawn_widening(pc.counts.x, shown, kUsualBlades.x, lawn_blades(off, kUsualBlades)), pc.time.z);
+    float width = pc.lod.w * widening * (i_size.x / pc.lod.z) * (0.8 + 0.4 * next(s));
     if (grown <= 0.0) width = 0.0;
     v_shade = 0.94 + 0.12 * next(s);
     if (meadow) {
@@ -290,7 +293,7 @@ void main() {
     vec3 eye = vec3(0.0);
     if (pc.counts.w > 0.0 && frame.classic.w > 0.5 && !fill) {
         eye = normalize(lighting.camera.xyz - root + vec3(0.0, 0.0, 1e-4));
-        float back = -lawn_slope_angle(steep, pc.curve.w, 0.5);
+        float back = -lawn_slope_angle(steep, pc.curve.w, pc.time.w, 0.5);
         vec3 seen = turn_down(eye, down, vec2(cos(back), sin(back)));
         float level = length(seen.xy);
         if (level > 1e-3)
@@ -301,10 +304,12 @@ void main() {
     vec3 across;
     vec3 p = blade_at(pc.time.x, root, height, lean_turn, lean, phase, facing, t, edge, width, far_shape,
                       bend, rise, across);
-    // On a slope the blade turns downhill, so an eye facing the slope sees its length, not its tip.
-    float turn = lawn_slope_angle(steep, fill ? min(pc.curve.w, 1.0) : pc.curve.w, t); // splayed blades go no further
+    // On a slope the blade leans up along it, so an eye facing the slope sees its length, not its tip.
+    float turn = lawn_slope_angle(steep, fill ? clamp(pc.curve.w, -1.0, 1.0) : pc.curve.w, pc.time.w, t); // splayed blades go no further
     vec2 cos_sin = vec2(cos(turn), sin(turn));
-    p = root + turn_down(p - root, down, cos_sin);
+    p = turn_down(p - root, down, cos_sin);
+    if (pc.curve.w > 0.0) p = rest_on_slope(p, i_size.zw, height, t);
+    p += root;
 #ifdef HAILSTONE_SCENE_MOTION
     if (temporal.info.x > 0.0) {
         vec2 then_bend;
@@ -312,7 +317,9 @@ void main() {
         vec3 then_across;
         vec3 then_p = blade_at(pc.time.y, root, height, lean_turn, lean, phase, facing, t, edge, width, far_shape,
                                then_bend, then_rise, then_across);
-        then_p = root + turn_down(then_p - root, down, cos_sin);
+        then_p = turn_down(then_p - root, down, cos_sin);
+        if (pc.curve.w > 0.0) then_p = rest_on_slope(then_p, i_size.zw, height, t);
+        then_p += root;
         motion_clips(p, then_p, v_now, v_then);
     } else {
         v_now = v_then = vec4(0.0, 0.0, 0.0, 1.0);

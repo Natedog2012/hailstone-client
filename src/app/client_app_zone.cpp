@@ -50,7 +50,6 @@ void ClientApp::set_classic_options(render::ZoneRenderOptions& options) const {
     options.classic_canopy = config_.get_bool("display.classic_canopy", ultra);
     options.classic_relief = config_.get_bool("display.classic_relief", ultra);
     options.classic_detail = config_.get_bool("display.classic_detail", ultra);
-    options.lawn_rules = platform::flora_dir();
 }
 
 float ClientApp::flora_zoom(bool in_game, float dt) {
@@ -62,15 +61,6 @@ float ClientApp::flora_zoom(bool in_game, float dt) {
     flora_zoom_ += (zoom - flora_zoom_) * (1.0f - std::exp(-8.0f * std::max(dt, 0.0f)));
     if (std::abs(zoom - flora_zoom_) < 0.05f) flora_zoom_ = zoom;
     return flora_zoom_;
-}
-
-render::FarGround ClientApp::far_ground(bool in_game) const {
-    render::FarGround out;
-    out.on = grass_ && grass_simple_ && grass_far_ground_ && !lawn_look_.before && zone_ && zone_->flora.grower;
-    out.start = static_cast<float>(grass_simple_distance_);
-    out.player = in_game ? feet_ : camera_.position;
-    out.least_up = std::cos(glm::radians(flora_slope_grown_.value_or(static_cast<float>(assets::kRulesSlope))));
-    return out;
 }
 
 ZoneInputs ClientApp::zone_inputs(const std::string& zone) {
@@ -1350,22 +1340,25 @@ std::optional<int> ClientApp::display_option(std::string_view name) const {
     // The advanced display window's shadow clip plane slider (0..100) and Radial Flora box (ShowGrass).
     if (name == "shadow_clip_plane") return shadow_clip_plane_;
     if (name == "grass") return grass_ ? 1 : 0;
-    // Hailstone: how far the flora is drawn, in units (render::FloraRenderer::set_reach).
+    // Hailstone: how far the flora but the lawn is drawn, in units (render::FloraRenderer::set_reach).
     if (name == "flora_distance") return static_cast<int>(std::lround(flora_reach_));
     if (name == "grass_density") return grass_density_;
+    if (name == "grass_density_far") return grass_density_far_;
     if (name == "grass_full_distance") return grass_full_distance_;
+    if (name == "grass_far_start") return grass_far_start_;
+    if (name == "grass_far_end") return grass_far_end_;
+    for (const auto& field : kGrassFineFields)
+        if (name == field.option) return grass_fine_.*field.value;
     if (name == "grass_fill_angle") return grass_fill_angle_;
     if (name == "grass_slope_limit") return grass_slope_limit_;
-    if (name == "grass_simple") return grass_simple_ ? 1 : 0;
-    if (name == "grass_far_ground") return grass_far_ground_ ? 1 : 0;
-    if (name == "grass_simple_distance") return grass_simple_distance_;
-    if (name == "grass_simple_thickness") return grass_simple_thickness_;
-    if (name == "grass_simple_width") return grass_simple_width_;
     if (name == "grass_slope_fade") return grass_slope_fade_;
     if (name == "grass_fade_amount") return grass_fade_amount_;
     if (name == "grass_fade_length") return grass_fade_length_;
-    if (name == "grass_shared_corners") return grass_shared_corners_ ? 1 : 0;
-    if (name == "grass_hide_covered") return grass_hide_covered_ ? 1 : 0;
+    if (name == "grass_moss_height") return grass_moss_height_;
+    if (name == "grass_length") return grass_length_;
+    if (name == "grass_length_far") return grass_length_far_;
+    // The Grass preset the sliders match (option_choices "grass_tweaks"), its size Custom.
+    if (name == "grass_tweaks") return static_cast<int>(grass_tweak_preset(grass_tweaks()));
     // The Grass sliders show what is drawn, /debug_flora_look's numbers too.
     if (auto look = lawn_look_; const float* share = render::lawn_look_option(name, look).share)
         return static_cast<int>(std::lround(*share * 100.0f));
@@ -1554,28 +1547,27 @@ bool ClientApp::set_display_option(std::string_view name, int value) {
         return true;
     }
     if (const auto o = render::lawn_look_option(name, saved_lawn_look_); o.share) {
-        *o.share = std::clamp(static_cast<float>(value) / 100.0f, 0.0f, o.most);
+        *o.share = std::clamp(static_cast<float>(value) / 100.0f, o.least, o.most);
         *render::lawn_look_option(name, lawn_look_).share = *o.share;
         lawn_look_.before = false;
         config_.set_int("display." + std::string(name), static_cast<int>(std::lround(*o.share * 100.0f)));
         save_config_soon();
         return true;
     }
-    if (name == "grass_simple_thickness") {
-        grass_simple_thickness_ = render::layer_thickness(value);
-        config_.set_int("display.grass_simple_thickness", grass_simple_thickness_);
+    if (name == "grass_tweaks") {
+        choose_grass_tweaks(value);
+        return true;
+    }
+    if (name == "grass_length" || name == "grass_length_far") {
+        int& length = name == "grass_length" ? grass_length_ : grass_length_far_;
+        length = render::grass_length_percent(value);
+        config_.set_int("display." + std::string(name), length);
         save_config_soon();
         return true;
     }
-    if (name == "grass_shared_corners") {
-        grass_shared_corners_ = value != 0;
-        config_.set_bool("display.grass_shared_corners", grass_shared_corners_);
-        save_config_soon();
-        return true;
-    }
-    if (name == "grass_hide_covered") {
-        grass_hide_covered_ = value != 0;
-        config_.set_bool("display.grass_hide_covered", grass_hide_covered_);
+    if (name == "grass_moss_height") {
+        grass_moss_height_ = render::moss_grass_height(value);
+        config_.set_int("display.grass_moss_height", grass_moss_height_);
         save_config_soon();
         return true;
     }
@@ -1592,30 +1584,6 @@ bool ClientApp::set_display_option(std::string_view name, int value) {
         save_config_soon();
         return true;
     }
-    if (name == "grass_simple_width") {
-        grass_simple_width_ = render::simple_grass_width(value);
-        config_.set_int("display.grass_simple_width", grass_simple_width_);
-        save_config_soon();
-        return true;
-    }
-    if (name == "grass_simple_distance") {
-        grass_simple_distance_ = render::simple_grass_distance(value);
-        config_.set_int("display.grass_simple_distance", grass_simple_distance_);
-        save_config_soon();
-        return true;
-    }
-    if (name == "grass_far_ground") {
-        grass_far_ground_ = value != 0;
-        config_.set_bool("display.grass_far_ground", grass_far_ground_);
-        save_config_soon();
-        return true;
-    }
-    if (name == "grass_simple") {
-        grass_simple_ = value != 0;
-        config_.set_bool("display.grass_simple", grass_simple_);
-        save_config_soon();
-        return true;
-    }
     if (name == "grass_slope_limit") {
         grass_slope_limit_ = assets::flora_slope_limit(value);
         flora_slope_.reset(); // the player's choice now, not /debug_flora_slope's
@@ -1629,15 +1597,35 @@ bool ClientApp::set_display_option(std::string_view name, int value) {
         save_config_soon();
         return true;
     }
-    if (name == "grass_full_distance") {
-        grass_full_distance_ = render::grass_full_distance(value);
+    if (name == "grass_full_distance" || name == "grass_far_start") {
+        if (name == "grass_full_distance") grass_full_distance_ = render::grass_full_distance(value);
+        else grass_far_start_ = render::grass_far_start(value);
+        // Both: a far one not saved would follow the full one at the next start.
         config_.set_int("display.grass_full_distance", grass_full_distance_);
+        config_.set_int("display.grass_far_start", grass_far_start_);
+        config_.set_int("display.grass_plain_distance", grass_fine_.plain_distance);
         save_config_soon();
         return true;
     }
-    if (name == "grass_density") {
-        grass_density_ = render::grass_density_percent(value);
+    for (const auto& field : kGrassFineFields) {
+        if (name != field.option) continue;
+        grass_fine_.*field.value = std::clamp(value, field.least, field.most);
+        config_.set_int("display." + std::string(name), grass_fine_.*field.value);
+        save_config_soon();
+        return true;
+    }
+    if (name == "grass_far_end") {
+        grass_far_end_ = render::grass_far_end(value);
+        config_.set_int("display.grass_far_end", grass_far_end_);
+        save_config_soon();
+        return true;
+    }
+    if (name == "grass_density" || name == "grass_density_far") {
+        if (name == "grass_density") grass_density_ = render::grass_density_percent(value);
+        else grass_density_far_ = render::grass_far_density_percent(value);
+        // Both: a far one not saved would follow the full one at the next start.
         config_.set_int("display.grass_density", grass_density_);
+        config_.set_int("display.grass_density_far", grass_density_far_);
         save_config_soon();
         return true;
     }

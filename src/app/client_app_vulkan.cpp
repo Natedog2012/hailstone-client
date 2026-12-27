@@ -248,7 +248,6 @@ void ClientApp::record_scene(const SceneFrame& input, render::FrameInfo& target,
                     zone_renderer_->set_light_force(zone_light_force_);
                     zone_renderer_->set_lod_scale(static_cast<float>(tree_detail_) / 100.0f);
                     zone_renderer_->set_relief(relief_);
-                    zone_renderer_->set_far_ground(far_ground(in_game));
                 }
                 update_zone_exits(in_game, zone_renderer_ ? zone_renderer_->horizon_build().get() : nullptr);
                 frame_lighting_ = lighting;
@@ -579,24 +578,24 @@ void ClientApp::record_scene(const SceneFrame& input, render::FrameInfo& target,
             }
             if (flora_renderer_ && grass_) {
                 flora_renderer_->set_reach(flora_reach_);
-                flora_renderer_->set_density(static_cast<float>(grass_density_) / 100.0f);
+                flora_renderer_->set_density({static_cast<float>(grass_density_) / 100.0f, static_cast<float>(grass_density_far_) / 100.0f});
                 flora_renderer_->set_lawn_look(lawn_look_);
-                flora_renderer_->set_far_ground(grass_far_ground_);
-                flora_renderer_->set_simple_layers(grass_simple_, static_cast<float>(grass_simple_distance_));
-                flora_renderer_->set_simple_thickness(static_cast<float>(grass_simple_thickness_) / 100.0f);
+                flora_renderer_->set_moss_height(static_cast<float>(grass_moss_height_) / 100.0f);
+                flora_renderer_->set_length(static_cast<float>(grass_length_) / 100.0f, static_cast<float>(grass_length_far_) / 100.0f);
                 flora_renderer_->set_slope_fade(static_cast<float>(grass_slope_fade_));
                 flora_renderer_->set_fade(grass_fade());
-                flora_renderer_->set_shared_corners(grass_shared_corners_);
-                flora_renderer_->set_simple_width(static_cast<float>(grass_simple_width_) / 100.0f);
                 flora_renderer_->set_full_distance(static_cast<float>(grass_full_distance_));
+                flora_renderer_->set_far_start(static_cast<float>(grass_far_start_));
+                flora_renderer_->set_far_end(static_cast<float>(grass_far_end_));
+                flora_renderer_->set_tuning(lawn_tuning(grass_fine_));
                 flora_renderer_->set_player(in_game ? std::optional(feet_) : std::nullopt);
                 flora_renderer_->set_zoom(flora_zoom(in_game, dt), render::lawn_fill_view(-camera_.pitch, grass_fill_angle_));
                 update_flora_pushers(in_game);
                 flora_renderer_->set_pushers(flora_pushers_);
                 flora_renderer_->set_counting(perf_ui_.open());
-                // Skip Hidden Grass: the plants chosen now, beside the scene's other jobs, and tested in `snapshot`
+                // Hidden grass is skipped: the plants chosen now, beside the scene's other jobs, and tested in `snapshot`
                 // against all that is opaque. The depth must speak for every sample of a pixel.
-                flora_renderer_->set_hide_covered(grass_hide_covered_ && vk_.depth_proves_every_sample());
+                flora_renderer_->set_hide_covered(vk_.depth_proves_every_sample());
                 if (flora_renderer_->hides_covered()) {
                     const bool sections = !rec.active();
                     rec.add(*f, flora_renderer_.get(), [&, sections](const render::FrameInfo& fr) {

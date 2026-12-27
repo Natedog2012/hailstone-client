@@ -146,6 +146,7 @@
 #include "game/mechanics/character.h"
 #include "game/scaled_ambient.h"
 #include "game/light_list.h"
+#include "app/grass_tweaks.h"
 #include "app/light_tweaks.h"
 #include "render/scene_lighting.h"
 #include "game/scene_fog.h"
@@ -744,7 +745,7 @@ public:
                                                 lawn_look_.thicken * 100.0f, lawn_look_.face * 100.0f,
                                                 lawn_look_.fill * 100.0f);
             conn_->ui_message(look ? std::format("[debug_flora_look] Showing {}.", now)
-                                   : std::format("Usage: /debug_flora_look before | after | lean <0-300> | thick <0-1000> "
+                                   : std::format("Usage: /debug_flora_look before | after | lean <-300-300> | thick <0-1000> "
                                                  "| face <0-100> | fill <0-700> | reset (now {})", now));
         });
         // /debug_animinfo: the target's (or your own) model, the clips its bone groups play, the bones left at rest
@@ -2227,6 +2228,10 @@ private:
     // The Light Tweaks sliders as they are, and a preset's applied and saved (app/light_tweaks.h).
     LightTweaks light_tweaks() const;
     void apply_light_tweaks(const LightTweaks& values);
+    // The same for the Grass sliders (app/grass_tweaks.h). A preset chosen over custom ones keeps those for Custom.
+    GrassTweaks grass_tweaks() const;
+    void apply_grass_tweaks(const GrassTweaks& values);
+    void choose_grass_tweaks(int entry);
     // The window mode, resolution, vertical sync, frame caps, field of view (hailstone.ini display.*); at start
     // and as the Options window changes them.
     std::optional<int> video_option(std::string_view name) const;
@@ -3170,31 +3175,30 @@ private:
     // Options window's Radial Flora; display.grass).
     std::unique_ptr<render::FloraRenderer> flora_renderer_;
     bool grass_ = true;
-    // Hailstone's Flora Distance (display.flora_distance): how far the flora is drawn, in units.
+    // Hailstone's Flora Distance (display.flora_distance): how far the flora but the lawn is drawn, in units.
     float flora_reach_ = render::kFloraReach;
-    // Hailstone's Grass Density (display.grass_density, percent): how thick the lawn is (FloraRenderer::set_density).
-    int grass_density_ = 100;
-    // Hailstone's Full Grass Distance (display.grass_full_distance, units): how far the lawn stands whole.
-    int grass_full_distance_ = 40;
-    int grass_fill_angle_ = render::kFillStartAngle; // display.grass_fill_angle (render::lawn_fill_view)
-    // Hailstone's Simpler Far Grass (display.grass_simple; FloraSelection::set_simple_layers).
-    bool grass_simple_ = true;
-    bool grass_far_ground_ = false; // display.grass_far_ground (FloraSelection::set_far_ground)
-    render::FarGround far_ground(bool in_game) const;
+    // Hailstone's Close Grass Density and Far Grass Density (display.grass_density, display.grass_density_far; percent):
+    // how thick the lawn is near the player and where it has thinned out (render::LawnDensity).
+    int grass_density_ = GrassTweaks{}.density, grass_density_far_ = GrassTweaks{}.density_far;
+    // Hailstone's Close Grass Distance (display.grass_full_distance, units): how far the lawn stands whole.
+    int grass_full_distance_ = GrassTweaks{}.full_distance;
+    // Far Start Distance and Far End Distance (display.grass_far_start, display.grass_far_end; units): where it has thinned to
+    // the far density, and how far it is drawn.
+    int grass_far_start_ = GrassTweaks{}.far_start, grass_far_end_ = GrassTweaks{}.far_end;
+    GrassTweaks grass_fine_; // the ones in kGrassFineFields alone
+    int grass_fill_angle_ = GrassTweaks{}.fill_angle; // display.grass_fill_angle (render::lawn_fill_view)
     // How far the camera is zoomed out for the grass (FloraSelection::set_zoom), eased over the wheel's steps.
     float flora_zoom(bool in_game, float dt);
     float flora_zoom_ = 0.0f;
-    int grass_simple_thickness_ = 100; // display.grass_simple_thickness, percent (render::layer_thickness)
-    int grass_slope_fade_ = render::kSlopeFadeDistance; // display.grass_slope_fade, units (render::lawn_layer_fade)
+    int grass_slope_fade_ = GrassTweaks{}.slope_fade; // display.grass_slope_fade, units (render::lawn_layer_fade)
     // display.grass_fade_amount and grass_fade_length (percent): render::GrassFade.
-    int grass_fade_amount_ = render::kGrassFadeAmount, grass_fade_length_ = render::kGrassFadeLength;
+    int grass_fade_amount_ = GrassTweaks{}.fade_amount, grass_fade_length_ = GrassTweaks{}.fade_length;
     render::GrassFade grass_fade() const {
         return {static_cast<float>(grass_fade_amount_) / 100.0f, static_cast<float>(grass_fade_length_) / 100.0f};
     }
-    bool grass_shared_corners_ = true; // display.grass_shared_corners (render::lawn_tuft_corners)
-    bool grass_hide_covered_ = true; // display.grass_hide_covered (render/lawn_cull.h)
-    int grass_simple_width_ = 100; // display.grass_simple_width, percent (render::simple_grass_width)
-    int grass_simple_distance_ = render::kSimpleGrassDistance; // display.grass_simple_distance, units
+    // Close Grass Length and Far Grass Length (display.grass_length, display.grass_length_far; percent, render::lawn_length).
+    int grass_length_ = GrassTweaks{}.length, grass_length_far_ = GrassTweaks{}.length_far;
+    int grass_moss_height_ = GrassTweaks{}.moss_height; // display.grass_moss_height, percent (render::moss_grass_height)
     // The lawn on slopes and from above: as the Options window's Grass sliders have it, and as drawn now
     // (/debug_flora_look tries other numbers and the look before, not saved).
     render::LawnLook saved_lawn_look_, lawn_look_;
@@ -3204,7 +3208,7 @@ private:
     bool flora_reload_ = false;
     // Hailstone's Slope Limit (display.grass_slope_limit, degrees), and the limit the loaded zone's grass was grown by:
     // where they differ, Apply loads the zone again (Option "apply_graphics").
-    int grass_slope_limit_ = assets::kRulesSlope;
+    int grass_slope_limit_ = GrassTweaks{}.slope_limit;
     std::optional<float> flora_slope_grown_;
     std::optional<float> flora_slope_now() const { return assets::flora_max_slope(flora_slope_, grass_slope_limit_); }
     bool flora_slope_waits() const;

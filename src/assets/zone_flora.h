@@ -32,7 +32,11 @@
 //                                    +dark takes darker green as well (kDarkGreen): for one zone's ground known to be
 //                                    grass, as nearly black stone can be a shade green too
 //                                    +map also takes any texel where the zone's own ground map lays moss or grass
-//                                    (Material::grass_map; four EQG zones have one), whatever its colour
+//                                    (Material::grass_map; four EQG zones have one), whatever its colour,
+//                                    and tells moss from it (FloraInstance::moss)
+//                                    +whole grows on the whole of a texture that nearly all passes those tests
+//                                    (kWholeGreenShare), its odd brown specks too, unless its name says other ground is
+//                                    blended in (names_other_ground)
 //   include <name>                   reads flora/<name>.txt's lines here (default: the shared rules)
 // Lines apply in order: a later max_slope or scale replaces an earlier one, and the first matching ground line
 // wins, so a zone's own exceptions go before its include.
@@ -80,6 +84,7 @@ struct ZoneFloraRules {
         bool greenish = false;   // +greenish
         bool dark = false;       // +dark: +green's (or +greenish's) test down to kDarkGreen
         bool map = false;        // +map: also where the zone's own ground map lays moss or grass (Material::grass_map)
+        bool whole = false;      // +whole: everywhere on a texture that is nearly all grass
         bool lawn = false;       // lawn
         std::vector<Kind> kinds;
         bool grows() const { return lawn || (density > 0.0f && !kinds.empty()); }
@@ -162,19 +167,14 @@ bool is_greenish_texel(std::uint8_t r, std::uint8_t g, std::uint8_t b, int darke
 // A ground texture by name (lower case) in RGBA8, rows as the WLD meshes' UVs address them, or nullopt when it
 // cannot be read: what +green and the plants' tint read.
 using GroundTextures = std::function<std::optional<Image>(std::string_view texture)>;
-// Where the lawn grows on ground texture `texture` (lower case), for the ground's own shader (zone.frag far_grass): the
-// texture scaled down, its colour the grass round each texel evened out, its alpha how far the lawn's rule takes it as
-// grass (+map's map too), softened. `texture` and `map` as the grower reads them. Nullopt where no lawn grows on it.
-std::optional<Image> lawn_ground_cover(const ZoneFloraRules& rules, std::string_view texture, const GrassMap* map,
-                                       const GroundTextures& textures);
-// Blades of grass seen from above, for the far ground (zone.frag far_grass): a square picture that repeats, drawn here
-// and the same every time. Red how far up its blade a texel is, green half the blade's shade, blue the light left among
-// the roots there (all as lawn.frag takes them), close enough together that it averages as standing grass does from afar.
-Image far_grass_blades();
-
 // A +green texture whose share of grass texels is below this grows nothing (a sea floor of teal sand, a grey cliff):
 // its ground is not walked plant by plant only to be turned down.
 inline constexpr float kMinGreenShare = 0.002f;
+// With +whole, one whose share is at least this grows grass everywhere (Hailstone's own; the Temple of Marr's is 0.9).
+inline constexpr float kWholeGreenShare = 0.85f;
+// Whether a grass texture's name (lower case) says it is blended with dirt, rock, sand or a path, or dead: a small share
+// of it is then meant to be bare.
+bool names_other_ground(std::string_view texture);
 
 // Cover the zone's files do not hold (the server's doors and objects, a campfire spawn): true where no plant may
 // stand at `at` (a plant's foot, or the spot off a lawn square's centre that it asks about, lawn_cover_offset).

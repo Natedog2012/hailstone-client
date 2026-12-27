@@ -144,10 +144,10 @@ inline bool armor_attachment(std::string_view name) {
     return true;
 }
 
-// Where a ground picture is moss or grass, by the zone's own ground map: kGrass, kRock (a cliff's detail) or 0 for
+// Where a ground picture is moss or grass, by the zone's own ground map: kGrass, kMoss, kRock (a cliff's detail) or 0 for
 // anything else, `width` x `height`, the picture's top row first.
 struct GrassMap {
-    static constexpr std::uint8_t kGrass = 1, kRock = 2;
+    static constexpr std::uint8_t kGrass = 1, kRock = 2, kMoss = 3;
     std::uint32_t width = 0, height = 0;
     std::vector<std::uint8_t> grass;
     // `x`, `y` in [0, 1): across and down the picture.
