@@ -2562,6 +2562,8 @@ void VkContext::collect_old_swapchains() {
         release_retired_swapchain(*it);
         it = quarantined_swapchains_.erase(it);
     }
+    // The current chain's fences replaced on reuse go once they signal, not only with the chain.
+    poll_older_fences(older_present_fences_);
     if (old_swapchains_.empty()) return;
     if (!present_fences_enabled_) {
         if (presentation_.completed(frames_done_)) release_old_swapchains();
