@@ -2652,7 +2652,10 @@ No lawn change happens at a line as the camera moves (`render::kLawnLods`, `lawn
   base until it matches the single triangle used beyond 250 units. Colour and light contrast soften with distance.
 - Past 400 units every second patch each way fades out over 120 units, the kept patches widening to take their
   squares; past 800, every fourth (`lawn_patch_fade`, `lawn_patch_side`).
-- It shrinks into the ground over the reach's last fifth, with the other plants.
+- It shrinks into the ground over the reach's last fifth, with the other plants (`render::flora_edge_fade`). **Fade Out
+  Amount** (`display.grass_fade_amount`) is how much of the height goes, and **Fade Out Length**
+  (`display.grass_fade_length`) how much of Flora Distance it takes. At an amount of 0 everything stands whole to the
+  edge, the tufts' layers on slopes past Slope Fade Distance too, and new grass pops up there.
 
 The lawn costs about 0.4 ms a frame at the default reach (South Karana, a mid-range AMD card).
 
@@ -5977,6 +5980,8 @@ labels.
 | `display.grass_slope_limit` | degrees, 45 .. 90 | 45 | the steepest ground that grows grass (Slope Limit): 45 each rules file's own `max_slope`, more in its place; taken when the zone loads, or by Apply |
 | `display.grass_lean` | percent, 0 .. 300 | 30 | how far the lawn's blades hang downhill (Slope Lean; `render::LawnLook`) |
 | `display.grass_slope_thickness` | percent, 0 .. 1000 | 600 | how much more lawn ground over 45 degrees gets (Slope Thickness) |
+| `display.grass_fade_amount` | percent, 0 .. 100 | 100 | how much of their height the grass and plants have lost at the edge of Flora Distance, 0 no fade (Fade Out Amount; `render::GrassFade`) |
+| `display.grass_fade_length` | percent, 0 .. 100 | 20 | how much of Flora Distance the fade takes, up to its edge (Fade Out Length) |
 | `display.grass_slope_fade` | units, 0 .. 1000 | 130 | how far from the player the full grass Slope Thickness adds stands whole, gone 120 units past it (Slope Fade Distance; `render::lawn_layer_fade`) |
 | `display.grass_face` | percent, 0 .. 100 | 70 | how far the blades turn their flat side to the camera (Face Camera) |
 | `display.grass_fill` | percent, 0 .. 700 | 300 | how much lawn grows in round the player as the camera zooms out and looks down (Fill From Above; `render::lawn_fill_layers`, `lawn_fill_view`) |

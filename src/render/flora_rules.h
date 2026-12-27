@@ -195,6 +195,18 @@ inline int slope_fade_distance(int units) {
 }
 float lawn_layer_fade(float d, float start = static_cast<float>(kSlopeFadeDistance));
 
+// How the plants shrink into the ground at the edge of the reach: Hailstone's Fade Out Amount
+// (display.grass_fade_amount, percent: how much of their height is gone there, and of the tufts' layers on a slope past
+// Slope Fade Distance; at 0 nothing fades) and Fade Out Length (display.grass_fade_length, percent of Flora Distance:
+// how far before the edge it starts).
+struct GrassFade {
+    float amount = 1.0f, length = 0.2f;
+};
+inline constexpr int kGrassFadeAmount = 100, kGrassFadeLength = 20;
+inline int grass_fade_percent(int percent) { return percent < 0 ? 0 : percent > 100 ? 100 : percent; }
+// A plant's height share at distance `d` of `reach`.
+float flora_edge_fade(float d, float reach, const GrassFade& fade = {});
+
 // Bounds of all blades a patch can draw, including wind, footsteps and the lean on slopes (shaders/lawn.vert).
 // `width` is the widest level's lawn_blade_width, before scaling by the patch's side.
 Box lawn_patch_bounds(const assets::FloraInstance& patch, float side, float width);

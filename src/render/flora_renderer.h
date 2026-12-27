@@ -6,7 +6,7 @@
 // its height to and fro over *SWAYPERIOD seconds). The look is this client's (docs/graphics.md "Radial flora"): cut
 // out at half alpha, lit in the shaders as the zone around them (the sun through its shadow, per pixel; the sky, the
 // place's light and the lamps per vertex) and hazed with distance, bent away from whoever walks through them; the
-// plants shrink into the ground over the last fifth of the reach, as the original draws flora only round the camera.
+// plants shrink into the ground over the last fifth of the reach (or as GrassFade has it), as the original draws flora only round the camera.
 //
 // Hailstone's lawn (assets/zone_flora.h, kLawnDefinition) is drawn by a pipeline of its own (shaders/lawn.vert,
 // lawn.frag): each patch's blades are built in the vertex shader, no texture, and nothing about it changes at a line
@@ -74,6 +74,7 @@ public:
     void set_simple_layers(bool on, float start) { selection_.set_simple_layers(on, start); }
     void set_simple_thickness(float share) { selection_.set_simple_thickness(share); }
     void set_slope_fade(float units) { selection_.set_slope_fade(units); }
+    void set_fade(const GrassFade& fade) { selection_.set_fade(fade); }
     // Whether the tufts' draws take their shared corners once (lawn_tuft_corners).
     void set_shared_corners(bool on) { shared_corners_ = on; }
     // Skip Hidden Grass (display.grass_hide_covered): leave out the lawn's squares the opaque scene hides

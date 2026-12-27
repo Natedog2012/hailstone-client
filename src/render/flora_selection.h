@@ -113,6 +113,8 @@ public:
     void set_simple_thickness(float share) { simple_thickness_ = share; }
     // How far from the player the tufts' layers on slopes stand whole (slope_fade_distance). The simple ones do not fade.
     void set_slope_fade(float units) { slope_fade_ = units; }
+    // How the plants end at the edge of the reach (flora_edge_fade).
+    void set_fade(const GrassFade& fade) { fade_ = fade; }
     // How wide the simple blades are, 1 as they were made (simple_grass_width).
     void set_simple_width(float share) { simple_width_ = share; }
     // How far the lawn stands whole, in units: kLawnFull .. kMaxLawnFull (display.grass_full_distance). It thins past
@@ -185,6 +187,7 @@ private:
     bool far_ground_ = false;
     float simple_thickness_ = 1.0f, simple_width_ = 1.0f;
     float slope_fade_ = static_cast<float>(kSlopeFadeDistance);
+    GrassFade fade_;
     float simple_from_ = static_cast<float>(kSimpleGrassDistance);
     std::optional<glm::vec3> player_;
     float zoom_ = 0.0f, fill_share_ = 1.0f;

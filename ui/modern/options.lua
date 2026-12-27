@@ -1171,6 +1171,14 @@ local function graphicsTab()
       "Grass, flowers and ferns on the newer zones' open ground, and Hailstone's grass on classic zones such as East Commonlands (/showgrass).")
     slider("flora_distance", "Flora Distance", 400, 1200, function(v) return string.format("%d units", v) end,
       "How far round the camera the grass is drawn. Past 400 units it thins out with distance. Further is slower.")
+    slider("grass_fade_amount", "Fade Out Amount", 0, 100, pct,
+      "How far the grass shrinks into the ground with distance, at the edge of Flora Distance and past Slope Fade Distance. 100% is all the way, so none appears suddenly as you move. 0% turns the fade off: grass keeps its full height all the way, and appears at the edge as you move.")
+    if API.settings.Option("grass_fade_amount") ~= 0 then
+      slider("grass_fade_length", "Fade Out Length", 0, 100, function(v)
+          return string.format("%d%% (%d units)", v, (API.settings.Option("flora_distance") or 0) * v // 100)
+        end,
+        "How far before the edge of Flora Distance the fade starts, as a share of that distance. 20% is normal; 100% starts it at the camera.")
+    end
     slider("grass_density", "Grass Density", 25, 300, pct,
       "How thick Hailstone's grass on the classic zones grows near you. Lower is sparser and faster; higher is thicker and slower. The simpler grass further out has a thickness of its own.")
     slider("grass_full_distance", "Full Grass Distance", 40, 200, function(v) return string.format("%d units", v) end,
@@ -1180,8 +1188,8 @@ local function graphicsTab()
     if API.settings.Option("grass_slope_waits") == 1 then applyNote("where the grass grows") end
     slider("grass_slope_thickness", "Slope Thickness", 0, 1000, pct,
       "How much more of Hailstone's grass grows on ground steeper than 45 degrees, so it looks covered; raise Slope Limit for grass to grow there. It adds to Grass Density near you and to Simple Grass Thickness further out. 0% is none; higher is thicker and slower.")
-    slider("grass_slope_fade", "Slope Fade Distance", 0, 1000, function(v) return string.format("%d units", v) end,
-      "How far from your character the full grass that Slope Thickness adds stays at full height. It shrinks away over the 120 units past that. Higher is slower. The simpler grass further out keeps all of it at any distance.")
+    if API.settings.Option("grass_fade_amount") ~= 0 then slider("grass_slope_fade", "Slope Fade Distance", 0, 1000, function(v) return string.format("%d units", v) end,
+      "How far from your character the full grass that Slope Thickness adds stays at full height. It shrinks away over the 120 units past that. Higher is slower. The simpler grass further out keeps all of it at any distance.") end
     slider("grass_lean", "Slope Lean", 0, 300, pct,
       "How far the blades of Hailstone's grass hang downhill on slopes. 0% is upright, 100% square to the ground.")
     slider("grass_fill", "Fill From Above", 0, 700, pct,
@@ -1351,6 +1359,10 @@ local function graphicsTab()
     if API.settings.Option("grass_shared_corners") ~= nil then setOption("grass_shared_corners", 1) end
     if API.settings.Option("grass_hide_covered") ~= nil then setOption("grass_hide_covered", 1) end
     if API.settings.Option("grass_slope_fade") ~= nil then setOption("grass_slope_fade", 130) end
+    if API.settings.Option("grass_fade_amount") ~= nil then
+      setOption("grass_fade_amount", 100)
+      setOption("grass_fade_length", 20)
+    end
     if API.settings.Option("grass_simple_width") ~= nil then setOption("grass_simple_width", 100) end
     if API.settings.Option("grass_simple_distance") ~= nil then setOption("grass_simple_distance", 40) end
     if API.settings.Option("grass_simple_thickness") ~= nil then setOption("grass_simple_thickness", 100) end

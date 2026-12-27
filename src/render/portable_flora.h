@@ -36,6 +36,7 @@ public:
     void set_simple_layers(bool on, float start) { selection_.set_simple_layers(on, start); }
     void set_simple_thickness(float share) { selection_.set_simple_thickness(share); }
     void set_slope_fade(float units) { selection_.set_slope_fade(units); }
+    void set_fade(const GrassFade& fade) { selection_.set_fade(fade); }
     // Whether the tufts' draws take their shared corners once (lawn_tuft_corners).
     void set_shared_corners(bool on) { shared_corners_ = on; }
     // Skip Hidden Grass (rhi::Flora::hide_covered), for a module that has it.

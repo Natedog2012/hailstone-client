@@ -185,6 +185,12 @@ float lawn_fill_view(float radians, int start) {
 
 float lawn_layer_cover(float cover) { return 1.0f - 0.25f * (1.0f - std::clamp(cover, 0.0f, 1.0f)); }
 
+float flora_edge_fade(float d, float reach, const GrassFade& fade) {
+    const float over = reach * fade.length;
+    if (!(over > 0.0f)) return 1.0f;
+    return 1.0f - fade.amount * (1.0f - std::clamp((reach - d) / over, 0.0f, 1.0f));
+}
+
 float lawn_layer_fade(float d, float start) { return 1.0f - smooth(start, start + kLayerFadeBand, d); }
 
 Box lawn_patch_bounds(const assets::FloraInstance& patch, float side, float width) {

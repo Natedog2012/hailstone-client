@@ -585,6 +585,7 @@ void ClientApp::record_scene(const SceneFrame& input, render::FrameInfo& target,
                 flora_renderer_->set_simple_layers(grass_simple_, static_cast<float>(grass_simple_distance_));
                 flora_renderer_->set_simple_thickness(static_cast<float>(grass_simple_thickness_) / 100.0f);
                 flora_renderer_->set_slope_fade(static_cast<float>(grass_slope_fade_));
+                flora_renderer_->set_fade(grass_fade());
                 flora_renderer_->set_shared_corners(grass_shared_corners_);
                 flora_renderer_->set_simple_width(static_cast<float>(grass_simple_width_) / 100.0f);
                 flora_renderer_->set_full_distance(static_cast<float>(grass_full_distance_));

@@ -1833,6 +1833,52 @@ TEST_CASE("lawn: /debug_flora_look's words") {
         CHECK_FALSE(parse_lawn_look(bad, now));
 }
 
+TEST_CASE("flora: Fade Out Amount and Length shape how the plants end at the edge, or leave them whole") {
+    // As it comes: into the ground over the last fifth.
+    CHECK(render::flora_edge_fade(0.0f, 400.0f) == 1.0f);
+    CHECK(render::flora_edge_fade(320.0f, 400.0f) == 1.0f);
+    CHECK(render::flora_edge_fade(360.0f, 400.0f) == doctest::Approx(0.5f));
+    CHECK(render::flora_edge_fade(400.0f, 400.0f) == doctest::Approx(0.0f));
+    CHECK(render::flora_edge_fade(400.0f, 400.0f, {.amount = 0.25f}) == doctest::Approx(0.75f));
+    CHECK(render::flora_edge_fade(300.0f, 400.0f, {.length = 0.5f}) == doctest::Approx(0.5f));
+    CHECK(render::flora_edge_fade(200.0f, 400.0f, {.length = 1.0f}) == doctest::Approx(0.5f));
+    CHECK(render::flora_edge_fade(399.0f, 400.0f, {.length = 0.0f}) == 1.0f);
+    CHECK(render::flora_edge_fade(399.0f, 400.0f, {.amount = 0.0f}) == 1.0f);
+    CHECK(render::grass_fade_percent(-1) == 0);
+    CHECK(render::grass_fade_percent(101) == 100);
+
+    // A lawn patch at 60 degrees and a pictured plant, 385.6 units off: on a square that is kept past kFloraReach
+    // (lawn_patch_stride), as the others shrink away before it for that.
+    Zone zone;
+    zone.flora.tile_size = kZoneFloraTile;
+    zone.flora.definitions = {definition("fern", 2.0f)};
+    FloraInstance patch;
+    patch.position = {120.5f * kLawnCell, 0.0f, 0.0f};
+    REQUIRE(render::lawn_patch_stride(glm::vec2(patch.position)) == 4);
+    patch.width = kLawnCell;
+    patch.height = 2.0f;
+    patch.definition = kLawnDefinition;
+    patch.slope = {std::sqrt(3.0f), 0.0f};
+    FloraInstance fern = patch;
+    fern.definition = 0;
+    zone.flora.instances = {patch, fern};
+    zone.flora.tiles.push_back({{384.0f, 0.0f}, 0, 2});
+    render::FloraSelection selection(zone);
+    selection.set_lawn_look({.thicken = 2.0f, .fill = 0.0f});
+    selection.set_simple_layers(false, 0.0f);
+    std::vector<render::FloraPlant> out(8);
+    const glm::mat4 view = glm::perspectiveRH_ZO(1.5f, 1.0f, 0.1f, 1000.0f) *
+                           glm::lookAtRH(glm::vec3(0.0f), glm::vec3(1.0f, 0.0f, 0.0f), glm::vec3(0.0f, 0.0f, 1.0f));
+    auto drawn = selection.select(view, glm::vec3(0.0f), false, true, out, false);
+    REQUIRE(drawn.total == 2);
+    CHECK(out[0].size.y == doctest::Approx(0.36f)); // the fern, then the patch
+    CHECK(out[1].size.y == doctest::Approx(0.36f));
+    selection.set_fade({.amount = 0.0f});
+    drawn = selection.select(view, glm::vec3(0.0f), false, true, out, false);
+    REQUIRE(drawn.total == 4); // and the slope's two layers, far past Slope Fade Distance
+    for (std::uint32_t i = 0; i < drawn.total; ++i) CHECK(out[i].size.y == doctest::Approx(2.0f));
+}
+
 TEST_CASE("lawn: ground over 45 degrees gets further layers of blades, gentler ground none") {
     CHECK(render::lawn_slope_layers({0.0f, 0.0f}, 10.0f) == 0.0f);
     CHECK(render::lawn_slope_layers({0.2f, 0.0f}, 2.0f) == 0.0f);

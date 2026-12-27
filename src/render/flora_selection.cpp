@@ -218,7 +218,7 @@ FloraSelection::Selected FloraSelection::select(const glm::mat4& view_proj, cons
                 // instance budget and up to 735 vertices each at the default density.
                 const bool seen = box_in_frustum(frustum, lawn_patch_bounds(p, side, widest_blade));
                 if (!seen && !counting_) continue;
-                float fade = std::clamp((reach - dist) / (reach * 0.2f), 0.0f, 1.0f);
+                const float fade = flora_edge_fade(dist, reach, fade_);
                 if (fade <= 0.0f) continue;
                 FloraPlant g;
                 g.position_turn = glm::vec4(p.position, 0.0f);
@@ -275,7 +275,7 @@ FloraSelection::Selected FloraSelection::select(const glm::mat4& view_proj, cons
                 if (layers <= 0.0f && fill <= 0.0f) continue;
                 const float whole_height = height * lawn_layer_fade(past),
                             simple_height = height * lawn_layer_fade(off),
-                            slope_height = height * lawn_layer_fade(off, slope_fade_);
+                            slope_height = height * (1.0f - fade_.amount * (1.0f - lawn_layer_fade(off, slope_fade_)));
                 const auto again = [&](float times, bool filling, std::size_t draw, float tall) {
                     if (tall <= 0.0f) return;
                     g.size.y = tall;
@@ -307,8 +307,8 @@ FloraSelection::Selected FloraSelection::select(const glm::mat4& view_proj, cons
             glm::vec4 clip = view_proj * glm::vec4(p.position + glm::vec3(0.0f, 0.0f, p.height * 0.5f), 1.0f);
             if (clip.w < -std::max(p.width, p.height)) continue;
             const auto& def = flora.definitions[p.definition];
-            // Into the ground over the last fifth of the reach.
-            float fade = std::clamp((reach - std::sqrt(dist2)) / (reach * 0.2f), 0.0f, 1.0f);
+            // Into the ground at the edge of the reach.
+            float fade = flora_edge_fade(std::sqrt(dist2), reach, fade_);
             if (fade <= 0.0f) continue;
             std::uint32_t quarter = 4;
             if (def.quad_texture) quarter = static_cast<std::uint32_t>(std::clamp(def.texture_index, 0, 3));

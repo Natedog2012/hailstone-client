@@ -1362,6 +1362,8 @@ std::optional<int> ClientApp::display_option(std::string_view name) const {
     if (name == "grass_simple_thickness") return grass_simple_thickness_;
     if (name == "grass_simple_width") return grass_simple_width_;
     if (name == "grass_slope_fade") return grass_slope_fade_;
+    if (name == "grass_fade_amount") return grass_fade_amount_;
+    if (name == "grass_fade_length") return grass_fade_length_;
     if (name == "grass_shared_corners") return grass_shared_corners_ ? 1 : 0;
     if (name == "grass_hide_covered") return grass_hide_covered_ ? 1 : 0;
     // The Grass sliders show what is drawn, /debug_flora_look's numbers too.
@@ -1574,6 +1576,13 @@ bool ClientApp::set_display_option(std::string_view name, int value) {
     if (name == "grass_hide_covered") {
         grass_hide_covered_ = value != 0;
         config_.set_bool("display.grass_hide_covered", grass_hide_covered_);
+        save_config_soon();
+        return true;
+    }
+    if (name == "grass_fade_amount" || name == "grass_fade_length") {
+        int& percent = name == "grass_fade_amount" ? grass_fade_amount_ : grass_fade_length_;
+        percent = render::grass_fade_percent(value);
+        config_.set_int("display." + std::string(name), percent);
         save_config_soon();
         return true;
     }

@@ -1310,6 +1310,8 @@ void ClientApp::apply_settings() {
     grass_slope_limit_ = assets::flora_slope_limit(config_.get_int("display.grass_slope_limit", assets::kRulesSlope));
     grass_simple_ = config_.get_bool("display.grass_simple", true);
     grass_far_ground_ = config_.get_bool("display.grass_far_ground", false);
+    grass_fade_amount_ = render::grass_fade_percent(config_.get_int("display.grass_fade_amount", render::kGrassFadeAmount));
+    grass_fade_length_ = render::grass_fade_percent(config_.get_int("display.grass_fade_length", render::kGrassFadeLength));
     grass_slope_fade_ =
         render::slope_fade_distance(config_.get_int("display.grass_slope_fade", render::kSlopeFadeDistance));
     grass_shared_corners_ = config_.get_bool("display.grass_shared_corners", true);

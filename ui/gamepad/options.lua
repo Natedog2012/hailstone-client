@@ -1042,6 +1042,8 @@ local PAGES = {
       tickRow("Far clip plane", "clip_plane", function(t) return pctText(t * 100 // 20) end),
       optionRow("Grass", "grass", "bool"),
       optionRow("Grass distance", "flora_distance", { 400, 1200, 100, " units" }),
+      optionRow("Grass fade out amount", "grass_fade_amount", { 0, 100, 10, " %" }),
+      optionRow("Grass fade out length", "grass_fade_length", { 0, 100, 5, " %" }),
       optionRow("Grass density", "grass_density", { 25, 300, 25, " %" }),
       optionRow("Full grass distance", "grass_full_distance", { 40, 200, 20, " units" }),
       optionRow("Grass slope limit (Apply)", "grass_slope_limit", { 45, 90, 5, " degrees" }),
