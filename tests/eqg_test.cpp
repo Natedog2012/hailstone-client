@@ -1728,10 +1728,10 @@ TEST_CASE("binary ZON: a C1DTP ground's map tells where its moss lies, top row f
     if (!grass) return;
     CHECK(grass->width == 2);
     CHECK(grass->height == 2);
-    CHECK(grass->grass == std::vector<std::uint8_t>{1, 0, 0, 0});
-    CHECK(grass->at(0.2f, 0.2f));
-    CHECK_FALSE(grass->at(0.7f, 0.2f));
-    CHECK_FALSE(grass->at(0.2f, 0.7f));
+    CHECK(grass->grass == std::vector<std::uint8_t>{GrassMap::kGrass, 0, GrassMap::kRock, 0});
+    CHECK(grass->at(0.2f, 0.2f) == GrassMap::kGrass);
+    CHECK(grass->at(0.7f, 0.2f) == 0);
+    CHECK(grass->at(0.2f, 0.7f) == GrassMap::kRock);
 }
 
 TEST_CASE("EQG zones: the cloth of the game's banners is found and hangs" *

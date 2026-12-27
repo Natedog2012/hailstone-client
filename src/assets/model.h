@@ -144,18 +144,19 @@ inline bool armor_attachment(std::string_view name) {
     return true;
 }
 
-// Where a ground picture is moss or grass, by the zone's own ground map: 1 for grass, 0 for anything else, `width` x
-// `height`, the picture's top row first.
+// Where a ground picture is moss or grass, by the zone's own ground map: kGrass, kRock (a cliff's detail) or 0 for
+// anything else, `width` x `height`, the picture's top row first.
 struct GrassMap {
+    static constexpr std::uint8_t kGrass = 1, kRock = 2;
     std::uint32_t width = 0, height = 0;
     std::vector<std::uint8_t> grass;
     // `x`, `y` in [0, 1): across and down the picture.
-    bool at(float x, float y) const {
-        if (width == 0 || height == 0 || grass.size() < std::size_t{width} * height) return false;
+    std::uint8_t at(float x, float y) const {
+        if (width == 0 || height == 0 || grass.size() < std::size_t{width} * height) return 0;
         const auto cell = [](float f, std::uint32_t n) {
             return f > 0.0f ? std::min(static_cast<std::uint32_t>(f * static_cast<float>(n)), n - 1) : 0u;
         };
-        return grass[std::size_t{cell(y, height)} * width + cell(x, width)] != 0;
+        return grass[std::size_t{cell(y, height)} * width + cell(x, width)];
     }
 };
 

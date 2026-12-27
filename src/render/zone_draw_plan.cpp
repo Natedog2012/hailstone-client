@@ -40,6 +40,13 @@ ZonePush zone_push(const ZoneDraw& d, std::uint32_t flags, std::uint64_t time_ms
     return pc;
 }
 
+void zone_far_ground(ZonePush& pc, const ZoneDraw& d, const FarGround& far, std::uint32_t detail_slot) {
+    if (!far.on || !d.lawn_cover) return;
+    // w above 0 switches it on.
+    pc.extra2 = glm::vec4(static_cast<float>(detail_slot), far.start, 0.0f, std::clamp(far.least_up, 0.01f, 1.0f));
+    pc.extra3 = glm::vec4(far.player, 0.0f);
+}
+
 void zone_phase_order(std::span<const ZoneDraw> draws, std::span<const ZoneDraw* const> water, ZonePhase phase,
                       bool modern, bool hide_flames, std::vector<const ZoneDraw*>& out) {
     out.clear();

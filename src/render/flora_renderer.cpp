@@ -211,11 +211,11 @@ std::uint32_t FloraRenderer::draw(const FrameInfo& frame, const glm::mat4& view_
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
                           lawn_needs_cut(lighting) ? lawn_cut_pipeline_ : lawn_pipeline_);
         const bool same_eye = glm::vec3(lighting.camera) == camera;
-        for (std::size_t k = 0; k < kLawnStepCount; ++k) {
+        for (std::size_t n = 0; n < FloraSelection::kLawnDraws; ++n) {
+            const std::size_t k = FloraSelection::lawn_draw_at(n);
             if (!picked.lawn_count[k]) continue;
             const LawnLod lod = selection_.lawn_draw_of(k, same_eye);
-            pc.lod = glm::vec4(static_cast<float>(lod.blades), static_cast<float>(lod.segments), assets::kLawnCell,
-                               kLawnBladeWidth);
+            pc.lod = selection_.lawn_push_lod(k, lod);
             vkCmdPushConstants(cmd, layout_, kPushStages, 0, sizeof(pc), &pc);
             vkCmdDraw(cmd, lod.vertices(), picked.lawn_count[k], 0, picked.lawn_first[k]);
         }

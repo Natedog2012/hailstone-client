@@ -33,6 +33,19 @@ float lawn_slope_angle(float steep, float lean, float t) {
     return clamp(lean * ground, 0.0f, ground + 0.8726646f) * t * (2.0f - t);
 }
 
+// How far to turn a blade's flat side, in radians, from `off` (the angle between its width and the line across the
+// eye's view) towards that line, by the share `face`. A blade has no front: a half turn is the same blade, so it turns
+// the shorter way. Where the way changes, edge-on, both ways show the eye the same width.
+float lawn_face_turn(float off, float face) {
+    return (off - 3.14159265f * floor(off / 3.14159265f + 0.5f)) * face;
+}
+
+// How far a blade of a filling layer (render::lawn_fill_layers) has grown where a share `share` of them stands: `draw`
+// is its own, 0 to 1. Each grows over a quarter of the way, so none springs up as the camera rises.
+float lawn_fill_growth(float share, float draw) {
+    return smoothstep(0.0f, 1.0f, (share * 1.25f - draw) * 4.0f);
+}
+
 // The five triangles of a nearby tuft give three to its curving
 // centre and one to each side. The far draw keeps just the centre.
 int lawn_shoot(int vertex) {

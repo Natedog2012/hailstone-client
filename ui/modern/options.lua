@@ -1110,12 +1110,6 @@ local function graphicsTab()
           "How much the upscaled picture is sharpened.")
       end
     end
-    check("grass", "Radial Flora",
-      "Grass, flowers and ferns on the newer zones' open ground, and Hailstone's grass on classic zones such as East Commonlands (/showgrass).")
-    slider("flora_distance", "Flora Distance", 400, 1200, function(v) return string.format("%d units", v) end,
-      "How far round the camera the grass is drawn. Past 400 units it thins out with distance. Further is slower.")
-    slider("grass_density", "Grass Density", 25, 300, pct,
-      "How thick Hailstone's grass on the classic zones grows. Lower is sparser and faster; higher is thicker and slower.")
     check("ao", "Ambient Occlusion", "Soft contact shadows where surfaces meet (modern lighting).")
     check("ao_half", "Half-Size Ambient Occlusion",
       "Works out the contact shadows at half size: faster at high resolutions, and a little softer (modern lighting).")
@@ -1171,6 +1165,46 @@ local function graphicsTab()
       "How far the modern lighting draws, times the original's distance.")
     ticks("clip_plane", "Far Clip Plane", function(t) return pct(t * 100 // 20) end,
       "The original's view distance setting (the classic lighting draws this far; modern multiplies it).")
+  end)
+  section("Grass", function()
+    check("grass", "Radial Flora",
+      "Grass, flowers and ferns on the newer zones' open ground, and Hailstone's grass on classic zones such as East Commonlands (/showgrass).")
+    slider("flora_distance", "Flora Distance", 400, 1200, function(v) return string.format("%d units", v) end,
+      "How far round the camera the grass is drawn. Past 400 units it thins out with distance. Further is slower.")
+    slider("grass_density", "Grass Density", 25, 300, pct,
+      "How thick Hailstone's grass on the classic zones grows near you. Lower is sparser and faster; higher is thicker and slower. The simpler grass further out has a thickness of its own.")
+    slider("grass_full_distance", "Full Grass Distance", 40, 200, function(v) return string.format("%d units", v) end,
+      "How far Hailstone's grass keeps its full thickness, counted from your character. Past it the grass thins out. Further is slower.")
+    slider("grass_slope_limit", "Slope Limit", 45, 90, function(v) return string.format("%d degrees", v) end,
+      "The steepest ground that grows grass on the classic zones. 45 is each zone's own limit; higher grows it on steeper hills and cliffs too, which is slower.")
+    if API.settings.Option("grass_slope_waits") == 1 then applyNote("where the grass grows") end
+    slider("grass_slope_thickness", "Slope Thickness", 0, 1000, pct,
+      "How much more of Hailstone's grass, full and simple, grows on slopes, so steep ground looks covered. 0% is none; higher is thicker and slower.")
+    slider("grass_slope_fade", "Slope Fade Distance", 0, 1000, function(v) return string.format("%d units", v) end,
+      "How far from your character the grass that Slope Thickness adds stays at full height. It shrinks away over the 120 units past that. Higher covers far hills, and is slower. No grass is drawn past Flora Distance.")
+    slider("grass_lean", "Slope Lean", 0, 300, pct,
+      "How far the blades of Hailstone's grass hang downhill on slopes. 0% is upright, 100% square to the ground.")
+    slider("grass_fill", "Fill From Above", 0, 700, pct,
+      "How much new grass grows in round your character as you zoom out and look down, in a circle that widens with the zoom, so less bare ground shows. First person has none. 0% is none; higher is thicker and slower.")
+    slider("grass_fill_angle", "Fill From Above Start Angle", 0, 80, function(v) return string.format("%d degrees", v) end,
+      "How far down the camera must look before Fill From Above starts: 0 is level, 90 straight down. From there it grows to all of it looking nearly straight down. Lower fills in sooner, which is slower.")
+    check("grass_simple", "Simpler Far Grass",
+      "Further out, draws all of Hailstone's grass as fewer, wider, simpler blades. Faster; turn it off for full grass at every distance.")
+    if API.settings.Option("grass_simple") == 1 then
+      slider("grass_simple_distance", "Simple Grass Distance", 0, 200, function(v) return string.format("%d units", v) end,
+        "How far from your character the simpler grass starts. Nearer than this the grass is full. Lower is faster; 0 makes all the grass simple.")
+      slider("grass_simple_thickness", "Simple Grass Thickness", 0, 300, pct,
+        "How thick the simpler grass is, further out, whatever Grass Density is. 100% is normal, which covers about half as much ground as full grass; higher is thicker and slower, and 0% draws none there.")
+      slider("grass_simple_width", "Simple Grass Width", 50, 300, pct,
+        "How wide the blades of the simpler grass are. 100% is normal; wider covers more ground for little power, but very wide blades look like flat paper.")
+      check("grass_far_ground", "Grass-Coloured Far Ground",
+        "Past Simple Grass Distance, the ground itself is made to look like the simpler grass, so less of it need stand there: lower Simple Grass Thickness to make it faster.")
+    end
+    if API.settings.Option("grass_simple") == 1 and API.settings.Option("grass_simple_thickness") == 0 then
+      note("Simple Grass Thickness is 0%, so no grass stands past Simple Grass Distance.")
+    end
+    slider("grass_face", "Face Camera", 0, 100, pct,
+      "How far the blades of Hailstone's grass turn their flat side to the camera, which makes it look fuller (modern lighting). 0% is not at all.")
   end)
   section("Lighting", function()
     combo("lighting", "Lighting", { "Classic (Low)", "Smooth Classic (Medium)", "Modern (High)" },
@@ -1306,6 +1340,21 @@ local function graphicsTab()
     setOption("max_camera_distance", 60)
     if API.settings.Option("flora_distance") ~= nil then setOption("flora_distance", 400) end
     if API.settings.Option("grass_density") ~= nil then setOption("grass_density", 100) end
+    if API.settings.Option("grass_fill_angle") ~= nil then setOption("grass_fill_angle", 45) end
+    if API.settings.Option("grass_full_distance") ~= nil then setOption("grass_full_distance", 40) end
+    if API.settings.Option("grass_simple") ~= nil then setOption("grass_simple", 1) end
+    if API.settings.Option("grass_far_ground") ~= nil then setOption("grass_far_ground", 0) end
+    if API.settings.Option("grass_slope_fade") ~= nil then setOption("grass_slope_fade", 130) end
+    if API.settings.Option("grass_simple_width") ~= nil then setOption("grass_simple_width", 100) end
+    if API.settings.Option("grass_simple_distance") ~= nil then setOption("grass_simple_distance", 40) end
+    if API.settings.Option("grass_simple_thickness") ~= nil then setOption("grass_simple_thickness", 100) end
+    if API.settings.Option("grass_slope_limit") ~= nil then setOption("grass_slope_limit", 45) end
+    if API.settings.Option("grass_lean") ~= nil then
+      setOption("grass_lean", 30)
+      setOption("grass_slope_thickness", 600)
+      setOption("grass_face", 70)
+      setOption("grass_fill", 300)
+    end
   end
 end
 

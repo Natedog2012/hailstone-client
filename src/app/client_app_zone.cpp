@@ -50,6 +50,27 @@ void ClientApp::set_classic_options(render::ZoneRenderOptions& options) const {
     options.classic_canopy = config_.get_bool("display.classic_canopy", ultra);
     options.classic_relief = config_.get_bool("display.classic_relief", ultra);
     options.classic_detail = config_.get_bool("display.classic_detail", ultra);
+    options.lawn_rules = platform::flora_dir();
+}
+
+float ClientApp::flora_zoom(bool in_game, float dt) {
+    // The distance asked for, not where a wall holds the camera: the grass would come and go along it.
+    const bool first_person = !in_game || (!iso() && camera_type_ == game::kCameraFirstPerson);
+    const float zoom = first_person ? 0.0f
+                       : !iso() && camera_type_ == game::kCameraWheelFollow ? camera_distance_
+                                                                            : glm::distance(camera_.position, eye_position());
+    flora_zoom_ += (zoom - flora_zoom_) * (1.0f - std::exp(-8.0f * std::max(dt, 0.0f)));
+    if (std::abs(zoom - flora_zoom_) < 0.05f) flora_zoom_ = zoom;
+    return flora_zoom_;
+}
+
+render::FarGround ClientApp::far_ground(bool in_game) const {
+    render::FarGround out;
+    out.on = grass_ && grass_simple_ && grass_far_ground_ && !lawn_look_.before && zone_ && zone_->flora.grower;
+    out.start = static_cast<float>(grass_simple_distance_);
+    out.player = in_game ? feet_ : camera_.position;
+    out.least_up = std::cos(glm::radians(flora_slope_grown_.value_or(static_cast<float>(assets::kRulesSlope))));
+    return out;
 }
 
 ZoneInputs ClientApp::zone_inputs(const std::string& zone) {
@@ -110,10 +131,11 @@ bool ClientApp::load_zone_scenery(const std::string& short_name, bool gpu_reload
             }
         if (gpu_reload) hooks.emitters = saved_emitters_; // kept until they are in: the load may end in between
         const bool wants_flora = config_.get_bool("display.zone_flora", true);
+        const std::optional<float> slope = flora_slope_grown_ = flora_slope_now();
         // A module that draws the zone builds the land below, and the plants wait for it (the lawn grows on it).
         const bool module_zone = display_.portable() && display_.portable()->draws_zone();
         hooks.land_ready = [&](PreparedZone& p) {
-            if (wants_flora && !module_zone) p.start_flora(game_, platform::flora_dir(), outdoor, flora_slope_);
+            if (wants_flora && !module_zone) p.start_flora(game_, platform::flora_dir(), outdoor, slope);
         };
         // The zone without its GPU objects (app/zone_prepare.h). Its workers go on reading the zone while this thread
         // makes those below, and are waited for where their results are used: nothing changes the zone until then. On
@@ -185,11 +207,11 @@ bool ClientApp::load_zone_scenery(const std::string& short_name, bool gpu_reload
             options.terrain_cache = terrain_cache_path(server_profile_.id, zone_->name);
             options.land_ready = [&](const std::shared_ptr<const render::HorizonBuild>& land) {
                 prepared->land = land;
-                if (wants_flora) prepared->start_flora(game_, platform::flora_dir(), outdoor, flora_slope_);
+                if (wants_flora) prepared->start_flora(game_, platform::flora_dir(), outdoor, slope);
             };
             portable_zone_ = std::make_unique<render::PortableZone>(*renderer, *zone_, &options);
             // A build that never got as far as the land; nothing where the plants have started.
-            if (wants_flora) prepared->start_flora(game_, platform::flora_dir(), outdoor, flora_slope_);
+            if (wants_flora) prepared->start_flora(game_, platform::flora_dir(), outdoor, slope);
         } else {
             if (!render::build_for_device(display_, "ZoneRenderer", [&] {
                     zone_renderer_ =
@@ -1317,6 +1339,11 @@ void ClientApp::apply_particle_densities() {
     apply_particle_set();
 }
 
+bool ClientApp::flora_slope_waits() const {
+    return grass_ && zone_ && conn_ && conn_->state() == net::ConnectionState::InZone && flora_slope_now() != flora_slope_grown_ &&
+           config_.get_bool("display.zone_flora", true);
+}
+
 std::optional<int> ClientApp::display_option(std::string_view name) const {
     if (const int limit = render::quality_limit(name); limit >= 0)
         return render::shown_quality_choice(name, std::clamp(config_.get_int("display." + std::string(name), 0), 0, limit));
@@ -1326,6 +1353,18 @@ std::optional<int> ClientApp::display_option(std::string_view name) const {
     // Hailstone: how far the flora is drawn, in units (render::FloraRenderer::set_reach).
     if (name == "flora_distance") return static_cast<int>(std::lround(flora_reach_));
     if (name == "grass_density") return grass_density_;
+    if (name == "grass_full_distance") return grass_full_distance_;
+    if (name == "grass_fill_angle") return grass_fill_angle_;
+    if (name == "grass_slope_limit") return grass_slope_limit_;
+    if (name == "grass_simple") return grass_simple_ ? 1 : 0;
+    if (name == "grass_far_ground") return grass_far_ground_ ? 1 : 0;
+    if (name == "grass_simple_distance") return grass_simple_distance_;
+    if (name == "grass_simple_thickness") return grass_simple_thickness_;
+    if (name == "grass_simple_width") return grass_simple_width_;
+    if (name == "grass_slope_fade") return grass_slope_fade_;
+    // The Grass sliders show what is drawn, /debug_flora_look's numbers too.
+    if (auto look = lawn_look_; const float* share = render::lawn_look_option(name, look).share)
+        return static_cast<int>(std::lround(*share * 100.0f));
     // Hailstone: the tier this computer is (render/graphics_tier.h): 0 Low, 1 Medium, 2 High; Options > Graphics'
     // Detect applies it (set_display_option "detect_graphics").
     if (name == "gpu_tier") {
@@ -1376,7 +1415,12 @@ std::optional<int> ClientApp::display_option(std::string_view name) const {
     // with the saved sample count, upscaler, quality set and ray-traced light, 2 they wait for a restart (safe
     // graphics after lost devices); the Applies made so far, for the window's notes; and 1 when the
     // last one was undone after a lost device.
-    if (name == "apply_graphics") return static_cast<int>(graphics_apply_now());
+    // 1 too where only the grass waits for a new Slope Limit.
+    if (name == "apply_graphics") {
+        const GraphicsApply state = graphics_apply_now();
+        return static_cast<int>(state == GraphicsApply::None && flora_slope_waits() ? GraphicsApply::Ready : state);
+    }
+    if (name == "grass_slope_waits") return flora_slope_waits() ? 1 : 0;
     if (name == "graphics_applied") return graphics_applies_;
     if (name == "graphics_reverted") return graphics_reverted_ ? 1 : 0;
     // The zone's depth pre-pass (render/zone_renderer.h set_depth_prepass), on by default; switched at once.
@@ -1465,7 +1509,9 @@ bool ClientApp::set_display_option(std::string_view name, int value) {
     }
     if (name == "apply_graphics") {
         // Options > Graphics' Apply: the renderer made again at the top of the next frame (recover_device).
-        if (value != 0) request_graphics_apply();
+        // It loads the zone again, which grows the grass by a new Slope Limit; that alone needs only the zone.
+        if (value != 0 && graphics_apply_now() == GraphicsApply::None) flora_reload_ = flora_reload_ || flora_slope_waits();
+        else if (value != 0) request_graphics_apply();
         return true;
     }
     if (const int limit = render::quality_limit(name); limit >= 0) {
@@ -1500,6 +1546,69 @@ bool ClientApp::set_display_option(std::string_view name, int value) {
     if (name == "flora_distance") {
         flora_reach_ = std::clamp(static_cast<float>(value), render::kFloraReach, render::kMaxFloraReach);
         config_.set_int("display.flora_distance", static_cast<int>(std::lround(flora_reach_)));
+        save_config_soon();
+        return true;
+    }
+    if (const auto o = render::lawn_look_option(name, saved_lawn_look_); o.share) {
+        *o.share = std::clamp(static_cast<float>(value) / 100.0f, 0.0f, o.most);
+        *render::lawn_look_option(name, lawn_look_).share = *o.share;
+        lawn_look_.before = false;
+        config_.set_int("display." + std::string(name), static_cast<int>(std::lround(*o.share * 100.0f)));
+        save_config_soon();
+        return true;
+    }
+    if (name == "grass_simple_thickness") {
+        grass_simple_thickness_ = render::layer_thickness(value);
+        config_.set_int("display.grass_simple_thickness", grass_simple_thickness_);
+        save_config_soon();
+        return true;
+    }
+    if (name == "grass_slope_fade") {
+        grass_slope_fade_ = render::slope_fade_distance(value);
+        config_.set_int("display.grass_slope_fade", grass_slope_fade_);
+        save_config_soon();
+        return true;
+    }
+    if (name == "grass_simple_width") {
+        grass_simple_width_ = render::simple_grass_width(value);
+        config_.set_int("display.grass_simple_width", grass_simple_width_);
+        save_config_soon();
+        return true;
+    }
+    if (name == "grass_simple_distance") {
+        grass_simple_distance_ = render::simple_grass_distance(value);
+        config_.set_int("display.grass_simple_distance", grass_simple_distance_);
+        save_config_soon();
+        return true;
+    }
+    if (name == "grass_far_ground") {
+        grass_far_ground_ = value != 0;
+        config_.set_bool("display.grass_far_ground", grass_far_ground_);
+        save_config_soon();
+        return true;
+    }
+    if (name == "grass_simple") {
+        grass_simple_ = value != 0;
+        config_.set_bool("display.grass_simple", grass_simple_);
+        save_config_soon();
+        return true;
+    }
+    if (name == "grass_slope_limit") {
+        grass_slope_limit_ = assets::flora_slope_limit(value);
+        flora_slope_.reset(); // the player's choice now, not /debug_flora_slope's
+        config_.set_int("display.grass_slope_limit", grass_slope_limit_);
+        save_config_soon();
+        return true;
+    }
+    if (name == "grass_fill_angle") {
+        grass_fill_angle_ = render::fill_start_angle(value);
+        config_.set_int("display.grass_fill_angle", grass_fill_angle_);
+        save_config_soon();
+        return true;
+    }
+    if (name == "grass_full_distance") {
+        grass_full_distance_ = render::grass_full_distance(value);
+        config_.set_int("display.grass_full_distance", grass_full_distance_);
         save_config_soon();
         return true;
     }

@@ -2424,7 +2424,10 @@ Both are Hailstone's, on the Options window's sliders and the gamepad pack's Gra
   the same ones each frame, so the far ring costs about what the near circle does.
 - **Grass Density** (`display.grass_density`): 25 to 300 %, 100 by default. It scales the tufts each of the lawn's
   three levels gives a patch (`render::lawn_lod_blades`: 49, 16 and 9 at 100 %, 147, 48 and 27 at 300 %; at least
-  one). Blades keep their width: less is sparser and cheaper, more thicker and dearer. Other plants are not thinned.
+  one). Blades keep their width: less is sparser and cheaper, more thicker and dearer. Other plants and the simpler
+  grass further out are not changed.
+- **Full Grass Distance** (`display.grass_full_distance`): 40 to 200 units, 40 by default. The lawn stands whole that far
+  from the player, and the distances it thins over stretch with it ("the lawn's distance levels"). At once.
 
 Blades are made in the vertex shader: memory is the same at any density; GPU time roughly doubles from 100 to 300 %.
 
@@ -2460,7 +2463,10 @@ keeps bare). Lines are read in order; the first matching ground line wins.
   Wall of Slaughter): an 8-bit picture over the ground's colour picture, whose pixels number the detail pictures
   (`e_TextureDetail0` to `9`). The loader keeps where the numbered picture's name says moss or grass
   (`Material::grass_map`). Without a map it is `+green`. Only `flora/dranik.txt` asks for it so far.
-- `max_slope` (degrees; `/debug_flora_slope` tries another in play, docs/commands.md); `scale <min> <max>` (scattered plants' sizes); `lawn_height <min> <max>` (lawn blades, 1.8
+  A speck of rock in the grass, of up to eight texels (`fill_rock_specks`; some 12 units each in Dranik), grows it too,
+  in the colour of the grass round it: it would leave a hole and thin the lawn about it. Paths, pits and larger rocks
+  stay bare.
+- `max_slope` (degrees; the Slope Limit option above 45 takes its place, and `/debug_flora_slope` tries another in play, docs/commands.md); `scale <min> <max>` (scattered plants' sizes); `lawn_height <min> <max>` (lawn blades, 1.8
   to 3 units by default; the grasslands' grow 2.4 to 4).
 - `include <name>`: another file's lines in place. A zone file puts its exceptions first, then `include default`;
   East Commonlands adds desert plants from `commonlands.eqg` on its sand that way. Includes nest four deep at most,
@@ -2497,6 +2503,9 @@ The lawn is an even carpet. The ground is cut into world-aligned squares of `kLa
 Each square whose centre lies over lawn-growing ground holds one patch of blades at the ground's height and slope
 there.
 
+- A square that `+green` turns down grows grass too where the same ground's grass stands on three of its four sides and
+  three of its four corners, in their mean colour (`fill_lone_squares`; not on a ground map): a few specks of earth in a
+  grass texture leave no hole one or two squares wide. A path a single square wide loses its last square at most.
 - `+green` goes by the majority of five texels round the centre (no speckle); each square goes to exactly one ground
   triangle.
 - A patch takes the mean colour, in linear light, of the grass texels on a 5 x 5 grid of spots three squares apart
@@ -2506,7 +2515,9 @@ there.
   `lawn_height`'s two values (value noise on a 48-unit lattice, `assets::lawn_height_noise`).
 - Beside bare ground (a path, a texture `+green` turns down) the lawn tapers over three squares (`lawn_edge_factor`:
   0.55 of the height beside it) and frays: a patch keeps a quarter to 85% of its blades beside bare ground, all of
-  them three squares in (`lawn_edge_cover`).
+  them three squares in (`lawn_edge_cover`). The squares are counted along the slope.
+- Only open ground of another kind does this: some within a step or two of the lawn's height there, not steeper than 80
+  degrees, nothing over it. Against a wall, a platform or an object, and where the ground ends, the lawn stands whole.
 - A patch with fewer than three of its eight neighbours grown (a lone tuft) is dropped.
 - A square tests cover at a spot moved off its centre by smooth noise, up to three squares (`lawn_cover_offset`), so
   bare ground under a platform does not trace its outline. On a slope the terrain has to lie further over that spot,
@@ -2514,17 +2525,29 @@ there.
 
 #### Zone flora: the lawn on slopes
 
-`render::LawnLook`, both parts Hailstone's own:
+`render::LawnLook`, its parts Hailstone's own:
 
-- **Lean.** A blade turns downhill by 1.5 times the ground's angle, its root staying upright (`lawn_slope_angle` in
+- **Lean.** A blade turns downhill by 30 % of the ground's angle, its root staying upright (`lawn_slope_angle` in
   `shaders/lawn_shape.glsl`; at most 50 degrees past square to the ground). Upright blades on a steep slope show an eye
   that faces it only their tips and the ground between them.
-- **Thickness.** A square seen from above holds more ground the steeper it is. A steep patch is drawn up to three times
-  more, each layer with blades of its own (`lawn_slope_layers`, bits 8 and 9 of `FloraPlant::flags`): at 45 degrees 0.7
-  of a layer, at 60 degrees 1.9. The layers shrink away between 130 and 250 units, where the blades are wide. Ground
-  under about 18 degrees costs nothing more.
+- **Thickness.** A square seen from above holds more ground the steeper it is. A steep patch is drawn up to seven times
+  more, each layer with blades of its own (`lawn_slope_layers`, bits 8 to 10 of `FloraPlant::flags`): at 45 degrees 2.4
+  layers, at 60 degrees 5.9. The layers shrink away over the 120 units past **Slope Fade Distance**
+  (`display.grass_slope_fade`, 130 units from the player; `lawn_layer_fade`), whatever Full Grass Distance is. Ground
+  under about 10 degrees costs nothing more. Beside a path these layers fray a quarter as much as the first.
+- **Facing.** On any ground a blade turns about its own length, 70 % of the way, to show the camera its flat side
+  (`lawn_face_turn`), so fewer stand edge-on; its root and tip stay put and its light stays that of the blade as it
+  grew. Not from right above, nor in the classic lighting. It does not help an eye looking along a blade: the lean and the next do.
+- **Filling in.** From above, blades leave the ground between them bare. As the camera zooms out, patches round the player
+  are drawn again with new blades, up to three times (`lawn_fill_layers`, bit 11 of `FloraPlant::flags`): none in first
+  person, then in a circle that widens to 1.5 times the zoom and thins over its outer half, all of it from 16 units out.
+  It also goes by how far the camera looks down (`lawn_fill_view`): none to
+  **Fill From Above Start Angle** (`display.grass_fill_angle`, 45 degrees), all of it at 85.
+  They splay any way, flat side up, and grow out of the ground one after another (`lawn_fill_growth`), so nothing that
+  stood there moves. The zoom is the one asked for, so a wall behind the player does not change the grass
+  (`ClientApp::flora_zoom`). Until 2026-12-26 it went by how steeply the camera looked down on each blade.
 
-`/debug_flora_look` tunes both and shows the look before them (docs/commands.md).
+`/debug_flora_look` tries all four, unsaved, and shows the look before them (not the edges, which are grown) (docs/commands.md).
 
 #### Zone flora: the lawn's blades
 
@@ -2548,12 +2571,50 @@ Only the isometric camera's cut throws blade pixels away, so the lawn has two pi
 without the cut its shader has no `discard`, and the card can hide blades behind blades before shading them. The
 Direct3D 12 renderer keeps the one with the `discard`.
 
+With **Simpler Far Grass** (`display.grass_simple`, on by default) the lawn further out, its layers on slopes and under an
+eye looking down with it, is drawn as at most 24 single triangles a square, 1.3 times as wide as their share
+(`render::kLawnSimpleBlades`), not 49 tufts of five. That is 72 corners a layer for 735, and about half the cover.
+Grass Density does not change them, so the two can be matched where they meet.
+It starts past **Simple Grass Distance** (`display.grass_simple_distance`, 40 units from the player). Over the next 20
+units the simple blades grow up first, from the tufts' own roots, and the tufts then shrink away
+(`render::lawn_layer_mix`), so both are drawn there. **Simple Grass Thickness** is how many layers of them stand, the
+first and a slope's included (at 0 none). The tufts' layers on slopes go by Slope Thickness alone.
+`/debug_flora_look before` draws tufts at every distance.
+
+**Simple Grass Width** (`display.grass_simple_width`) widens the simple blades (`FloraSelection::set_simple_width`): more
+ground covered with the same corners.
+
+**Grass-Coloured Far Ground** (`display.grass_far_ground`, off by default, on trial) makes the ground itself look as the
+simple layers do from afar (`zone.frag` `far_grass`, `render::zone_far_ground`). It turns over the 40 units past Simple
+Grass Distance, and the layers then thin out over the next 60 (`render::lawn_ground_share`): none goes while the ground
+under it has another colour. The first layer of simple blades stays, as thick as Simple Grass Thickness has it, and the
+colour goes on past the last of them.
+- Each ground picture the lawn grows on has a small second one from the same rules (`assets::lawn_ground_cover`): the
+  grass's colour evened out, and where it grows. Ground steeper than Slope Limit keeps its own look, and so does the
+  land past the zone's edge.
+- Its colour is `lawn.frag`'s, and so is its light: the sky, the baked light round the player and the sun on level
+  ground, not the ground's own baked light, which made it brighter or darker than the grass on it. What lamps and
+  spells add to the ground is kept.
+- The grain is a picture of blades seen from above that the client draws itself (`assets::far_grass_blades`): how far up
+  its blade a texel is, the blade's shade and the dark among the roots. It averages as standing grass does seen from 8 to
+  15 degrees. It repeats every 14 units and, further out, every 45.
+- Tried before: two flat triangles a square (neighbours did not meet on uneven ground), and the light and dark of the
+  game's own grass pictures under the ground's light (the wrong brightness beside the grass).
+
+In Dranik the simpler layers were the one saving of five that made a difference (2026-12-26, Direct3D 12). Giving up hidden blades early in the vertex shader, working out the lamps'
+light once a square, shaded ground under the blades and the Direct3D 12 pixel shader without its `discard` did not, and
+were taken out again.
+
 #### Zone flora: the lawn's distance levels
 
 No lawn change happens at a line as the camera moves (`render::kLawnLods`, `lawn_blades`).
 
 - A patch's tufts come in a fixed low-discrepancy order, so any first few cover its square evenly. At 100% density
   all 49 stand within 40 units, thinning to 16 at 90 units and 9 at 250. The survivors widen to keep the cover.
+  These distances, the steps below and the slopes' and filling layers' fade count from the player's
+  feet (`FloraSelection::set_player`; from the camera outside the game): zooming out changes nothing round the player.
+  Counting them from the camera less its zoom kept the grass whole round the camera too, and cost power even in first
+  person, where the height of the eyes counted (taken out 2026-12-26). **Full Grass Distance** is the 40, and stretches the rest by the same share, but for the simple blades (Simpler Far Grass), which thin by the plain distance. Flora Distance is how far the grass is drawn at all, not how thick.
 - The patches are drawn in nine steps by distance (`render::kLawnSteps`: ends at 40, 52, 64, 76, 90, 130, 180 and
   250 units, and beyond). A step draws only the tufts that can stand at its near end (`lawn_step_blades`), so far less
   vertex work goes to tufts that have already shrunk away. Under classic lighting with Vulkan the shader does not have
@@ -5885,7 +5946,20 @@ labels.
 | `display.max_fps` | -1, 0, 10 .. 1000 | 0 | frame cap; 0 none, -1 Auto (note 3) |
 | `display.background_fps` | -1, 0, 1 .. 1000 | 30 | frame cap while another window has the focus (note 4) |
 | `display.flora_distance` | units, 400 .. 1200 | 400 | how far flora is drawn (Radial flora) |
-| `display.grass_density` | percent, 25 .. 300 | 100 | how thick Hailstone's lawn grows (`render::lawn_lod_blades`) |
+| `display.grass_density` | percent, 25 .. 300 | 100 | how thick Hailstone's lawn grows near the player (`render::lawn_lod_blades`; the simpler grass: `display.grass_simple_thickness`) |
+| `display.grass_full_distance` | units, 40 .. 200 | 40 | how far the lawn stands whole before it thins (`FloraSelection::set_full_distance`) |
+| `display.grass_slope_limit` | degrees, 45 .. 90 | 45 | the steepest ground that grows grass (Slope Limit): 45 each rules file's own `max_slope`, more in its place; taken when the zone loads, or by Apply |
+| `display.grass_lean` | percent, 0 .. 300 | 30 | how far the lawn's blades hang downhill (Slope Lean; `render::LawnLook`) |
+| `display.grass_slope_thickness` | percent, 0 .. 1000 | 600 | how much more lawn a slope gets (Slope Thickness) |
+| `display.grass_slope_fade` | units, 0 .. 1000 | 130 | how far from the player that grass on slopes stands whole, gone 120 units past it (Slope Fade Distance; `render::lawn_layer_fade`) |
+| `display.grass_face` | percent, 0 .. 100 | 70 | how far the blades turn their flat side to the camera (Face Camera) |
+| `display.grass_fill` | percent, 0 .. 700 | 300 | how much lawn grows in round the player as the camera zooms out and looks down (Fill From Above; `render::lawn_fill_layers`, `lawn_fill_view`) |
+| `display.grass_fill_angle` | degrees, 0 .. 80 | 45 | how far down the camera looks before that grass starts to grow in (Fill From Above Start Angle; `render::lawn_fill_view`) |
+| `display.grass_simple` | 0, 1 | 1 | the lawn further out drawn as fewer, wider, simpler blades (Simpler Far Grass; `render::kLawnSimpleBlades`) |
+| `display.grass_simple_distance` | units, 0 .. 200 | 40 | how far from the player that simpler grass starts, all of it whole nearer (Simple Grass Distance; `render::lawn_layer_mix`) |
+| `display.grass_far_ground` | 0, 1 | 0 | the ground itself in the grass's colour in place of the simpler added grass, more with distance (Grass-Coloured Far Ground; `render::lawn_ground_share`) |
+| `display.grass_simple_thickness` | percent, 0 .. 300 | 100 | how much of the simpler grass is drawn, on slopes too (Simple Grass Thickness) |
+| `display.grass_simple_width` | percent, 50 .. 300 | 100 | how wide the simpler grass's blades are (Simple Grass Width; `render::simple_grass_width`) |
 | `display.zone_flora` | on, off | on | Hailstone's flora for zones with a rules file (Zone flora); zone load |
 | `display.texture_folder` | pack name, absolute folder, off | `textures/default` | replacement textures (Texture overrides; note 5) |
 | `display.fov` | fov units | none | field of view in 512ths of a circle (none: the classic 90, 63.3 degrees across below an aspect of 2); Options shows degrees, 45 .. 120 |

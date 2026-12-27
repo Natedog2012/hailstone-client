@@ -13,6 +13,7 @@
 #include "render/portable_effects.h"
 #include "render/rhi.h"
 #include "render/zone_light_pass.h"
+#include "render/zone_draw_plan.h"
 
 namespace hailstone::game { struct SceneLight; }
 namespace hailstone::assets { struct Zone; }
@@ -51,6 +52,7 @@ struct PortableZoneScene {
     // coloured testing equal (rhi::Zone::depth), as ZoneRenderer::draw_depth and draw do.
     bool depth_prepass = false;
     float lod_scale = 1.0f;
+    FarGround far_ground; // zone_far_ground
     // The scene's height in rendered pixels (PortableEffects::scene_pixels), for the ground's levels
     // (render/ground_levels.h); 0 draws level 0 everywhere.
     std::uint32_t height = 0;

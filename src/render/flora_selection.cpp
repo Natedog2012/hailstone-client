@@ -69,6 +69,10 @@ std::vector<std::uint32_t> FloraSelection::texture_slots(const assets::Zone& zon
 
 FloraSelection::FloraSelection(const assets::Zone& zone) : zone_(zone) {}
 
+void FloraSelection::set_full_distance(float units) {
+    stretch_ = std::isnan(units) ? 1.0f : std::clamp(units, kLawnFull, kMaxLawnFull) / kLawnFull;
+}
+
 void FloraSelection::set_reach(float reach) { reach_ = std::clamp(reach, kFloraReach, kMaxFloraReach); }
 
 void FloraSelection::set_density(float density) {
@@ -151,6 +155,7 @@ FloraSelection::Selected FloraSelection::select(const glm::mat4& view_proj, cons
     for (auto& step : lawn_) step.clear();
     std::size_t lawn_count = 0;
     std::uint32_t count = 0;
+    from_ = player_ && !look_.before ? *player_ : camera;
     const float reach = reach_;
     const float reach2 = reach * reach;
     const Frustum frustum = frustum_from(view_proj);
@@ -213,25 +218,64 @@ FloraSelection::Selected FloraSelection::select(const glm::mat4& view_proj, cons
                 g.position_turn = glm::vec4(p.position, 0.0f);
                 g.size = glm::vec4(side, p.height * fade * thin, p.slope.x, p.slope.y);
                 g.color = look_.before ? p.own_color : p.color;
-                const auto share = [&](float layer) {
-                    return static_cast<std::uint32_t>(std::lround(std::clamp(p.cover, 0.0f, 1.0f) * layer * 255.0f));
+                const auto of_255 = [](float share) {
+                    return static_cast<std::uint32_t>(std::lround(std::clamp(share, 0.0f, 1.0f) * 255.0f));
                 };
-                g.flags = share(1.0f);
-                auto& step = lawn_[lawn_step(dist)];
-                step.push_back(g);
-                ++lawn_count;
-                // Steep ground: the patch again with other blades, the last time with a share of them.
-                const float layers = lawn_slope_layers(p.slope, look_.shown_thicken());
-                const float near = layers > 0.0f ? lawn_layer_fade(dist) : 0.0f;
-                if (near <= 0.0f) continue;
-                g.size.y *= near;
-                for (std::uint32_t k = 0; static_cast<float>(k) < layers && count + lawn_count < capacity; ++k) {
-                    const std::uint32_t blades = share(std::min(layers - static_cast<float>(k), 1.0f));
-                    if (blades == 0) break;
-                    g.flags = blades | (k + 1) << 8;
-                    step.push_back(g);
+                g.flags = of_255(p.cover);
+                // lawn.vert's `past`, on the scale of kLawnFull and the rest (the shader's are stretched instead).
+                const float off = glm::distance(p.position, from_), past = off / stretch_;
+                const std::size_t step = lawn_step(past);
+                // Past Simple Grass Distance the simple blades in place of the tufts, which thin by the plain distance:
+                // Full Grass Distance is the whole ones' alone. The look before has none.
+                const bool simpler = simple_layers_ && !look_.before;
+                const LawnLayerMix mix = simpler ? lawn_layer_mix(off, simple_from_) : LawnLayerMix{};
+                const std::size_t simple_draw = kLawnStepCount + lawn_step(off);
+                const float ground = simpler && far_ground_ ? lawn_ground_share(off, simple_from_) : 0.0f;
+                const float simple = simple_thickness_;
+                const float height = g.size.y;
+                if (mix.whole > 0.0f) {
+                    g.size.y = height * mix.whole;
+                    lawn_[step].push_back(g);
                     ++lawn_count;
                 }
+                if (mix.simple > 0.0f) {
+                    // As thick as asked for; over the far ground's colour the first layer stays.
+                    const float times = std::min(simple, 1.0f) + std::max(simple - 1.0f, 0.0f) * (1.0f - ground);
+                    g.size.y = height * mix.simple;
+                    for (std::uint32_t k = 0; static_cast<float>(k) < times && count + lawn_count < capacity; ++k) {
+                        const std::uint32_t blades = of_255(p.cover * std::min(times - static_cast<float>(k), 1.0f));
+                        if (blades == 0) break;
+                        // The further ones' numbers from the top, clear of the slopes'.
+                        g.flags = blades | kLawnSimpleBit | (k ? lawn_layer_bits(32 - k, false) : 0u);
+                        lawn_[simple_draw].push_back(g);
+                        ++lawn_count;
+                    }
+                }
+                // Steep ground, and round the player as the camera zooms out: the patch again with other blades, the
+                // last time with a share of them.
+                const float layers = lawn_slope_layers(p.slope, look_.shown_thicken());
+                const float fill = lawn_fill_layers(off, zoom_, look_.shown_fill() * fill_share_);
+                if (layers <= 0.0f && fill <= 0.0f) continue;
+                const float whole_height = height * lawn_layer_fade(past),
+                            simple_height = height * lawn_layer_fade(off),
+                            slope_height = height * lawn_layer_fade(off, slope_fade_);
+                const auto again = [&](float times, bool filling, std::size_t draw, float tall) {
+                    if (tall <= 0.0f) return;
+                    g.size.y = tall;
+                    for (std::uint32_t k = 0; static_cast<float>(k) < times && count + lawn_count < capacity; ++k) {
+                        const std::uint32_t blades =
+                            of_255(lawn_layer_cover(p.cover) * std::min(times - static_cast<float>(k), 1.0f));
+                        if (blades == 0) break;
+                        g.flags = blades | lawn_layer_bits(filling ? k : k + 1, filling) |
+                                  (draw >= kLawnStepCount ? kLawnSimpleBit : 0u);
+                        lawn_[draw].push_back(g);
+                        ++lawn_count;
+                    }
+                };
+                again(layers, false, step, slope_height * mix.whole);
+                again(fill, true, step, whole_height * mix.whole);
+                again(layers * simple * (1.0f - ground), false, simple_draw, slope_height * mix.simple);
+                again(fill * simple * (1.0f - ground), true, simple_draw, simple_height * mix.simple);
                 continue;
             }
             // Past kFloraReach, a share of the plants by distance, the same ones from frame to frame (by index).
@@ -287,6 +331,7 @@ FloraFrame FloraSelection::frame(const SceneLighting& lighting, bool modern, std
     ff.params.x = static_cast<float>(pushers_.size());
     ff.params.y = static_cast<float>(samples);
     std::copy(pushers_.begin(), pushers_.end(), ff.pushers.begin());
+    ff.player = glm::vec4(from_, 0.0f);
     return ff;
 }
 
@@ -295,14 +340,21 @@ FloraPush FloraSelection::push(const glm::mat4& view_proj, double seconds, doubl
     const double wrapped = std::fmod(seconds, 4096.0);
     const double before = std::fmod(seconds_before, 4096.0) <= wrapped ? std::fmod(seconds_before, 4096.0) : wrapped;
     return FloraPush{view_proj, glm::vec4(static_cast<float>(wrapped), static_cast<float>(before), 0.0f, 0.0f),
-                     glm::vec4(0.0f), glm::vec4(kLawnFull, kLawnNear, kLawnMid, look_.shown_lean()),
+                     glm::vec4(0.0f), glm::vec4(glm::vec3(kLawnFull, kLawnNear, kLawnMid) * stretch_, look_.shown_lean()),
                      glm::vec4(static_cast<float>(lawn_lod_blades(0, density_)),
                                static_cast<float>(lawn_lod_blades(1, density_)),
-                               static_cast<float>(lawn_lod_blades(2, density_)), 0.0f)};
+                               static_cast<float>(lawn_lod_blades(2, density_)), look_.shown_face())};
 }
 
-LawnLod FloraSelection::lawn_draw_of(std::size_t step, bool same_eye) const {
+LawnLod FloraSelection::lawn_draw_of(std::size_t draw, bool same_eye) const {
+    const std::size_t step = draw % kLawnStepCount;
+    if (draw >= kLawnStepCount) return {std::min(lawn_draw_blades(step, 1.0f, same_eye), kLawnSimpleBlades), 1};
     return {lawn_draw_blades(step, density_, same_eye), kLawnLods[lawn_lod(lawn_step_start(step))].segments};
+}
+
+glm::vec4 FloraSelection::lawn_push_lod(std::size_t draw, const LawnLod& lod) const {
+    return {static_cast<float>(lod.blades), static_cast<float>(lod.segments), assets::kLawnCell,
+            kLawnBladeWidth * (draw >= kLawnStepCount ? kSimpleBladeWiden * simple_width_ : 1.0f)};
 }
 
 } // namespace hailstone::render

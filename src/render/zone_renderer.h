@@ -376,6 +376,8 @@ public:
     void set_hide_flames(bool hide) { hide_flames_ = hide; }
     // A texture pack's height maps drawn in relief (zone.frag; display.relief), from the next draw.
     void set_relief(bool on) { relief_ = on; }
+    // The far ground in the grass's colour (zone_far_ground).
+    void set_far_ground(const FarGround& far) { far_ground_ = far; }
 
 private:
     using Pass = ZonePass;
@@ -442,6 +444,8 @@ private:
     VertexLighting lighting_ = VertexLighting::Classic;
     bool hide_flames_ = false;
     bool relief_ = true;
+    FarGround far_ground_;
+    std::uint32_t lawn_detail_slot_ = 0; // ZoneBuild::lawn_detail_slot
     struct SceneUniforms { // std140, zone.vert's Scene block
         glm::mat4 view_proj{1.0f};
         glm::vec4 fog_color{0.0f};

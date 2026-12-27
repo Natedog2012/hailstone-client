@@ -8,6 +8,7 @@
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -25,8 +26,9 @@ struct SceneLighting;
 
 // One plant as the vertex shader takes it, per instance (40 bytes: the light and haze are the shaders'). A lawn
 // patch: size x its square's side, y the blades' height, zw the ground's slope (dz/dx, dz/dy); color the ground's;
-// flags bits 0..7 the share of its blades that stand (FloraInstance::cover, of 255), 8..9 its layer (0 the first;
-// lawn_slope_layers).
+// flags bits 0..7 the share of its blades that stand (FloraInstance::cover, of 255), 8..10 its layer (0 the first;
+// lawn_slope_layers), 11 a filling layer (lawn_fill_layers), numbered from 0 of their own; 12..13 the layer's number
+// past 7 (lawn_layer_bits).
 struct FloraPlant {
     glm::vec4 position_turn; // xyz the foot, w its turn (radians)
     glm::vec4 size;          // x width, y height, z the sway's reach (fraction of the height), w its period (s; 0 none)
@@ -42,6 +44,7 @@ struct FloraFrame {
     glm::vec4 classic{0.0f}; // rgb the classic lighting's one light (linear), w 1 modern
     glm::vec4 params{0.0f};  // x the pushers, y the enhanced cutout sample count
     std::array<glm::vec4, kMaxFloraPushers> pushers{};
+    glm::vec4 player{0.0f}; // xyz where the lawn's distances count from, in the last select()
 };
 
 // flora.vert / flora.frag's and lawn.vert / lawn.frag's push block.
@@ -49,8 +52,8 @@ struct FloraPush {
     glm::mat4 view_proj;
     glm::vec4 time;   // x seconds (wrapped), y the last frame's
     glm::vec4 lod;    // the lawn's draw: x its blades (LawnLod), y segments, z kLawnCell, w kLawnBladeWidth
-    glm::vec4 curve;  // lawn_blades: x kLawnFull, y kLawnNear, z kLawnMid; w LawnLook::lean
-    glm::vec4 counts; // lawn_blades: xyz kLawnLods' blades at Grass Density (lawn_lod_blades)
+    glm::vec4 curve;  // lawn_blades: x kLawnFull, y kLawnNear, z kLawnMid, stretched (set_full_distance); w LawnLook::lean
+    glm::vec4 counts; // lawn_blades: xyz kLawnLods' blades at Grass Density (lawn_lod_blades); w LawnLook::face
 };
 static_assert(sizeof(FloraPush) == 128);
 
@@ -85,6 +88,33 @@ public:
     float density() const { return density_; }
     // How the lawn looks on slopes (/debug_flora_look).
     void set_lawn_look(const LawnLook& look) { look_ = look; }
+    // The lawn, its slopes' and filling layers too, as fewer, simpler blades (display.grass_simple; kLawnSimpleBlades) from `start`
+    // units on (lawn_layer_mix).
+    void set_simple_layers(bool on, float start) {
+        simple_layers_ = on;
+        simple_from_ = start;
+    }
+    // The simple layers thin out further on, where the ground itself takes the grass's colour (display.grass_far_ground;
+    // lawn_ground_share, render::FarGround).
+    void set_far_ground(bool on) { far_ground_ = on; }
+    // How much of the simple blades' layers there is, 1 as they are asked for (layer_thickness).
+    void set_simple_thickness(float share) { simple_thickness_ = share; }
+    // How far from the player the layers on slopes stand whole, tufts and simple ones alike (slope_fade_distance).
+    void set_slope_fade(float units) { slope_fade_ = units; }
+    // How wide the simple blades are, 1 as they were made (simple_grass_width).
+    void set_simple_width(float share) { simple_width_ = share; }
+    // How far the lawn stands whole, in units: kLawnFull .. kMaxLawnFull (display.grass_full_distance). It thins past
+    // that over distances stretched by the same share.
+    void set_full_distance(float units);
+    // Where the player stands: the lawn thins, and turns to simple blades, by the distance from there, so zooming out
+    // changes nothing round the player and first person costs no more. None: from the camera (as the look before does).
+    void set_player(std::optional<glm::vec3> feet) { player_ = feet; }
+    // How far the camera is zoomed out, 0 in first person, and the share of the filling layers for how far it looks down
+    // (lawn_fill_layers, lawn_fill_view).
+    void set_zoom(float units, float fill_share = 1.0f) {
+        zoom_ = units;
+        fill_share_ = fill_share;
+    }
     // render::FloraRenderer::set_cover / regrow / set_pushers.
     using CoverTest = std::function<bool(const glm::vec3& at)>;
     using CoverSource = std::function<CoverTest(glm::vec2 lo, glm::vec2 hi)>;
@@ -95,9 +125,11 @@ public:
     // This frame's plants within reach() of `camera` into `out`: the pictured ones first, then the lawn's patches by
     // step (lawn_step). `coverage`: past kFloraReach a kept plant shrinks by its share (the modern lighting's
     // materials); `lawn`: the lawn is drawn at all.
+    // A draw each step, then one each step for its simple layers (set_simple_layers).
+    static constexpr std::size_t kLawnDraws = 2 * kLawnStepCount;
     struct Selected {
         std::uint32_t plants = 0; // the pictured ones, from 0
-        std::array<std::uint32_t, kLawnStepCount> lawn_first{}, lawn_count{};
+        std::array<std::uint32_t, kLawnDraws> lawn_first{}, lawn_count{};
         std::uint32_t total = 0;
     };
     // `sections`: time the parts in the main thread's frame sections (off where a recording worker calls it).
@@ -107,8 +139,11 @@ public:
     FloraFrame frame(const SceneLighting& lighting, bool modern, std::uint32_t samples) const;
     // The push block at `seconds` (and the last frame's); a lawn step's draw sets its lod (unset for the plants).
     FloraPush push(const glm::mat4& view_proj, double seconds, double seconds_before) const;
-    // The blades and segments of the lawn's draw of `step` (lawn_draw_blades, at Grass Density).
-    LawnLod lawn_draw_of(std::size_t step, bool same_eye) const;
+    // The lawn's `n`th draw, nearest first: a step's own, then its simple layers'.
+    static constexpr std::size_t lawn_draw_at(std::size_t n) { return n / 2 + n % 2 * kLawnStepCount; }
+    // The blades and segments of the lawn's draw `draw` (lawn_draw_blades, at Grass Density), and FloraPush::lod for it.
+    LawnLod lawn_draw_of(std::size_t draw, bool same_eye) const;
+    glm::vec4 lawn_push_lod(std::size_t draw, const LawnLod& lod) const;
     void wait_idle() { growth_.wait_idle(); } // tests and still captures: the tiles growing now
     std::size_t growing() const { return growth_.growing_count(); }
 
@@ -126,12 +161,21 @@ private:
     float reach_ = kFloraReach;
     float density_ = 1.0f;
     LawnLook look_;
+    bool simple_layers_ = true;
+    bool far_ground_ = false;
+    float simple_thickness_ = 1.0f, simple_width_ = 1.0f;
+    float slope_fade_ = static_cast<float>(kSlopeFadeDistance);
+    float simple_from_ = static_cast<float>(kSimpleGrassDistance);
+    std::optional<glm::vec3> player_;
+    float zoom_ = 0.0f, fill_share_ = 1.0f;
+    glm::vec3 from_{0.0f}; // player_, or the last select()'s camera
+    float stretch_ = 1.0f; // set_full_distance over kLawnFull
     bool distant_ = false;
     std::vector<std::uint32_t> definition_slot_;
     std::vector<glm::vec4> pushers_;
     CoverSource cover_;
     std::vector<std::pair<float, std::uint32_t>> near_tiles_;
-    std::array<std::vector<FloraPlant>, kLawnStepCount> lawn_;
+    std::array<std::vector<FloraPlant>, kLawnDraws> lawn_;
     // Last: stopped and joined first as this goes.
     FloraGrowth<Grown> growth_{kGrowInFlight};
 };

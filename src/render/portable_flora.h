@@ -33,6 +33,14 @@ public:
     void set_density(float density) { selection_.set_density(density); }
     // How the lawn looks on slopes (/debug_flora_look).
     void set_lawn_look(const LawnLook& look) { selection_.set_lawn_look(look); }
+    void set_simple_layers(bool on, float start) { selection_.set_simple_layers(on, start); }
+    void set_simple_thickness(float share) { selection_.set_simple_thickness(share); }
+    void set_slope_fade(float units) { selection_.set_slope_fade(units); }
+    void set_simple_width(float share) { selection_.set_simple_width(share); }
+    void set_far_ground(bool on) { selection_.set_far_ground(on); }
+    void set_full_distance(float units) { selection_.set_full_distance(units); }
+    void set_player(std::optional<glm::vec3> feet) { selection_.set_player(feet); }
+    void set_zoom(float units, float fill_share) { selection_.set_zoom(units, fill_share); }
     void set_distant(bool show) { selection_.set_distant(show); }
     void set_cover(FloraSelection::CoverSource source) { selection_.set_cover(std::move(source)); }
     void regrow(glm::vec2 lo, glm::vec2 hi) { selection_.regrow(lo, hi); }

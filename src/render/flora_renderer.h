@@ -69,6 +69,14 @@ public:
     float density() const { return selection_.density(); }
     // How the lawn looks on slopes (/debug_flora_look).
     void set_lawn_look(const LawnLook& look) { selection_.set_lawn_look(look); }
+    void set_simple_layers(bool on, float start) { selection_.set_simple_layers(on, start); }
+    void set_simple_thickness(float share) { selection_.set_simple_thickness(share); }
+    void set_slope_fade(float units) { selection_.set_slope_fade(units); }
+    void set_simple_width(float share) { selection_.set_simple_width(share); }
+    void set_far_ground(bool on) { selection_.set_far_ground(on); }
+    void set_full_distance(float units) { selection_.set_full_distance(units); }
+    void set_player(std::optional<glm::vec3> feet) { selection_.set_player(feet); }
+    void set_zoom(float units, float fill_share) { selection_.set_zoom(units, fill_share); }
 
     // Cover the zone's files do not hold (the server's doors and objects, a campfire; assets::FloraCover), asked
     // for each tile as it grows with the tile's square and assets::kFloraCoverMargin round it: a test the tile's

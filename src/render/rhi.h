@@ -10,7 +10,7 @@
 
 namespace hailstone::render::rhi {
 
-inline constexpr std::uint32_t kVersion = 41; // raised when a table or struct here changes shape
+inline constexpr std::uint32_t kVersion = 45; // raised when a table or struct here changes shape
 inline constexpr const char* kSymbol = "hailstone_draws";
 
 enum class Status : std::uint32_t { Ok, Skip, DeviceLost, Failed };
@@ -202,7 +202,7 @@ struct FloraDraw {
     float lod[4]{};             // the push block's lod for a lawn level (render::FloraPush)
 };
 struct Flora {
-    static constexpr std::uint32_t kMaxTextures = 64, kMaxDraws = 10, kPlantBytes = 40;
+    static constexpr std::uint32_t kMaxTextures = 64, kMaxDraws = 19, kPlantBytes = 40;
     const void* lighting = nullptr; // render::SceneLighting (shaders/lighting.glsl's std430 layout)
     std::uint32_t lighting_bytes = 0;
     const void* frame = nullptr;    // render::FloraFrame; with `coverage`, the module puts its scene's sample count

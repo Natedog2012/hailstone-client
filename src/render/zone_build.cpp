@@ -34,6 +34,7 @@
 #include "assets/zone.h"
 #include "assets/zone_cell.h"
 #include "assets/zone_fires.h"
+#include "assets/zone_flora.h"
 #include "core/atomic_file.h"
 #include "core/game_dir.h"
 #include "core/ini_file.h"
@@ -1879,6 +1880,8 @@ bool build_zone(ZoneBuild& prep, const assets::Zone& zone, const ZoneRenderOptio
     std::unordered_map<std::string, std::uint32_t> layer_slots; // the layers' textures (prep.ground_layers)
     // Each fill's layer textures, beside prep.draws (the sets live in layered_grounds).
     std::vector<const std::set<std::string>*> draw_layer_names;
+    // The draws that may be ground the lawn grows on: their picture and its ground map (ZoneDraw::lawn_cover).
+    std::vector<std::pair<std::size_t, std::pair<std::string, std::shared_ptr<const assets::GrassMap>>>> lawn_grounds;
     for (auto& [key, list] : by_material) {
         if (cancelled()) return false; // (each material may decode its textures)
         const assets::Material& look = looks.at(key);
@@ -2027,6 +2030,10 @@ bool build_zone(ZoneBuild& prep, const assets::Zone& zone, const ZoneRenderOptio
         const std::set<std::string>* layer_names = nullptr;
         if (const auto layered = layered_grounds.find(key); layered != layered_grounds.end())
             layer_names = &layered->second;
+        if (d.mode == kClassic && d.pass == Pass::Opaque && d.alpha_ref <= 0 && d.lit && d.liquid == Liquid::None &&
+            !d.instanced && !d.moving && !d.flame && !d.distant && !d.land_splat && !d.lod.banded() &&
+            key.frames.size() == 1 && d.extra_slots[1] == 0)
+            lawn_grounds.push_back({prep.draws.size(), {key.frames.front(), look.grass_map}});
         prep.draws.push_back(std::move(d));
         draw_layer_names.push_back(layer_names);
     }
@@ -2035,6 +2042,30 @@ bool build_zone(ZoneBuild& prep, const assets::Zone& zone, const ZoneRenderOptio
     for (std::size_t i = 0; i < prep.draws.size(); ++i)
         if (const std::set<std::string>* names = draw_layer_names[i])
             for (const std::string& name : *names) prep.draws[i].layer_slots.push_back(layer_slots.at(name));
+    // Where the lawn grows on each ground picture, for the far ground (zone.frag far_grass); after the authored
+    // textures too. Always built: the option switches without loading the zone again.
+    if (!options.lawn_rules.empty()) {
+        const auto rules = assets::load_zone_flora_rules(options.lawn_rules, zone.name, true);
+        const auto textures = assets::zone_ground_textures(zone);
+        std::map<std::pair<std::string, const assets::GrassMap*>, std::uint32_t> covers;
+        for (const auto& [at, ground] : lawn_grounds) {
+            if (!rules || cancelled()) break;
+            const auto [it, added] = covers.try_emplace(std::pair{ground.first, ground.second.get()}, 0u);
+            if (added && prep.images.size() + 1 < max_images)
+                if (auto cover = assets::lawn_ground_cover(*rules, ground.first, ground.second.get(), textures)) {
+                    it->second = static_cast<std::uint32_t>(prep.images.size());
+                    keep_image(std::move(*cover), TextureUse::Data);
+                }
+            if (it->second == 0) continue;
+            prep.draws[at].extra_slots[1] = it->second;
+            prep.draws[at].lawn_cover = true;
+            if (prep.lawn_detail_slot == 0 && prep.images.size() < max_images) {
+                prep.lawn_detail_slot = static_cast<std::uint32_t>(prep.images.size());
+                keep_image(assets::far_grass_blades(), TextureUse::Data);
+            }
+        }
+        if (cancelled()) return false;
+    }
     // Reserve the optional contact grid only after every authored texture has a slot.
     if (classic_ground && prep.images.size() < max_images &&
         std::any_of(prep.draws.begin(), prep.draws.end(), [](const Draw& d) {

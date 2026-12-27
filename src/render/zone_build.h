@@ -88,6 +88,9 @@ struct ZoneRenderOptions {
     // The ground reads its detail layers itself (render/ground_layers.h), in both lightings; the layers a ground cannot
     // show stay draws. For a renderer whose shaders read ZoneBuild::ground_layers.
     bool ground_layers = false;
+    // The lawn's rules (assets::load_zone_flora_rules, the zone taken as outdoor), for ZoneDraw::lawn_cover and
+    // the far ground; an empty folder: none.
+    std::filesystem::path lawn_rules;
     bool classic_ground = false; // painted paths and contact shading on classic terrain
     bool classic_canopy = false; // layered foliage for classic placed trees
     bool classic_relief = false; // inferred height on original timber and masonry
@@ -115,7 +118,7 @@ struct ZoneRenderOptions {
                land_trees == o.land_trees && terrain_cache == o.terrain_cache &&
                instance_static_props == o.instance_static_props && classic_ground == o.classic_ground &&
                classic_canopy == o.classic_canopy && classic_relief == o.classic_relief &&
-               classic_detail == o.classic_detail;
+               classic_detail == o.classic_detail && lawn_rules == o.lawn_rules;
     }
 };
 
@@ -206,6 +209,9 @@ struct ZoneDraw {
     bool land_splat = false;
     // Classic ground whose corners name its detail layers (ZoneRenderOptions::ground_layers), in both lightings.
     bool ground_layers = false;
+    // Ground the lawn may grow on: extra_slots[1] is its assets::lawn_ground_cover, which zone.frag's far_grass reads
+    // (zone_far_ground).
+    bool lawn_cover = false;
     std::vector<std::uint32_t> layer_slots; // the textures of the layers its ground shows
     glm::vec4 slide{0.0f}, extra{0.0f}, extra2{0.0f}, extra3{0.0f}, extra4{0.0f};
     float param_z = 0.0f;
@@ -298,6 +304,7 @@ struct ZoneBuild {
     // fields are set.
     ZoneDraw solid;
     std::vector<GroundCell> ground_cells; // the blocks with refined ground, by ZoneChunk::cell
+    std::uint32_t lawn_detail_slot = 0; // assets::far_grass_blades' texture slot (0: none)
     std::vector<GroundLayer> ground_layers{1}; // by a corner's number (render/ground_layers.h); 0 is none
     using Image = ZoneTextureImage;
     std::unique_ptr<ZoneStreamPlan> streaming; // null: every image complete

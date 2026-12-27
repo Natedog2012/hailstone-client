@@ -1301,6 +1301,23 @@ void ClientApp::apply_settings() {
     flora_reach_ = std::clamp(static_cast<float>(config_.get_int("display.flora_distance", static_cast<int>(render::kFloraReach))),
                               render::kFloraReach, render::kMaxFloraReach);
     grass_density_ = render::grass_density_percent(config_.get_int("display.grass_density", 100));
+    for (const auto name : render::kLawnLookOptions) {
+        const auto o = render::lawn_look_option(name, saved_lawn_look_);
+        const int percent = config_.get_int("display." + std::string(name), static_cast<int>(std::lround(*o.share * 100.0f)));
+        *o.share = std::clamp(static_cast<float>(percent) / 100.0f, 0.0f, o.most);
+    }
+    lawn_look_ = saved_lawn_look_;
+    grass_slope_limit_ = assets::flora_slope_limit(config_.get_int("display.grass_slope_limit", assets::kRulesSlope));
+    grass_simple_ = config_.get_bool("display.grass_simple", true);
+    grass_far_ground_ = config_.get_bool("display.grass_far_ground", false);
+    grass_slope_fade_ =
+        render::slope_fade_distance(config_.get_int("display.grass_slope_fade", render::kSlopeFadeDistance));
+    grass_simple_width_ = render::simple_grass_width(config_.get_int("display.grass_simple_width", 100));
+    grass_simple_thickness_ = render::layer_thickness(config_.get_int("display.grass_simple_thickness", 100));
+    grass_simple_distance_ =
+        render::simple_grass_distance(config_.get_int("display.grass_simple_distance", render::kSimpleGrassDistance));
+    grass_fill_angle_ = render::fill_start_angle(config_.get_int("display.grass_fill_angle", render::kFillStartAngle));
+    grass_full_distance_ = render::grass_full_distance(config_.get_int("display.grass_full_distance", 40));
     horizon_hills_ = config_.get_bool("display.horizon_hills", true);
     relief_ = config_.get_bool("display.relief", true);
     volumetric_clouds_ = config_.get_bool("display.volumetric_clouds", true);

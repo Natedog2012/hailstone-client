@@ -31,6 +31,13 @@ inline constexpr std::array<LawnLod, 3> kLawnLods = {{{49, 3}, {16, 3}, {9, 1}}}
 // All of a patch's blades within kLawnFull; kLawnLods[1]'s count by kLawnNear, where the first draw ends, and [2]'s
 // by kLawnMid, where the second ends.
 inline constexpr float kLawnFull = 40.0f, kLawnNear = 90.0f, kLawnMid = 250.0f;
+// Hailstone's Full Grass Distance (display.grass_full_distance, units) is kLawnFull's; the others and kLawnSteps stretch
+// by the same share (FloraSelection::set_full_distance), but not for the simple layers.
+inline constexpr float kMaxLawnFull = 200.0f;
+inline int grass_full_distance(int units) {
+    return units < static_cast<int>(kLawnFull) ? static_cast<int>(kLawnFull)
+           : units > static_cast<int>(kMaxLawnFull) ? static_cast<int>(kMaxLawnFull) : units;
+}
 // A blade's width at its widest with all of a patch's blades, in units.
 inline constexpr float kLawnBladeWidth = 0.24f;
 // Hailstone's Grass Density (display.grass_density, a share): how many of kLawnLods' blades each draw has, the
@@ -75,32 +82,109 @@ float lawn_patch_fade(std::uint32_t patch_stride, float d);
 // patches round it fade, so the cover stays whole.
 float lawn_patch_side(std::uint32_t patch_stride, float d);
 
-// How the lawn looks on slopes (Hailstone's own; /debug_flora_look tries others, not saved).
+// With Hailstone's Simpler Far Grass (display.grass_simple, on unless turned off) the lawn further out, its slope and
+// filling layers (lawn_slope_layers, lawn_fill_layers) with it, is drawn as fewer, wider, single triangles: the most a
+// square's draw has of them, whatever Grass Density is (Simple Grass Thickness is theirs), and how much wider than their share they are. Together about half the cover
+// of the tufts for a tenth of the corners, which is where the lawn's GPU time goes.
+inline constexpr std::uint32_t kLawnSimpleBlades = 24;
+inline constexpr float kSimpleBladeWiden = 1.3f;
+// It keeps the whole tufts out to `start` units (Simple Grass Distance, display.grass_simple_distance) and is
+// the simple blades alone from a little past it: the height share of each at distance `d`. The simple ones grow up
+// among the tufts before those shrink away, so the ground is never barer between.
+inline constexpr int kSimpleGrassDistance = 40, kMaxSimpleGrassDistance = 200;
+inline int simple_grass_distance(int units) {
+    return units < 0 ? 0 : units > kMaxSimpleGrassDistance ? kMaxSimpleGrassDistance : units;
+}
+struct LawnLayerMix {
+    float whole = 1.0f, simple = 0.0f;
+};
+LawnLayerMix lawn_layer_mix(float d, float start);
+// With Grass-Coloured Far Ground (display.grass_far_ground), the share of the simple layers that ground in the grass's
+// colour stands in for at distance `d`, all but the first. The ground takes the colour over kFarGroundTurn units from `start` (zone.frag
+// far_grass); only then do the layers go, over kFarGroundBand more, so none vanishes over ground of another colour.
+inline constexpr float kFarGroundTurn = 40.0f, kFarGroundBand = 60.0f;
+float lawn_ground_share(float d, float start);
+// Simple Grass Thickness (display.grass_simple_thickness, percent): how many of all the simple blades' layers there are, the
+// first and a slope's too.
+inline constexpr int kMaxLayerThickness = 300;
+inline int layer_thickness(int percent) {
+    return percent < 0 ? 0 : percent > kMaxLayerThickness ? kMaxLayerThickness : percent;
+}
+// Simple Grass Width (display.grass_simple_width, percent): how wide the simple blades are, over kSimpleBladeWiden. It
+// covers more ground with the same corners.
+inline constexpr int kMinSimpleWidth = 50, kMaxSimpleWidth = 300;
+inline int simple_grass_width(int percent) {
+    return percent < kMinSimpleWidth ? kMinSimpleWidth : percent > kMaxSimpleWidth ? kMaxSimpleWidth : percent;
+}
+// Layer `n` in FloraPlant::flags: a slope's from 1, a filling one's from 0, each up to 31.
+std::uint32_t lawn_layer_bits(std::uint32_t n, bool fill);
+// There: drawn as simple blades (kLawnSimpleBlades).
+inline constexpr std::uint32_t kLawnSimpleBit = 1u << 14;
+
+// How the lawn looks on slopes and from above (Hailstone's own): the Options window's Grass sliders (display.grass_lean,
+// grass_slope_thickness, grass_face and grass_fill, in percent). /debug_flora_look tries others, not saved.
 struct LawnLook {
     // How far the blades turn downhill, as a share of the slope's angle: 0 upright whatever the ground, 1 square to the
     // ground, as on the flat, more hanging over it. Upright blades on a steep slope show an eye that faces it only
     // their tips and the ground between (lawn_slope_angle, shaders/lawn_shape.glsl).
-    float lean = 1.5f;
+    float lean = 0.3f;
     // How much more grass a slope gets: 0 none; 1 makes up for a square seen from above having more ground the steeper
     // it is; more is thicker (lawn_slope_layers).
-    float thicken = 2.0f;
-    // The look before both, and before the patches' colours were blended (FloraInstance::own_color), for comparing.
+    float thicken = 6.0f;
+    // How far a blade turns about its own length to show the camera its flat side: 0 as it grew, 1 all the way
+    // (lawn.vert). Its root and tip stay where they are.
+    float face = 0.7f;
+    // How many times over the lawn is filled in round the player as the camera zooms out and looks down, with new
+    // blades that grow and shrink away again: 0 none (lawn_fill_layers, lawn_fill_view).
+    float fill = 3.0f;
+    // The look before all four, and before the patches' colours were blended (FloraInstance::own_color), for comparing.
     bool before = false;
     float shown_lean() const { return before ? 0.0f : lean; }
     float shown_thicken() const { return before ? 0.0f : thicken; }
+    float shown_face() const { return before ? 0.0f : face; }
+    float shown_fill() const { return before ? 0.0f : fill; }
     bool operator==(const LawnLook&) const = default;
 };
-inline constexpr float kMaxLawnLean = 3.0f, kMaxLawnThicken = 10.0f;
-// /debug_flora_look's words over `now`: `before`, `after`, `reset`, `lean <percent>` and `thick <percent>` (the last two
-// show the new look), any of them together; nullopt for none or anything else.
-std::optional<LawnLook> parse_lawn_look(std::string_view args, const LawnLook& now);
+inline constexpr float kMaxLawnLean = 3.0f, kMaxLawnThicken = 10.0f, kMaxLawnFill = 7.0f;
+// /debug_flora_look's words over `now`: `before`, `after`, `reset` (to `saved`), `lean <percent>`, `thick <percent>`,
+// `face <percent>` and `fill <percent>` (the last four show the new look), any of them together; nullopt for none or anything else.
+std::optional<LawnLook> parse_lawn_look(std::string_view args, const LawnLook& now, const LawnLook& saved = {});
+// The part of `look` a display option (without its "display.") sets, and the most it takes; null for another name.
+struct LawnLookOption {
+    float* share = nullptr;
+    float most = 0.0f;
+};
+LawnLookOption lawn_look_option(std::string_view name, LawnLook& look);
+inline constexpr std::array<std::string_view, 4> kLawnLookOptions = {"grass_lean", "grass_slope_thickness", "grass_face",
+                                                                     "grass_fill"};
 // How many times over a patch on ground of `slope` (dz/dx, dz/dy) is drawn besides the first, each time with blades of
 // its own: 0 on gentle ground, at most kMaxLawnLayers. The fraction is the last one's share of its blades.
-inline constexpr std::uint32_t kMaxLawnLayers = 3;
+inline constexpr std::uint32_t kMaxLawnLayers = 7; // three bits of FloraPlant::flags
 float lawn_slope_layers(glm::vec2 slope, float thicken);
-// The height share of those further layers at distance `d`: they shrink away before kLawnMid, where the blades are
-// wide enough to cover the ground.
-float lawn_layer_fade(float d);
+// How many filling layers a patch `off` units from the player has with the camera zoomed `zoom` units out, at most
+// kMaxLawnFill: none in first person (0), then `fill` in a circle round the player that widens with the zoom to
+// kFillPerZoom times it, thinning over its outer half. By kFillZoom units out it has all of `fill`.
+inline constexpr float kFillPerZoom = 1.5f, kFillZoom = 16.0f;
+float lawn_fill_layers(float off, float zoom, float fill);
+// The share of `fill` for a camera that looks down by `radians` (0 level): none to `start` degrees (Fill From Above Start
+// Angle, display.grass_fill_angle), then all of it at 85, about as far down as the camera turns.
+inline constexpr int kFillStartAngle = 45, kMaxFillStartAngle = 80;
+inline int fill_start_angle(int degrees) {
+    return degrees < 0 ? 0 : degrees > kMaxFillStartAngle ? kMaxFillStartAngle : degrees;
+}
+float lawn_fill_view(float radians, int start = kFillStartAngle);
+// The share of a further layer's blades that stand where `cover` of the patch's do (FloraInstance::cover): an edge
+// frays the first layer, and takes a quarter as much from the ones that make a slope look covered.
+float lawn_layer_cover(float cover);
+// The height share of those further layers at distance `d`: whole to `start`, then they shrink away over kLayerFadeBand.
+// Slope Fade Distance (display.grass_slope_fade, units) is `start` for a slope's; at kSlopeFadeDistance they are gone by
+// kLawnMid, where the blades are wide enough to cover level ground.
+inline constexpr float kLayerFadeBand = 120.0f;
+inline constexpr int kSlopeFadeDistance = 130, kMaxSlopeFadeDistance = 1000;
+inline int slope_fade_distance(int units) {
+    return units < 0 ? 0 : units > kMaxSlopeFadeDistance ? kMaxSlopeFadeDistance : units;
+}
+float lawn_layer_fade(float d, float start = static_cast<float>(kSlopeFadeDistance));
 
 // Bounds of all blades a patch can draw, including wind, footsteps and the lean on slopes (shaders/lawn.vert).
 // `width` is the widest level's lawn_blade_width, before scaling by the patch's side.

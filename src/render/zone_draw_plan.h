@@ -65,6 +65,19 @@ std::uint32_t zone_draw_flags(const ZoneDraw& d, bool unlit_view, std::uint32_t 
 // `lod_scale`, its height map only with `relief`.
 ZonePush zone_push(const ZoneDraw& d, std::uint32_t flags, std::uint64_t time_ms, float lod_scale, bool relief);
 
+// The far ground in the grass's colour (display.grass_far_ground; zone.frag far_grass), which takes over from the lawn's
+// simple layers (lawn_ground_share).
+struct FarGround {
+    bool on = false;
+    float start = 0.0f;    // units from `player`
+    glm::vec3 player{0.0f}; // as the lawn's (FloraSelection::set_player)
+    float least_up = 0.0f; // the steepest ground's normal's z (the lawn's slope limit)
+    bool operator==(const FarGround&) const = default;
+};
+// Puts it on `pc`, `d`'s push block, where the lawn grows on it (ZoneDraw::lawn_cover; extra2 and extra3 are free there).
+// `detail_slot`: ZoneBuild::lawn_detail_slot.
+void zone_far_ground(ZonePush& pc, const ZoneDraw& d, const FarGround& far, std::uint32_t detail_slot);
+
 // What zone.frag's plain build leaves out (its kRareSurface): a water, lava or land surface, the EQG materials' maps
 // and highlights, the classic relief.
 inline constexpr std::uint32_t kRareSurface =

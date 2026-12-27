@@ -98,6 +98,7 @@ TEST_CASE("Portable flora: the Vulkan renderer's plants, lighting, frame and dra
     CHECK(push.view_proj == view_proj(eye));
     CHECK(push.time.x == doctest::Approx(12.5f));
     CHECK(push.curve == glm::vec4(kLawnFull, kLawnNear, kLawnMid, LawnLook{}.lean));
+    CHECK(push.counts.w == LawnLook{}.face);
     CHECK(f->texture_count == 1);
     CHECK(f->textures[0].id != 0);
 
@@ -107,6 +108,7 @@ TEST_CASE("Portable flora: the Vulkan renderer's plants, lighting, frame and dra
     REQUIRE(f);
     std::memcpy(&push, f->push, sizeof(push));
     CHECK(push.curve.w == 0.0f);
+    CHECK(push.counts.w == 0.0f);
     flora.set_lawn_look({});
 
     // Modern, with the materials: the module's samples for the cutout's coverage.

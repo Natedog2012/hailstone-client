@@ -305,6 +305,15 @@ void Renderer::draw_zone_runs(const ZoneRange& range, ZoneProgram kind) {
         named[6] = run.push[7] >> 16;
         named[7] = static_cast<std::uint32_t>(std::bit_cast<float>(run.push[11]) + 0.5f);
         named[8] = z.mirror_slot;
+        // The far ground's grass pictures (zone.frag far_grass; extra2, set on ground alone), on a sampler left over.
+        if (program == ZoneScene && run.push[5] == 0 && std::bit_cast<float>(run.push[23]) > 0.0f) {
+            const auto detail = static_cast<std::uint32_t>(std::bit_cast<float>(run.push[20]) + 0.5f);
+            for (const std::size_t at : {3u, 7u, 4u, 6u, 5u, 1u})
+                if (named[at] == 0) {
+                    named[at] = detail;
+                    break;
+                }
+        }
         // zone_mirror.frag's: the draw's slot in plane_slot.y.
         if (kind == ZoneMirror) named[0] = static_cast<std::uint32_t>(std::bit_cast<float>(run.push[17]));
         // Only the colour pass reads all of them; the others' alpha test reads tex.x.

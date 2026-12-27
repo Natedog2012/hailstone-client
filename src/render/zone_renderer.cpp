@@ -375,6 +375,7 @@ void ZoneRenderer::upload(Prepared& p) {
     vk_.check_device("ZoneRenderer index upload");
     name_buffer(vk_.device(), vertex_buffer_.buffer, "zone vertices");
     name_buffer(vk_.device(), shade_vertex_buffer_.buffer, "zone vertices (shading)");
+    lawn_detail_slot_ = p.lawn_detail_slot;
     ground_layer_buffer_ =
         upload.buffer(std::as_bytes(std::span(p.ground_layers)), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
     name_buffer(vk_.device(), ground_layer_buffer_.buffer, "zone ground layers");
@@ -1640,8 +1641,8 @@ void ZoneRenderer::draw(const FrameInfo& frame, const glm::mat4& view_proj, cons
         const int pass = static_cast<int>(zone_pipeline_pass(d, modern));
         const bool opaque = modern && in_depth_prepass(d);
         const bool equal = prepassed && opaque, light = equal && light_read && in_light_pass(d);
-        const PushConstants pc =
-            zone_push(d, draw_flags(d, copies) | zone_ground_layers(d), time_ms, lod_scale_, relief_);
+        PushConstants pc = zone_push(d, draw_flags(d, copies) | zone_ground_layers(d), time_ms, lod_scale_, relief_);
+        zone_far_ground(pc, d, far_ground_, lawn_detail_slot_);
         VkPipeline pipeline = light ? opaque_light_pipeline_ : equal ? opaque_equal_pipeline_ : pipelines_[pass];
         if (zone_ground_layers(d) != 0u && ground_pipeline_) {
             pipeline = light ? ground_light_pipeline_ : equal ? ground_equal_pipeline_ : ground_pipeline_;

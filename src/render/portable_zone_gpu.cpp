@@ -244,7 +244,8 @@ const rhi::Zone* gpu_finish(PortableZone::Gpu& gpu, const PortableZoneScene& s) 
     const bool layered = gpu.ground_layers.id != 0;
     const auto scene_run = [&](const ZoneDraw& d, const ZoneRun& r, std::uint32_t copies) {
         const std::uint32_t ground = layered ? zone_ground_layers(d) : 0u;
-        const ZonePush push = zone_push(d, zone_draw_flags(d, s.unlit, copies) | ground, ms, s.lod_scale, s.relief);
+        ZonePush push = zone_push(d, zone_draw_flags(d, s.unlit, copies) | ground, ms, s.lod_scale, s.relief);
+        zone_far_ground(push, d, s.far_ground, b.lawn_detail_slot);
         const bool equal = prepass && zone_in_depth_prepass(d);
         if (equal && !copies && zone_in_light_pass(d, s.unlit))
             gpu.lit_runs.push_back(static_cast<std::uint32_t>(runs.size()));

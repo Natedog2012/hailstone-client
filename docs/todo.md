@@ -750,9 +750,12 @@ Fog, weather, sky, EQG surfaces, lighting and spell particles are a look-and-fee
   - Zones the default suits less well may want files of their own.
   - A dev-UI view to try rules in a zone and save them (`/debug_flora_slope` tries a slope limit and reads the files
     again).
-  - Dranik's grass by its ground map and the steeper slopes, in a session; whether `max_slope 45` should be raised.
-  - The lawn's lean and thickness on slopes and its blended colours, in a session: whether 150 % and 200 % are right,
-    and the frame time on a steep, grassy view.
+  - Dranik's grass by its ground map and the steeper slopes, in a session; whether the 45 of Slope Limit
+    (`max_slope 45`) should be raised.
+  - The lawn's new defaults (slope thickness 600 %, fill 300 %): the frame time on a steep, grassy view and looking down
+    with the camera zoomed back, and whether Medium graphics should have less.
+  - Grass-Coloured Far Ground (`display.grass_far_ground`): how it looks and what it saves in Dranik;
+    on by default, or out again. It leaves out the land past the zone's edge.
   - The Bloodfields, the Causeway and the Wall of Slaughter have ground maps too (`+map`) and still grow by colour.
   - The classic lighting and the bending in a session.
 - [x] **Upscaling, temporal groundwork and TAA/TAAU** (docs/graphics.md "Temporal upscaling", `display.upscaler = taa`).

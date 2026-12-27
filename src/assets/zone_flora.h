@@ -162,6 +162,16 @@ bool is_greenish_texel(std::uint8_t r, std::uint8_t g, std::uint8_t b, int darke
 // A ground texture by name (lower case) in RGBA8, rows as the WLD meshes' UVs address them, or nullopt when it
 // cannot be read: what +green and the plants' tint read.
 using GroundTextures = std::function<std::optional<Image>(std::string_view texture)>;
+// Where the lawn grows on ground texture `texture` (lower case), for the ground's own shader (zone.frag far_grass): the
+// texture scaled down, its colour the grass round each texel evened out, its alpha how far the lawn's rule takes it as
+// grass (+map's map too), softened. `texture` and `map` as the grower reads them. Nullopt where no lawn grows on it.
+std::optional<Image> lawn_ground_cover(const ZoneFloraRules& rules, std::string_view texture, const GrassMap* map,
+                                       const GroundTextures& textures);
+// Blades of grass seen from above, for the far ground (zone.frag far_grass): a square picture that repeats, drawn here
+// and the same every time. Red how far up its blade a texel is, green half the blade's shade, blue the light left among
+// the roots there (all as lawn.frag takes them), close enough together that it averages as standing grass does from afar.
+Image far_grass_blades();
+
 // A +green texture whose share of grass texels is below this grows nothing (a sea floor of teal sand, a grey cliff):
 // its ground is not walked plant by plant only to be turned down.
 inline constexpr float kMinGreenShare = 0.002f;
@@ -351,10 +361,20 @@ std::optional<FloraDonors> open_flora_donors(const GameDir& game, std::span<cons
 // "oldkithicor/fern" that donor's alone.
 bool flora_kind_matches(std::string_view kind, std::string_view definition);
 
+// Hailstone's Slope Limit (display.grass_slope_limit, degrees): kRulesSlope is the shipped rules files' max_slope and
+// leaves each zone its file's own; more takes its place.
+inline constexpr int kRulesSlope = 45;
+inline int flora_slope_limit(int degrees) { return degrees < kRulesSlope ? kRulesSlope : degrees > 90 ? 90 : degrees; }
+// What make_zone_flora's `max_slope` is: /debug_flora_slope's `tried` before the option's `limit`.
+inline std::optional<float> flora_max_slope(std::optional<float> tried, int limit) {
+    if (tried || limit <= kRulesSlope) return tried;
+    return static_cast<float>(flora_slope_limit(limit));
+}
+
 // For a zone without flora of its own: takes its rules (load_zone_flora_rules), opens their donor archives from `game`
 // and returns the flora set up to grow (ZoneFlora::grower); nullopt when the zone has flora already, no rules apply, or
 // nothing would grow (no lawn and no donor's definitions; each logged). The lawn needs no donor. Only reads the zone,
-// and the result does not refer to it. `max_slope`: in place of the rules' (/debug_flora_slope).
+// and the result does not refer to it. `max_slope`: in place of the rules' (flora_max_slope).
 std::optional<ZoneFlora> make_zone_flora(const GameDir& game, const Zone& zone, const std::filesystem::path& rules_dir,
                                          bool outdoor, const FloraExtraGround* extra = nullptr,
                                          std::optional<float> max_slope = std::nullopt);

@@ -13,7 +13,7 @@
 
 namespace hailstone::render {
 
-static_assert(rhi::Flora::kMaxDraws >= 1 + kLawnStepCount, "the pictured plants and every lawn step");
+static_assert(rhi::Flora::kMaxDraws >= 1 + FloraSelection::kLawnDraws, "the pictured plants and the lawn's");
 
 PortableFlora::PortableFlora(Renderer& renderer, const assets::Zone& zone)
     : renderer_(renderer), zone_(zone), selection_(zone) {
@@ -71,15 +71,14 @@ const rhi::Flora* PortableFlora::build(const glm::mat4& view_proj, const glm::ve
     std::copy_n(textures_.begin(), flora_.texture_count, flora_.textures);
     if (picked.plants) flora_.draws[flora_.draw_count++] = {0, 12, 0, picked.plants, {}};
     const bool same_eye = glm::vec3(lighting.camera) == camera;
-    for (std::size_t k = 0; k < kLawnStepCount; ++k) {
+    for (std::size_t n = 0; n < FloraSelection::kLawnDraws; ++n) {
+        const std::size_t k = FloraSelection::lawn_draw_at(n);
         if (!picked.lawn_count[k]) continue;
         const LawnLod lod = selection_.lawn_draw_of(k, same_eye);
         auto& d = flora_.draws[flora_.draw_count++];
         d = {1, lod.vertices(), picked.lawn_first[k], picked.lawn_count[k], {}};
-        d.lod[0] = static_cast<float>(lod.blades);
-        d.lod[1] = static_cast<float>(lod.segments);
-        d.lod[2] = assets::kLawnCell;
-        d.lod[3] = kLawnBladeWidth;
+        const glm::vec4 push_lod = selection_.lawn_push_lod(k, lod);
+        std::memcpy(d.lod, &push_lod, sizeof(d.lod));
     }
     return &flora_;
 }
