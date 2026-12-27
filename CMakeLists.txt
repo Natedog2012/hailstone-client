@@ -180,6 +180,7 @@ add_library(hailstone_runtime SHARED
   src/assets/eqg_zone.cpp
   src/core/zip_read.cpp
   src/assets/native_zone.cpp
+  src/assets/native_character.cpp
   src/assets/flora.cpp
   src/assets/client_scene.cpp
   src/assets/gltf_mesh.cpp
@@ -2458,6 +2459,7 @@ if(HAILSTONE_BUILD_TESTS)
     tests/animation_pack_install_test.cpp
     tests/gltf_mesh_test.cpp
     tests/native_zone_test.cpp
+    tests/native_character_test.cpp
     tests/client_scene_test.cpp
     tests/actor_glows_test.cpp
     tests/drawn_actors_test.cpp
