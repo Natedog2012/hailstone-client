@@ -111,14 +111,14 @@ public:
     void set_far_ground(bool on) { far_ground_ = on; }
     // How much of the simple blades' layers there is, 1 as they are asked for (layer_thickness).
     void set_simple_thickness(float share) { simple_thickness_ = share; }
-    // How far from the player the layers on slopes stand whole, tufts and simple ones alike (slope_fade_distance).
+    // How far from the player the tufts' layers on slopes stand whole (slope_fade_distance). The simple ones do not fade.
     void set_slope_fade(float units) { slope_fade_ = units; }
     // How wide the simple blades are, 1 as they were made (simple_grass_width).
     void set_simple_width(float share) { simple_width_ = share; }
     // How far the lawn stands whole, in units: kLawnFull .. kMaxLawnFull (display.grass_full_distance). It thins past
     // that over distances stretched by the same share.
     void set_full_distance(float units);
-    // Where the player stands: the lawn thins, and turns to simple blades, by the distance from there, so zooming out
+    // Where the player stands: the tufts thin, and turn to simple blades, by the distance from there, so zooming out
     // changes nothing round the player and first person costs no more. None: from the camera (as the look before does).
     void set_player(std::optional<glm::vec3> feet) { player_ = feet; }
     // How far the camera is zoomed out, 0 in first person, and the share of the filling layers for how far it looks down

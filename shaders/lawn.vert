@@ -209,17 +209,16 @@ void main() {
     // The lawn thins by the distance from the player, however far the camera is drawn back. The CPU's patch distance:
     // using individual roots here can leave a blade standing when the next draw drops it.
     float off = distance(centre, frame.player.xyz);
-    // The simple blades have the plain counts and distances (render::kLawnLods, kLawnFull and the rest), whatever Grass
-    // Density and Full Grass Distance have made of the tufts' (pc.counts, pc.curve).
-    vec3 counts = simple ? vec3(49.0, 16.0, 9.0) : pc.counts.xyz;
-    float shown = lawn_blades(off, counts, simple ? vec3(40.0, 90.0, 250.0) : pc.curve.xyz);
-    if (simple) shown = min(shown, 24.0); // render::kLawnSimpleBlades
+    // The simple blades all stand at every distance (render::kLawnSimpleBlades), as wide as so many of the plain count
+    // (kLawnLods) are, whatever Grass Density and Full Grass Distance have made of the tufts' (pc.counts, pc.curve).
+    float all = simple ? 49.0 : pc.counts.x;
+    float shown = simple ? 24.0 : lawn_blades(off, pc.counts.xyz, pc.curve.xyz);
     float grown = lawn_growth(shown, float(blade));
     float far_shape = simple ? 1.0 : smoothstep(pc.curve.y, pc.curve.z, off);
     // At the lawn's edge only a share of them, by a draw of their own (the same blades in every draw).
     float standing = float(i_flags & 0xffu) / 255.0;
     float draw = float(hash(s ^ 0x5bd1e995u) & 0xffffu) / 65535.0;
-    if (fill || simple) grown *= lawn_fill_growth(standing, draw); // a simple layer thins with distance: none pops
+    if (fill || simple) grown *= lawn_fill_growth(standing, draw); // a simple layer comes and goes with distance: none pops
     else if (draw >= standing) grown = 0.0;
     float height = i_size.y * (0.85 + 0.25 * next(s)) * grown;
     // Combed: the blades lean the way a slowly turning field over the zone points (broad swathes of grass lying
@@ -231,7 +230,7 @@ void main() {
     float facing = next(s) * 6.2831853;
     float lean = height * (0.4 + 0.25 * next(s));
     // Wider as fewer stand (render::lawn_blade_width), and as the patch covers more squares far off.
-    float width = pc.lod.w * sqrt(counts.x / max(shown, 1.0)) * (i_size.x / pc.lod.z) * (0.8 + 0.4 * next(s));
+    float width = pc.lod.w * sqrt(all / max(shown, 1.0)) * (i_size.x / pc.lod.z) * (0.8 + 0.4 * next(s));
     if (grown <= 0.0) width = 0.0;
     v_shade = 0.94 + 0.12 * next(s);
     if (meadow) {

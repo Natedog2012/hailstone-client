@@ -1179,9 +1179,9 @@ local function graphicsTab()
       "The steepest ground that grows grass on the classic zones. 45 is each zone's own limit; higher grows it on steeper hills and cliffs too, which is slower.")
     if API.settings.Option("grass_slope_waits") == 1 then applyNote("where the grass grows") end
     slider("grass_slope_thickness", "Slope Thickness", 0, 1000, pct,
-      "How much more of Hailstone's grass, full and simple, grows on slopes, so steep ground looks covered. 0% is none; higher is thicker and slower.")
+      "How much more of Hailstone's grass grows on ground steeper than 45 degrees, so it looks covered; raise Slope Limit for grass to grow there. It adds to Grass Density near you and to Simple Grass Thickness further out. 0% is none; higher is thicker and slower.")
     slider("grass_slope_fade", "Slope Fade Distance", 0, 1000, function(v) return string.format("%d units", v) end,
-      "How far from your character the grass that Slope Thickness adds stays at full height. It shrinks away over the 120 units past that. Higher covers far hills, and is slower. No grass is drawn past Flora Distance.")
+      "How far from your character the full grass that Slope Thickness adds stays at full height. It shrinks away over the 120 units past that. Higher is slower. The simpler grass further out keeps all of it at any distance.")
     slider("grass_lean", "Slope Lean", 0, 300, pct,
       "How far the blades of Hailstone's grass hang downhill on slopes. 0% is upright, 100% square to the ground.")
     slider("grass_fill", "Fill From Above", 0, 700, pct,

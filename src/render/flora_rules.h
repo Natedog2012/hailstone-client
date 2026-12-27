@@ -165,7 +165,9 @@ LawnLookOption lawn_look_option(std::string_view name, LawnLook& look);
 inline constexpr std::array<std::string_view, 4> kLawnLookOptions = {"grass_lean", "grass_slope_thickness", "grass_face",
                                                                      "grass_fill"};
 // How many times over a patch on ground of `slope` (dz/dx, dz/dy) is drawn besides the first, each time with blades of
-// its own: 0 on gentle ground, at most kMaxLawnLayers. The fraction is the last one's share of its blades.
+// its own: 0 on ground up to 45 degrees (what Slope Limit grows without being raised), so only what is steeper costs
+// more; growing to all of them at 50, at most kMaxLawnLayers. The fraction is the last one's share of its blades.
+inline constexpr float kThickenWhole = 1.1917536f; // the rise of 50 degrees
 inline constexpr std::uint32_t kMaxLawnLayers = 7; // three bits of FloraPlant::flags
 float lawn_slope_layers(glm::vec2 slope, float thicken);
 // How many filling layers a patch `off` units from the player has with the camera zoomed `zoom` units out, at most
@@ -184,7 +186,7 @@ float lawn_fill_view(float radians, int start = kFillStartAngle);
 // frays the first layer, and takes a quarter as much from the ones that make a slope look covered.
 float lawn_layer_cover(float cover);
 // The height share of those further layers at distance `d`: whole to `start`, then they shrink away over kLayerFadeBand.
-// Slope Fade Distance (display.grass_slope_fade, units) is `start` for a slope's; at kSlopeFadeDistance they are gone by
+// Slope Fade Distance (display.grass_slope_fade, units) is `start` for the tufts' on a slope; at kSlopeFadeDistance they are gone by
 // kLawnMid, where the blades are wide enough to cover level ground.
 inline constexpr float kLayerFadeBand = 120.0f;
 inline constexpr int kSlopeFadeDistance = 130, kMaxSlopeFadeDistance = 1000;

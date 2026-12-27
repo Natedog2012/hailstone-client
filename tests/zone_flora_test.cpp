@@ -1833,11 +1833,19 @@ TEST_CASE("lawn: /debug_flora_look's words") {
         CHECK_FALSE(parse_lawn_look(bad, now));
 }
 
-TEST_CASE("lawn: steep ground gets further layers of blades, gentle ground none") {
+TEST_CASE("lawn: ground over 45 degrees gets further layers of blades, gentler ground none") {
     CHECK(render::lawn_slope_layers({0.0f, 0.0f}, 10.0f) == 0.0f);
     CHECK(render::lawn_slope_layers({0.2f, 0.0f}, 2.0f) == 0.0f);
     CHECK(render::lawn_slope_layers({1.0f, 0.0f}, 0.0f) == 0.0f);
-    CHECK(render::lawn_slope_layers({0.0f, -1.0f}, 2.0f) == doctest::Approx(0.7284f).epsilon(0.001));
+    const auto at = [](float degrees) { return render::lawn_slope_layers({0.0f, -std::tan(glm::radians(degrees))}, 10.0f); };
+    CHECK(at(30.0f) == 0.0f);
+    CHECK(at(45.0f) == 0.0f);
+    CHECK(at(50.0f) == doctest::Approx(10.0f * (1.0f / std::cos(glm::radians(50.0f)) - 1.0f) - 0.1f).epsilon(0.001));
+    for (float degrees = 45.0f; degrees < 60.0f; degrees += 0.25f) { // steeper is thicker, without a jump
+        CHECK(at(degrees + 0.25f) >= at(degrees));
+        CHECK(at(degrees + 0.25f) - at(degrees) < 0.6f);
+    }
+    CHECK(render::lawn_slope_layers({0.0f, -std::sqrt(3.0f)}, 2.0f) == doctest::Approx(1.9f).epsilon(0.001));
     CHECK(render::lawn_slope_layers({30.0f, 30.0f}, 10.0f) == static_cast<float>(render::kMaxLawnLayers));
     CHECK(render::lawn_layer_cover(1.0f) == 1.0f);
     CHECK(render::lawn_layer_cover(0.2f) == doctest::Approx(0.8f));
@@ -1886,7 +1894,8 @@ TEST_CASE("lawn: steep ground gets further layers of blades, gentle ground none"
     CHECK(selection.select(view, glm::vec3(0.0f), false, true, out, false).total == 6);
     selection.set_simple_thickness(1.0f);
     selection.set_simple_layers(true, 40.0f);
-    // Slope Fade Distance, from the player: both kinds, and Full Grass Distance does not move it.
+    // Slope Fade Distance, from the player: the tufts' alone, and Full Grass Distance does not move it. On the simple
+    // ones Slope Thickness adds to what stands there at any distance.
     selection.set_player(glm::vec3(-292.0f, 0.0f, 0.0f)); // 300 units from the patch
     for (const bool simple : {false, true}) {
         CAPTURE(simple);
@@ -1894,9 +1903,12 @@ TEST_CASE("lawn: steep ground gets further layers of blades, gentle ground none"
         for (const float full : {40.0f, 200.0f}) {
             selection.set_full_distance(full);
             selection.set_slope_fade(130.0f);
-            CHECK(selection.select(view, glm::vec3(0.0f), false, true, out, false).total == 1);
+            CHECK(selection.select(view, glm::vec3(0.0f), false, true, out, false).total == (simple ? 3 : 1));
             selection.set_slope_fade(300.0f);
             CHECK(selection.select(view, glm::vec3(0.0f), false, true, out, false).total == 3);
+            selection.set_lawn_look({.thicken = 0.0f, .fill = 0.0f});
+            CHECK(selection.select(view, glm::vec3(0.0f), false, true, out, false).total == 1);
+            selection.set_lawn_look({.thicken = 2.0f, .fill = 0.0f});
         }
     }
     selection.set_player(std::nullopt);
@@ -2060,12 +2072,12 @@ TEST_CASE("lawn: further out it is drawn as fewer, simpler blades in draws of th
     selection.set_simple_width(1.0f);
     CHECK(render::simple_grass_width(0) == render::kMinSimpleWidth);
     CHECK(render::simple_grass_width(999) == render::kMaxSimpleWidth);
-    // Never more blades than a step has at 100 %, and the same at every Grass Density: that is the tufts' alone.
+    // As many blades at every distance, and at every Grass Density: that is the tufts' alone.
     std::array<std::uint32_t, render::kLawnStepCount> plain{};
     for (std::size_t k = 0; k < plain.size(); ++k) {
         plain[k] = selection.lawn_draw_of(render::kLawnStepCount + k, true).blades;
-        CHECK(plain[k] <= selection.lawn_draw_of(k, true).blades);
-        CHECK(plain[k] <= render::kLawnSimpleBlades);
+        CHECK(plain[k] == render::kLawnSimpleBlades);
+        CHECK(selection.lawn_draw_of(render::kLawnStepCount + k, false).blades == plain[k]);
     }
     for (const float density : {render::kMinGrassDensity, render::kMaxGrassDensity}) {
         selection.set_density(density);
@@ -2078,6 +2090,47 @@ TEST_CASE("lawn: further out it is drawn as fewer, simpler blades in draws of th
     CHECK(render::kLawnLods[1].blades == 16);
     CHECK(render::kLawnLods[2].blades == 9);
     CHECK(glm::vec3(render::kLawnFull, render::kLawnNear, render::kLawnMid) == glm::vec3(40.0f, 90.0f, 250.0f));
+}
+
+TEST_CASE("lawn: the simpler grass covers the ground as thickly at every distance") {
+    // A level field; its cover at a distance from the eye: the blades' height times width over the ground's.
+    Zone zone;
+    zone.flora.tile_size = kZoneFloraTile;
+    FloraInstance patch;
+    patch.width = kLawnCell;
+    patch.height = 2.0f;
+    patch.definition = kLawnDefinition;
+    for (int y = 0; y < 16; ++y)
+        for (int x = 0; x < 16; ++x) {
+            patch.position = glm::vec3((glm::vec2(x, y) + 0.5f) * kLawnCell, 0.0f);
+            zone.flora.instances.push_back(patch);
+        }
+    zone.flora.tiles.push_back({{0.0f, 0.0f}, 0, static_cast<std::uint32_t>(zone.flora.instances.size())});
+    render::FloraSelection selection(zone);
+    selection.set_reach(render::kMaxFloraReach);
+    selection.set_simple_layers(true, 0.0f);
+    std::vector<render::FloraPlant> out(16 * 16 * 12);
+    const glm::vec2 middle(8.0f * kLawnCell);
+    const auto cover = [&](float distance) {
+        const glm::vec3 eye(middle.x, middle.y - distance, 5.0f);
+        const glm::mat4 view = glm::perspectiveRH_ZO(1.5f, 1.0f, 0.1f, 2000.0f) *
+                               glm::lookAtRH(eye, glm::vec3(middle, 0.0f), glm::vec3(0.0f, 0.0f, 1.0f));
+        const auto drawn = selection.select(view, eye, false, true, out, false);
+        float sum = 0.0f;
+        for (std::uint32_t i = 0; i < drawn.total; ++i) {
+            CHECK((out[i].flags & render::kLawnSimpleBit) != 0);
+            sum += out[i].size.x * out[i].size.y * static_cast<float>(out[i].flags & 0xffu) / 255.0f;
+        }
+        return sum;
+    };
+    for (const float thickness : {1.0f, 3.0f}) {
+        selection.set_simple_thickness(thickness);
+        const float near = cover(60.0f);
+        for (const float distance : {100.0f, 200.0f, 270.0f, 340.0f, 390.0f, 500.0f, 740.0f, 900.0f}) {
+            CAPTURE(distance);
+            CHECK(cover(distance) == doctest::Approx(near).epsilon(0.1));
+        }
+    }
 }
 
 TEST_CASE("zone flora: the far ground's cover says where the lawn grows and in what colour") {

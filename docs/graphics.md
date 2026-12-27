@@ -2531,10 +2531,13 @@ there.
   `shaders/lawn_shape.glsl`; at most 50 degrees past square to the ground). Upright blades on a steep slope show an eye
   that faces it only their tips and the ground between them.
 - **Thickness.** A square seen from above holds more ground the steeper it is. A steep patch is drawn up to seven times
-  more, each layer with blades of its own (`lawn_slope_layers`, bits 8 to 10 of `FloraPlant::flags`): at 45 degrees 2.4
-  layers, at 60 degrees 5.9. The layers shrink away over the 120 units past **Slope Fade Distance**
-  (`display.grass_slope_fade`, 130 units from the player; `lawn_layer_fade`), whatever Full Grass Distance is. Ground
-  under about 10 degrees costs nothing more. Beside a path these layers fray a quarter as much as the first.
+  more, each layer with blades of its own (`lawn_slope_layers`, bits 8 to 10 of `FloraPlant::flags`): none up to 45
+  degrees, which limits how many patches cost more, 3.2 layers at 50 and 5.9 at 60. So it needs a **Slope Limit** over
+  45. They multiply what stands there: the tufts by Grass Density, or further out the simple
+  blades by Simple Grass Thickness (at most 20 layers of those). The tufts' layers shrink away over the 120 units past
+  **Slope Fade Distance**
+  (`display.grass_slope_fade`, 130 units from the player; `lawn_layer_fade`), whatever Full Grass Distance is; the
+  simple blades' stand at any distance. Beside a path these layers fray a quarter as much as the first.
 - **Facing.** On any ground a blade turns about its own length, 70 % of the way, to show the camera its flat side
   (`lawn_face_turn`), so fewer stand edge-on; its root and tip stay put and its light stays that of the blade as it
   grew. Not from right above, nor in the classic lighting. It does not help an eye looking along a blade: the lean and the next do.
@@ -2595,7 +2598,9 @@ hidden and off screen; the test's own time is "flora hidden test" in its GPU pas
 With **Simpler Far Grass** (`display.grass_simple`, on by default) the lawn further out, its layers on slopes and under an
 eye looking down with it, is drawn as at most 24 single triangles a square, 1.3 times as wide as their share
 (`render::kLawnSimpleBlades`), not 49 tufts of five. That is 72 corners a layer for 735, and about half the cover.
-Grass Density does not change them, so the two can be matched where they meet.
+Grass Density does not change them, so the two can be matched where they meet. All 24 stand at every distance, so the
+simple grass does not thin further out. Where one patch stands for four or more (past 400 units), its blades are that
+much wider but cover its square less, so it is drawn as many times more as its side is longer.
 It starts past **Simple Grass Distance** (`display.grass_simple_distance`, 40 units from the player). Over the next 20
 units the simple blades grow up first, from the tufts' own roots, and the tufts then shrink away
 (`render::lawn_layer_mix`), so both are drawn there. **Simple Grass Thickness** is how many layers of them stand, the
@@ -2635,7 +2640,7 @@ No lawn change happens at a line as the camera moves (`render::kLawnLods`, `lawn
   These distances, the steps below and the slopes' and filling layers' fade count from the player's
   feet (`FloraSelection::set_player`; from the camera outside the game): zooming out changes nothing round the player.
   Counting them from the camera less its zoom kept the grass whole round the camera too, and cost power even in first
-  person, where the height of the eyes counted (taken out 2026-12-26). **Full Grass Distance** is the 40, and stretches the rest by the same share, but for the simple blades (Simpler Far Grass), which thin by the plain distance. Flora Distance is how far the grass is drawn at all, not how thick.
+  person, where the height of the eyes counted (taken out 2026-12-26). **Full Grass Distance** is the 40, and stretches the rest by the same share, but not for the simple blades (Simpler Far Grass), which do not thin. Flora Distance is how far the grass is drawn at all, not how thick.
 - The patches are drawn in nine steps by distance (`render::kLawnSteps`: ends at 40, 52, 64, 76, 90, 130, 180 and
   250 units, and beyond). A step draws only the tufts that can stand at its near end (`lawn_step_blades`), so far less
   vertex work goes to tufts that have already shrunk away. Under classic lighting with Vulkan the shader does not have
@@ -5971,8 +5976,8 @@ labels.
 | `display.grass_full_distance` | units, 40 .. 200 | 40 | how far the lawn stands whole before it thins (`FloraSelection::set_full_distance`) |
 | `display.grass_slope_limit` | degrees, 45 .. 90 | 45 | the steepest ground that grows grass (Slope Limit): 45 each rules file's own `max_slope`, more in its place; taken when the zone loads, or by Apply |
 | `display.grass_lean` | percent, 0 .. 300 | 30 | how far the lawn's blades hang downhill (Slope Lean; `render::LawnLook`) |
-| `display.grass_slope_thickness` | percent, 0 .. 1000 | 600 | how much more lawn a slope gets (Slope Thickness) |
-| `display.grass_slope_fade` | units, 0 .. 1000 | 130 | how far from the player that grass on slopes stands whole, gone 120 units past it (Slope Fade Distance; `render::lawn_layer_fade`) |
+| `display.grass_slope_thickness` | percent, 0 .. 1000 | 600 | how much more lawn ground over 45 degrees gets (Slope Thickness) |
+| `display.grass_slope_fade` | units, 0 .. 1000 | 130 | how far from the player the full grass Slope Thickness adds stands whole, gone 120 units past it (Slope Fade Distance; `render::lawn_layer_fade`) |
 | `display.grass_face` | percent, 0 .. 100 | 70 | how far the blades turn their flat side to the camera (Face Camera) |
 | `display.grass_fill` | percent, 0 .. 700 | 300 | how much lawn grows in round the player as the camera zooms out and looks down (Fill From Above; `render::lawn_fill_layers`, `lawn_fill_view`) |
 | `display.grass_fill_angle` | degrees, 0 .. 80 | 45 | how far down the camera looks before that grass starts to grow in (Fill From Above Start Angle; `render::lawn_fill_view`) |

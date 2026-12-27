@@ -167,7 +167,9 @@ LawnLayerMix lawn_layer_mix(float d, float start) {
 float lawn_slope_layers(glm::vec2 slope, float thicken) {
     // The ground's area over its square's, less 1; a tenth of a layer is left out, so gentle ground costs no draw.
     const float more = std::sqrt(1.0f + glm::dot(slope, slope)) - 1.0f;
-    const float layers = more * thicken - 0.1f;
+    // None to 45 degrees, all of them from 50: no line where a hillside passes it.
+    const float steep = smooth(1.0f, kThickenWhole, glm::length(slope));
+    const float layers = more * thicken * steep - 0.1f;
     return layers > 0.0f ? std::min(layers, static_cast<float>(kMaxLawnLayers)) : 0.0f;
 }
 

@@ -28,6 +28,8 @@ glm::vec3 to_linear(const glm::vec3& c) {
     };
     return {one(c.r), one(c.g), one(c.b)};
 }
+// The most simple layers a slope gets: numbered 1 to 20 (lawn_layer_bits), the level ground's further ones from 31 down.
+constexpr float kMostSimpleSlopes = 20.0f;
 } // namespace
 
 bool lawn_needs_cut(const SceneLighting& lighting) {
@@ -243,6 +245,9 @@ FloraSelection::Selected FloraSelection::select(const glm::mat4& view_proj, cons
                 const LawnLayerMix mix = simpler ? lawn_layer_mix(off, simple_from_) : LawnLayerMix{};
                 const std::size_t simple_draw = kLawnStepCount + lawn_step(off);
                 const float ground = simpler && far_ground_ ? lawn_ground_share(off, simple_from_) : 0.0f;
+                // A patch that stands for its neighbours too (lawn_patch_side) has blades as many times wider, over
+                // the square of that much ground: as many times the simple layers cover it as they do near.
+                const float spread = lawn_patch_side(own, dist) / assets::kLawnCell;
                 const float simple = simple_thickness_;
                 const float height = g.size.y;
                 if (mix.whole > 0.0f) {
@@ -251,18 +256,20 @@ FloraSelection::Selected FloraSelection::select(const glm::mat4& view_proj, cons
                 }
                 if (mix.simple > 0.0f) {
                     // As thick as asked for; over the far ground's colour the first layer stays.
-                    const float times = std::min(simple, 1.0f) + std::max(simple - 1.0f, 0.0f) * (1.0f - ground);
+                    const float times =
+                        (std::min(simple, 1.0f) + std::max(simple - 1.0f, 0.0f) * (1.0f - ground)) * spread;
                     g.size.y = height * mix.simple;
                     for (std::uint32_t k = 0; static_cast<float>(k) < times && count + lawn_count < capacity; ++k) {
                         const std::uint32_t blades = of_255(p.cover * std::min(times - static_cast<float>(k), 1.0f));
                         if (blades == 0) break;
-                        // The further ones' numbers from the top, clear of the slopes'.
+                        // The further ones' numbers from the top (12 at most: 300 % four times), clear of the slopes'.
                         g.flags = blades | kLawnSimpleBit | (k ? lawn_layer_bits(32 - k, false) : 0u);
                         put(simple_draw);
                     }
                 }
                 // Steep ground, and round the player as the camera zooms out: the patch again with other blades, the
-                // last time with a share of them.
+                // last time with a share of them. A slope's are so many times the grass that stands there: the tufts
+                // (Grass Density) out to Slope Fade Distance, the simple ones (Simple Grass Thickness) at any distance.
                 const float layers = lawn_slope_layers(p.slope, look_.shown_thicken());
                 const float fill = lawn_fill_layers(off, zoom_, look_.shown_fill() * fill_share_);
                 if (layers <= 0.0f && fill <= 0.0f) continue;
@@ -283,7 +290,8 @@ FloraSelection::Selected FloraSelection::select(const glm::mat4& view_proj, cons
                 };
                 again(layers, false, step, slope_height * mix.whole);
                 again(fill, true, step, whole_height * mix.whole);
-                again(layers * simple * (1.0f - ground), false, simple_draw, slope_height * mix.simple);
+                again(std::min(layers * simple * (1.0f - ground) * spread, kMostSimpleSlopes), false, simple_draw,
+                      height * mix.simple);
                 again(fill * simple * (1.0f - ground), true, simple_draw, simple_height * mix.simple);
                 continue;
             }
@@ -356,16 +364,19 @@ FloraPush FloraSelection::push(const glm::mat4& view_proj, double seconds, doubl
 }
 
 LawnLod FloraSelection::lawn_draw_of(std::size_t draw, bool same_eye) const {
-    const std::size_t step = draw % kLawnStepCount;
-    if (draw >= kLawnStepCount) return {std::min(lawn_draw_blades(step, 1.0f, same_eye), kLawnSimpleBlades), 1};
+    if (draw >= kLawnStepCount) return {kLawnSimpleBlades, 1}; // all of them at every distance
+    const std::size_t step = draw;
     return {lawn_draw_blades(step, density_, same_eye), kLawnLods[lawn_lod(lawn_step_start(step))].segments};
 }
 
 float FloraSelection::lawn_draw_wide(std::size_t draw) const {
-    // lawn.vert's width where fewest blades stand, the simple ones by the plain counts.
-    const bool simple = draw >= kLawnStepCount;
-    return lawn_blade_width(kLawnMid, simple ? 1.0f : density_) * (simple ? kSimpleBladeWiden * simple_width_ : 1.0f) /
-           assets::kLawnCell;
+    // lawn.vert's width where fewest blades stand; the simple ones have one.
+    const float width =
+        draw >= kLawnStepCount
+            ? kLawnBladeWidth * std::sqrt(static_cast<float>(kLawnLods[0].blades) / static_cast<float>(kLawnSimpleBlades)) *
+                  kSimpleBladeWiden * simple_width_
+            : lawn_blade_width(kLawnMid, density_);
+    return width / assets::kLawnCell;
 }
 
 FloraStats FloraSelection::stats(const Selected& picked, bool same_eye, const rhi::FloraCounts& tested) const {
