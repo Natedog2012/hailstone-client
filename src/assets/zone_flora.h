@@ -115,8 +115,8 @@ inline constexpr float kZoneFloraTile = 128.0f;
 inline constexpr float kLawnCell = kZoneFloraTile / 40.0f;
 // The lawn tapers where it meets bare ground over this many squares: a patch's height is times
 // lawn_edge_factor(the distance to the nearest bare square's centre, in squares).
-inline constexpr int kLawnEdgeCells = 3;
-// 0.55 beside bare ground, rising smoothly to 1 at kLawnEdgeCells + 0.5 squares and past.
+inline constexpr int kLawnEdgeCells = 5;
+// 0.22 beside bare ground, rising smoothly to 1 at kLawnEdgeCells + 0.5 squares and past.
 float lawn_edge_factor(float squares);
 // A lawn patch with fewer of its eight neighbouring squares grown is dropped: a lone tuft of a stray green texel.
 inline constexpr int kLawnMinNeighbours = 3;
@@ -131,7 +131,7 @@ float lawn_height_noise(glm::vec2 p);
 inline constexpr float kLawnCoverJitter = kLawnCell * 3.0f;
 glm::vec2 lawn_cover_offset(glm::vec2 p);
 // The share of a patch's blades that stand (FloraInstance::cover), by the distance to the nearest bare square's centre
-// in squares (as lawn_edge_factor) and a draw of its own for the square at `p`: between 0.25 and 0.85 beside bare
+// in squares (as lawn_edge_factor) and a draw of its own for the square at `p`: between 0.04 and 0.46 beside bare
 // ground, all of them at kLawnEdgeCells + 0.5 squares and past, so the lawn's edge frays rather than ending in rows.
 float lawn_edge_cover(float squares, glm::vec2 p);
 

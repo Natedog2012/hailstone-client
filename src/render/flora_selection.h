@@ -112,10 +112,12 @@ public:
 private:
     struct Grown {
         std::vector<assets::FloraInstance> plants;
-        std::array<std::uint32_t, 3> lawn_end{};
+        std::array<std::uint32_t, 4> lawn_end{}; // strides 8, 4, 2, 1
+        std::uint32_t omitted = 0; // fine patches discarded before the pictured plants
         bool stale = false; // drawn until grown again (regrow)
     };
-    static Grown grow_tile(const assets::ZoneFloraGrower& grower, std::uint32_t t, const CoverTest& extra, bool distant);
+    static Grown grow_tile(const assets::ZoneFloraGrower& grower, std::uint32_t t, const CoverTest& extra, bool distant,
+                           bool compact);
     void grow_tiles(const glm::vec3& camera);
     static constexpr std::size_t kGrowInFlight = 3;
 

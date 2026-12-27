@@ -72,8 +72,9 @@ std::uint32_t lawn_draw_blades(std::size_t step, float density, bool same_eye) {
 }
 
 float lawn_patch_fade(std::uint32_t patch_stride, float d) {
-    const float gone = patch_stride >= 4 ? -1.0f : patch_stride >= 2 ? kFloraReach * 2.0f : kFloraReach;
-    if (gone < 0.0f) return 1.0f;
+    if (patch_stride >= 8) return 1.0f;
+    if (patch_stride >= 4) return 1.0f - smooth(kLawnFarStart, kLawnFarEnd, d);
+    const float gone = patch_stride >= 2 ? kFloraReach * 2.0f : kFloraReach;
     return 1.0f - smooth(gone - kLawnStrideBand, gone, d);
 }
 
@@ -81,6 +82,7 @@ float lawn_patch_side(std::uint32_t patch_stride, float d) {
     float side = 1.0f;
     if (patch_stride >= 2) side += smooth(kFloraReach - kLawnStrideBand, kFloraReach, d);
     if (patch_stride >= 4) side += 2.0f * smooth(kFloraReach * 2.0f - kLawnStrideBand, kFloraReach * 2.0f, d);
+    if (patch_stride >= 8) side += 4.0f * smooth(kLawnFarStart, kLawnFarEnd, d);
     return side * assets::kLawnCell;
 }
 
@@ -97,12 +99,14 @@ Box lawn_patch_bounds(const assets::FloraInstance& patch, float side, float widt
 
 std::uint32_t lawn_stride(float d) {
     if (!(d > kFloraReach)) return 1;
+    if (d > kLawnFarEnd) return 8;
     return d > kFloraReach * 2.0f ? 4 : 2;
 }
 
 std::uint32_t lawn_patch_stride(glm::vec2 p) {
     const auto cx = static_cast<std::int64_t>(std::floor(p.x / assets::kLawnCell));
     const auto cy = static_cast<std::int64_t>(std::floor(p.y / assets::kLawnCell));
+    if ((cx & 7) == 0 && (cy & 7) == 0) return 8;
     if ((cx & 3) == 0 && (cy & 3) == 0) return 4; // two's complement: & 3 is the remainder of 4 for negatives too
     if ((cx & 1) == 0 && (cy & 1) == 0) return 2;
     return 1;

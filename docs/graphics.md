@@ -2419,7 +2419,7 @@ than 10 units above or below a plant does not bend it.
 
 Both are Hailstone's, on the Options window's sliders and the gamepad pack's Grass distance and Grass density.
 
-- **Flora Distance** (`display.flora_distance`), the reach: 400 to 1,200 units, 400 by default. Past 400 units a
+- **Flora Distance** (`display.flora_distance`), the reach: 400 to 2,400 units, 400 by default. Past 400 units a
   share of plants is kept by the square of the distance (`render::flora_keep`: a quarter at 800, a ninth at 1,200),
   the same ones each frame, so the far ring costs about what the near circle does.
 - **Grass Density** (`display.grass_density`): 25 to 300 %, 100 by default. It scales the tufts each of the lawn's
@@ -2492,11 +2492,12 @@ there.
 
 - `+green` goes by the majority of five texels round the centre (no speckle); each square goes to exactly one ground
   triangle.
-- A patch takes the colour of the ground texel at its centre. Its height wanders slowly over the zone between
+- A patch takes the ground colour at its centre. On generated EQG tiles it blends the four nearest texels,
+  clamping at the tile edge. Its height wanders slowly over the zone between
   `lawn_height`'s two values (value noise on a 48-unit lattice, `assets::lawn_height_noise`).
-- Beside bare ground (a path, a texture `+green` turns down) the lawn tapers over three squares (`lawn_edge_factor`:
-  0.55 of the height beside it) and frays: a patch keeps a quarter to 85% of its blades beside bare ground, all of
-  them three squares in (`lawn_edge_cover`).
+- Beside bare ground (a path, a texture `+green` turns down) the lawn tapers over five squares.
+  The outer row has 22% height and keeps 4% to 46% of its blades. Smooth noise varies how quickly the grass
+  thickens along the verge (`lawn_edge_factor`, `lawn_edge_cover`). Sparse patches widen less at a distance.
 - A patch with fewer than three of its eight neighbours grown (a lone tuft) is dropped.
 - A square tests cover at a spot moved off its centre by smooth noise, up to three squares (`lawn_cover_offset`), so
   bare ground under a platform does not trace its outline.
@@ -2539,7 +2540,9 @@ No lawn change happens at a line as the camera moves (`render::kLawnLods`, `lawn
 - From 90 to 250 units the shorter shoots shrink away. The central blade straightens, untwists and widens at the
   base until it matches the single triangle used beyond 250 units. Colour and light contrast soften with distance.
 - Past 400 units every second patch each way fades out over 120 units, the kept patches widening to take their
-  squares; past 800, every fourth (`lawn_patch_fade`, `lawn_patch_side`).
+  squares. Past 800, every fourth remains. Between 1,200 and 1,400 units the lawn fades to every eighth patch
+  each way (`lawn_patch_fade`, `lawn_patch_side`). Tiles grown beyond 1,200 units discard the finer two sets
+  of patches after measuring the edges. The worker restores them as the camera approaches within 1,056 units.
 - It shrinks into the ground over the reach's last fifth, with the other plants.
 
 The lawn costs about 0.4 ms a frame at the default reach (South Karana, a mid-range AMD card).
@@ -5848,7 +5851,7 @@ labels.
 | `display.vsync` | off, on, adaptive | on | present mode: immediate (else mailbox), FIFO, FIFO relaxed; FIFO when the surface lacks one |
 | `display.max_fps` | -1, 0, 10 .. 1000 | 0 | frame cap; 0 none, -1 Auto (note 3) |
 | `display.background_fps` | -1, 0, 1 .. 1000 | 30 | frame cap while another window has the focus (note 4) |
-| `display.flora_distance` | units, 400 .. 1200 | 400 | how far flora is drawn (Radial flora) |
+| `display.flora_distance` | units, 400 .. 2400 | 400 | how far flora is drawn (Radial flora) |
 | `display.grass_density` | percent, 25 .. 300 | 100 | how thick Hailstone's lawn grows (`render::lawn_lod_blades`) |
 | `display.zone_flora` | on, off | on | Hailstone's flora for zones with a rules file (Zone flora); zone load |
 | `display.texture_folder` | pack name, absolute folder, off | `textures/default` | replacement textures (Texture overrides; note 5) |

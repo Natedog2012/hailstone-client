@@ -1041,7 +1041,7 @@ local PAGES = {
       tickRow("View distance", "view_distance", function(t) return string.format("%.2fx", 1 + t * 0.25) end),
       tickRow("Far clip plane", "clip_plane", function(t) return pctText(t * 100 // 20) end),
       optionRow("Grass", "grass", "bool"),
-      optionRow("Grass distance", "flora_distance", { 400, 1200, 100, " units" }),
+      optionRow("Grass distance", "flora_distance", { 400, 2400, 100, " units" }),
       optionRow("Grass density", "grass_density", { 25, 300, 25, " %" }),
       optionRow("Tree detail distance", "tree_detail", { 50, 200, 10, " %" }),
       optionRow("Flag movement", "flag_sway", { 0, 200, 10, " %" }),

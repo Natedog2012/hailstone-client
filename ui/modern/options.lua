@@ -1112,8 +1112,8 @@ local function graphicsTab()
     end
     check("grass", "Radial Flora",
       "Grass, flowers and ferns on the newer zones' open ground, and Hailstone's grass on classic zones such as East Commonlands (/showgrass).")
-    slider("flora_distance", "Flora Distance", 400, 1200, function(v) return string.format("%d units", v) end,
-      "How far round the camera the grass is drawn. Past 400 units it thins out with distance. Further is slower.")
+    slider("flora_distance", "Flora Distance", 400, 2400, function(v) return string.format("%d units", v) end,
+      "How far round the camera the grass is drawn. Past 400 units it thins out with distance. Beyond 1,200 units grass uses wider, sparser patches. Longer distances cost more.")
     slider("grass_density", "Grass Density", 25, 300, pct,
       "How thick Hailstone's grass on the classic zones grows. Lower is sparser and faster; higher is thicker and slower.")
     check("ao", "Ambient Occlusion", "Soft contact shadows where surfaces meet (modern lighting).")
