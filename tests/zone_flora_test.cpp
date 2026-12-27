@@ -2372,12 +2372,11 @@ TEST_CASE("grass tweaks: the presets, Default first, and Custom for sliders matc
     CHECK(old.length == 100);
     CHECK(old.length_far == 100);
     CHECK(old.far_start == static_cast<int>(render::kLawnNear));
-    for (const GrassTweaks& v : {d, old}) {
-        CHECK(v.far_start == render::usual_far_start(v.full_distance));
-        CHECK(v.far_end == static_cast<int>(render::kFloraReach));
-        CHECK(v.plain_distance == app::usual_plain_distance(v.far_start));
+    CHECK(old.far_end == static_cast<int>(render::kFloraReach));
+    CHECK(old.plain_distance == app::usual_plain_distance(old.far_start));
+    {
         // The finer ones at what the lawn had before it could be set.
-        const auto tuning = app::lawn_tuning(v);
+        const auto tuning = app::lawn_tuning(old);
         const render::LawnTuning usual;
         CHECK(tuning.wide_at == usual.wide_at);
         CHECK(tuning.blade_width == usual.blade_width);
@@ -2386,12 +2385,26 @@ TEST_CASE("grass tweaks: the presets, Default first, and Custom for sliders matc
         CHECK(tuning.slope_fade_band == usual.slope_fade_band);
         CHECK(tuning.fill_per_zoom == usual.fill_per_zoom);
         CHECK(tuning.fill_zoom == usual.fill_zoom);
+    }
+    for (const GrassTweaks& v : {d, old}) {
+        // Far Start Distance is not saved until one of the two is moved, and follows the full distance till then.
+        CHECK(v.far_start == render::usual_far_start(v.full_distance));
         for (const auto& field : app::kGrassFineFields) {
             CHECK(v.*field.value >= field.least);
             CHECK(v.*field.value <= field.most);
         }
     }
-    CHECK(d.density_far == d.density);
+    // Default keeps the patches and the tufts all the way out.
+    CHECK(app::lawn_tuning(d).wide_at == render::kLawnNever);
+    CHECK(app::lawn_tuning(d).plain_at == render::kLawnNever);
+    // With nothing saved the later sliders are Default's; beside an older setting they go by that one.
+    CHECK(app::unset_density_far(std::nullopt) == d.density_far);
+    CHECK(app::unset_density_far(150) == 150);
+    CHECK(app::unset_far_end(std::nullopt, false) == d.far_end);
+    CHECK(app::unset_far_end(std::nullopt, true) == static_cast<int>(render::kFloraReach));
+    CHECK(app::unset_far_end(800, false) == 800);
+    CHECK(app::unset_plain_distance(d.far_start) == d.plain_distance);
+    CHECK(app::unset_plain_distance(261) == app::usual_plain_distance(261));
     CHECK(old.full_distance == static_cast<int>(render::kLawnFull));
     CHECK(old.slope_limit == kRulesSlope);
     CHECK(old.slope_thickness == 0);

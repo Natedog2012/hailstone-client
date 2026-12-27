@@ -133,7 +133,7 @@ inline int moss_grass_height(int percent) { return percent < kMinMossHeight ? kM
 struct LawnLook {
     // How far the blades lean with the slope, by its steepness (lawn_slope_angle, shaders/lawn_shape.glsl): 0 upright
     // whatever the ground; over 0 uphill, closer to lying along the ground the steeper it is; under 0 downhill. None on
-    // ground up to 20 degrees. Upright blades on a steep slope show an eye over it only their tips
+    // ground up to LawnTuning::slope_start. Upright blades on a steep slope show an eye over it only their tips
     // and the ground between.
     float lean = 1.0f;
     // How much more grass a slope gets: 0 none; 1 makes up for a square seen from above having more ground the steeper

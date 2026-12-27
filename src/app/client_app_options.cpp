@@ -1347,8 +1347,10 @@ void ClientApp::apply_settings() {
     // What is not set is the Default preset's (app/grass_tweaks.h).
     constexpr GrassTweaks grass;
     grass_density_ = render::grass_density_percent(config_.get_int("display.grass_density", grass.density));
+    const auto saved = [&](const char* key, int now) { return config_.get(key) ? std::optional<int>(now) : std::nullopt; };
     // Saved before there were two: one density was both.
-    grass_density_far_ = render::grass_far_density_percent(config_.get_int("display.grass_density_far", grass_density_));
+    grass_density_far_ = render::grass_far_density_percent(
+        config_.get_int("display.grass_density_far", unset_density_far(saved("display.grass_density", grass_density_))));
     saved_lawn_look_ = {.lean = static_cast<float>(grass.lean) / 100.0f,
                         .thicken = static_cast<float>(grass.slope_thickness) / 100.0f,
                         .face = static_cast<float>(grass.face) / 100.0f,
@@ -1376,10 +1378,12 @@ void ClientApp::apply_settings() {
     grass_far_start_ = render::grass_far_start(
         config_.get_int("display.grass_far_start", render::usual_far_start(grass_full_distance_)));
     // Before it had a slider it was as far as the other plants.
-    grass_far_end_ = render::grass_far_end(config_.get_int("display.grass_far_end", static_cast<int>(std::lround(flora_reach_))));
+    grass_far_end_ = render::grass_far_end(config_.get_int(
+        "display.grass_far_end",
+        unset_far_end(saved("display.flora_distance", static_cast<int>(std::lround(flora_reach_))), small)));
     for (const auto& field : kGrassFineFields) {
         // Unset, the flat blades follow Far Start Distance, as they did.
-        const int usual = field.option == "grass_plain_distance" ? usual_plain_distance(grass_far_start_) : grass.*field.value;
+        const int usual = field.option == "grass_plain_distance" ? unset_plain_distance(grass_far_start_) : grass.*field.value;
         grass_fine_.*field.value =
             std::clamp(config_.get_int("display." + std::string(field.option), usual), field.least, field.most);
     }

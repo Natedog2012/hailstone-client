@@ -1174,7 +1174,7 @@ local function graphicsTab()
     local tweaks = API.settings.OptionChoices("grass_tweaks")
     if tweaks ~= nil and #tweaks > 0 then
       combo("grass_tweaks", "Grass Preset", tweaks,
-        "Sets the sliders of all four Grass groups together, all but Flora Distance. Default is full, thick grass. Old is as much grass as there was before these sliders, which is faster. Moving a slider makes it Custom, and choosing Custom later brings your own settings back.")
+        "Sets the sliders of all four Grass groups together, all but Flora Distance. Default is thick, tall grass near you that thins further out. Old is as much grass as there was before these sliders, which is faster. Moving a slider makes it Custom, and choosing Custom later brings your own settings back.")
       if API.settings.Option("grass_slope_waits") == 1 then applyNote("where the grass grows") end
     end
     check("grass", "Radial Flora",
@@ -1203,7 +1203,7 @@ local function graphicsTab()
     slider("grass_slope_thickness", "Slope Thickness", 0, 1000, pct,
       "How much more of Hailstone's grass grows on slopes, so they look covered: a little from Slope Start Angle, steadily more the steeper the ground. It adds to what the close and far Grass Density grow. 0% is none; higher is thicker and slower.")
     slider("grass_lean", "Slope Lean", -300, 300, pct,
-      "How far the blades of Hailstone's grass lean on slopes. It starts at Slope Start Angle and goes by the slope: the steeper, the closer they lie to it. Over 0% they lean uphill, under 0% they hang downhill, and 0% is upright. 100% is the normal lean.")
+      "How far the blades of Hailstone's grass lean on slopes. It starts at Slope Start Angle and goes by the slope: the steeper, the closer they lie to it. Over 0% they lean uphill, under 0% they hang downhill, and 0% is upright.")
     if API.settings.Option("grass_fade_amount") ~= 0 then
       slider("grass_slope_fade", "Slope Fade Distance", 0, 1000, units,
         "How far from your character the grass that Slope Thickness adds stays at full height. It shrinks away over Slope Fade Length past that. Higher is slower.")

@@ -17,31 +17,31 @@ namespace hailstone::app {
 
 // The sliders a preset sets, as the display.grass_* keys save them. Flora Distance is not among them.
 struct GrassTweaks {
-    int density = 199;         // percent
-    int full_distance = 116;   // units
+    int density = 202;         // percent
+    int full_distance = 40;    // units
     int slope_limit = 70;      // degrees
-    int slope_thickness = 145; // percent
+    int slope_thickness = 1000; // percent
     int slope_fade = 106;      // units
-    int lean = 100;            // percent, uphill; under 0 downhill
-    int fill = 86;             // percent
-    int fill_angle = 61;       // degrees
+    int lean = -69;            // percent, uphill; under 0 downhill
+    int fill = 74;             // percent
+    int fill_angle = 22;       // degrees
     int face = 100;            // percent
-    int moss_height = 60;      // percent
+    int moss_height = 100;     // percent
     int fade_amount = 100;     // percent
-    int fade_length = 20;      // percent of Far End Distance, and of Flora Distance for the other plants
-    int density_far = 199;     // percent
-    int far_start = 261;       // units
-    int far_end = 400;         // units
-    int length = 100;          // percent
-    int length_far = 100;      // percent
+    int fade_length = 0;       // percent of Far End Distance, and of Flora Distance for the other plants
+    int density_far = 62;      // percent
+    int far_start = 90;        // units
+    int far_end = 647;         // units
+    int length = 144;          // percent
+    int length_far = 200;      // percent
     // The finer ones (kGrassFineFields, lawn_tuning).
-    int wide_squares = 1;      // 0 off
+    int wide_squares = 0;      // 0 off
     int wide_start = 280;      // units
-    int far_plain = 1;         // 0 off
-    int plain_distance = 725;  // units
+    int far_plain = 0;         // 0 off
+    int plain_distance = 497;  // units
     int blade_width = 100;     // percent
-    int far_widening = 100;    // percent
-    int slope_start = 20;      // degrees
+    int far_widening = 101;    // percent
+    int slope_start = 45;      // degrees
     int slope_fade_length = 120;// units
     int fill_size = 100;       // percent
     int fill_zoom = 16;        // units
@@ -104,6 +104,16 @@ inline constexpr std::array<GrassFineField, 10> kGrassFineFields{{
 // Where the far grass has turned into single flat blades unless set, for a Far Start Distance of `far_start`.
 inline int usual_plain_distance(int far_start) {
     return far_start * static_cast<int>(render::kLawnMid) / static_cast<int>(render::kLawnNear);
+}
+// What a slider added later takes while it is not saved. With nothing saved each is the Default preset's; beside an older
+// setting that did its work before, it goes by that one.
+inline int unset_density_far(std::optional<int> density) { return density.value_or(GrassTweaks{}.density_far); }
+// `small`: a computer found Low or Medium, which keeps the lawn as short as the other plants.
+inline int unset_far_end(std::optional<int> flora_distance, bool small) {
+    return flora_distance.value_or(small ? static_cast<int>(render::kFloraReach) : GrassTweaks{}.far_end);
+}
+inline int unset_plain_distance(int far_start) {
+    return far_start == GrassTweaks{}.far_start ? GrassTweaks{}.plain_distance : usual_plain_distance(far_start);
 }
 // What they set in the renderer.
 inline render::LawnTuning lawn_tuning(const GrassTweaks& v) {
