@@ -2628,7 +2628,8 @@ there.
 - Only open ground of another kind does this, in stock zones and native worlds: some within a step or two of the lawn's height there, not steeper than 80
   degrees, nothing over it. Against a wall, a platform or an object, and where the ground ends, the lawn stands whole.
 - A patch with fewer than three of its eight neighbours grown (a lone tuft) is dropped.
-- A square tests cover at a spot moved off its centre by smooth noise, up to three squares (`lawn_cover_offset`), so
+- A square under the terrain stays bare only if a spot moved off its centre by smooth noise, up to three squares
+  (`lawn_cover_offset`), is under it too: grass reaches in unevenly, and open ground beside a ramp keeps its own. So the
   bare ground under a platform does not trace its outline. On a slope the terrain has to lie further over that spot,
   so the next rise of steep, uneven ground does not count as a roof.
 

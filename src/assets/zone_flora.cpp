@@ -1329,9 +1329,10 @@ bool square_is_open(const ZoneFloraGrower::Data& d, const ZoneFloraGrower::Piece
         const glm::vec2 off = lawn_cover_offset(q);
         const glm::vec3 at(glm::vec2(p) + off, p.z + glm::dot(off, lie) + (0.5f + 0.75f * glm::length(lie)) * glm::length(off));
         const bool under_cover =
-            d.cover->covered(at, true, false) ||
+            // Only a square that is itself under the terrain: the offset alone would clear open ground beside a ramp.
+            (d.cover->covered(at, true, false) && d.cover->covered(p, true, false)) ||
             // A floor laid over the ground lower than the blades are tall (a path's tiles over the grass): they
-            // would show through it, so the square's centre asks, without the offset.
+            // would show through it, so the square's centre alone asks.
             d.cover->covered(p, true, false, d.rules.lawn_max) ||
             // Under an object by the centre itself: an object is small beside the offset (a campfire is some
             // ten units across), which would scatter its bare ground.

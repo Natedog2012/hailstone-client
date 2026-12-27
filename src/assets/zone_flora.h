@@ -144,9 +144,10 @@ inline constexpr float kLawnNoiseCell = 48.0f;
 // The lawn's height at a spot (0..1 between lawn_height's min and max): smooth value noise over the world, so the
 // carpet rises and falls gently rather than patch by patch.
 float lawn_height_noise(glm::vec2 p);
-// The lawn under cover (a platform, a bridge, a roof) does not trace the cover's outline: a square asks whether it is
-// covered at a spot moved off its centre by lawn_cover_offset, which wanders smoothly over the world by up to
-// kLawnCoverJitter units, so the bare ground's edge under a straight platform wobbles in and out.
+// The lawn under cover (a platform, a bridge, a roof) does not trace the cover's outline: a covered square stays bare
+// only if a spot moved off its centre by lawn_cover_offset, which wanders smoothly over the world by up to
+// kLawnCoverJitter units, is covered too. So the grass reaches in under a straight platform by more here and less there,
+// and the open ground beside it keeps its grass.
 inline constexpr float kLawnCoverJitter = kLawnCell * 3.0f;
 glm::vec2 lawn_cover_offset(glm::vec2 p);
 // The share of a patch's blades that stand (FloraInstance::cover), by the distance to the nearest bare square's centre

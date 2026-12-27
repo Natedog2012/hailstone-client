@@ -1063,7 +1063,7 @@ TEST_CASE("zone flora: the lawn tapers where it meets bare ground") {
 
 TEST_CASE("zone flora: the lawn's edge under a platform wobbles, and its edges fray") {
     // Ground of 256 units, a platform 20 units over its left half (x < 0): no straight line of bare ground under the
-    // platform's straight edge, but one that wanders either side of it by up to kLawnCoverJitter.
+    // platform's straight edge, but one that wanders in under it by up to kLawnCoverJitter. The open ground beside it is all grown.
     Zone zone;
     zone.terrain.push_back(square("grass.bmp", 256.0f));
     for (auto& v : zone.terrain[0].vertices) v.position -= glm::vec3(128.0f, 128.0f, 0.0f);
@@ -1093,8 +1093,8 @@ TEST_CASE("zone flora: the lawn's edge under a platform wobbles, and its edges f
         hi = std::max(hi, x);
     }
     CHECK(lo < -kLawnCell);         // in under the platform somewhere
-    CHECK(hi > 2.0f * kLawnCell);   // short of it elsewhere
-    CHECK(hi < kLawnCoverJitter + 2.0f * kLawnCell);
+    CHECK(hi > lo + 2.0f * kLawnCell); // by less elsewhere
+    CHECK(hi < kLawnCell);          // never short of the platform's edge
 
     // The offset stays within its bound and wanders smoothly.
     for (float x = -300.0f; x < 300.0f; x += 3.7f) {
