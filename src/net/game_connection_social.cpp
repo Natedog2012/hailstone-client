@@ -443,6 +443,9 @@ void GameConnection::send_command(const std::string& typed) {
             return;
         if (word == "/chattabs" && client_commands_ && client_commands_("Hailstone_chattabs", std::string(rest)))
             return;
+        if (word == "/settingsprofiles" && client_commands_ &&
+            client_commands_("Hailstone_settingsprofiles", std::string(rest)))
+            return;
         if (word == "/import" && client_commands_ && client_commands_("Hailstone_import", std::string(rest)))
             return;
         if (word == "/layoutprofiles" && client_commands_ && client_commands_("Hailstone_layoutprofiles", std::string(rest)))

@@ -761,6 +761,7 @@ void ClientApp::leave_character() {
         actions_ui_->hot_buttons().reset_pages();
     }
     layout_for_.clear(); // Even the same character gets a new connection and needs its window visibility restored.
+    close_settings_profiles(true);
     ui_character_dir_.clear();
     ui_host_.nameplate_settings.open({});
     native_nameplates_.reset();

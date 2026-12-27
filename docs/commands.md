@@ -201,6 +201,7 @@ number is a name.
 | `/copylayout <mode> [source]` | Copy the window layout for a mode such as `Windowed` or `1920x1080`. Use a character name or a bare file name beside the current layout file. |
 | `/copylayout <mode> <character> nameplates` | Copy the selected character's window layout and saved custom nameplates, including their named nameplate profiles. If the name matches more than one character, use the Copy Layout window to select the source's world. |
 | `/layoutprofiles` | Open Layout Profiles to save a named setup, preview its saved window size and contents, apply it to the active character, or undo the last apply. |
+| `/settingsprofiles` | Open [Settings Profiles](layout.md#settings-profiles) to compare, save, copy, share or import selected character settings and manage local triggers. |
 | `/import` | Import a character's INI settings and legacy client preferences from the configured game data folder. Choose **Import all** or **Preview import** to exclude individual settings. Replacements require explicit confirmation. |
 | `/fontface <name>` | The UI font: a family of the system's font folders or of Hailstone's own `fonts/` (Roboto). |
 | `/viewport reset`, `/viewport <x> <y> <w> <h> [scale]` | The 3D view's area on screen. |

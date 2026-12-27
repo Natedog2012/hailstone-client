@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Save and share selected character settings with `/settingsprofiles`. Compare another character's settings, copy individual values or groups, preview a share code, and undo the last apply. Optional triggers can ask on login or group and raid changes, or apply approved audio and visual settings automatically.
 - Hailstone can load native `.hszone` worlds with tiled ground, GLB scenery and actors, maps and ambient sound. Existing S3D and EQG zones keep their own terrain, models, sound and maps.
 - Vulkan draws distant trees in dense EQG forests with fewer triangles while preserving nearby foliage and wind.
 - In native worlds, modern grass grows in uneven swaths with warmer straw colours on dry ground.
