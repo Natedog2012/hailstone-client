@@ -1173,9 +1173,21 @@ are sized against the limits for the full descriptor layout and the available up
 Previews start with smaller buffers, grow on demand and use the same sampled-image binding after a resize.
 
 A swapchain replacement keeps the current format whenever possible. Where swapchain maintenance is supported,
-each image has a presentation fence. Otherwise the old presentation semaphores survive
+each image has a presentation fence. Without swapchain maintenance, the old presentation semaphores survive
 until a replacement image has been presented, acquired again and its acquire wait completed. Consecutive
-resizes carry that obligation forward. A new format or a lost surface rebuilds all consumers together.
+resizes carry that obligation forward. When a cached fence is reused before it has signalled, the wait is
+bounded to one second: a timeout, or an OUT_OF_DATE fence that has not signalled, gives that present a fresh
+fence and the old one stays with the chain until it signals. An OUT_OF_DATE present can leave its fence
+unsignalled on some drivers,
+so a retired chain with such a fence, or with an unsignalled older fence, is quarantined and polled without
+blocking replacements until all its fences signal; other retired chains wait until every fence signals. At
+final teardown, after `VkContext::destroy()` has waited for the device to be idle or lost, ordinary pending
+presentation fences, including ordinary older fences replaced on reuse, are awaited without limit, logging
+once after two seconds. Only OUT_OF_DATE fences (also replaced ones) are not waited for: their handles, the
+semaphores and the swapchain are destroyed explicitly before the device and surface, since all device objects
+must be gone before `vkDestroyDevice`. That is a deliberate exception to the Vulkan rule against destroying an
+in-use fence, made only because some drivers never signal an OUT_OF_DATE fence; during play nothing is
+destroyed while a fence is unsignalled. A new format or a lost surface rebuilds all consumers together.
 If an external upscaler fails, the current scene still supplies the picture. History is reset and that frame
 skips generation.
 
@@ -1791,10 +1803,14 @@ What a frame in flight (or an upload) may still use goes to `VkContext::retire`,
 done (`render/retire_queue.h`); the UI's textures take one more frame. A `ZoneRenderer` is let go this way, so freeing
 it does not stall the frame.
 
-A replacement uses the same framebuffer size checked before handing off `oldSwapchain`. Retired chains wait for
-presentation fences or for a replacement's presented image to be acquired again and its submission completed.
+A replacement uses the same framebuffer size checked before handing off `oldSwapchain`. Before rebuilding it
+waits only for the frame fences of the two frames in flight, at most a second each: a timeout skips the frame
+with the old swapchain still in place, and uploads in flight are not waited for. Retired chains wait for
+presentation fences, including any older fence replaced on reuse, or for a replacement's presented image to be
+acquired again and its submission completed. A retired chain with an unsignalled older fence is quarantined too.
+An OUT_OF_DATE presentation fence is only polled, and its chain is quarantined instead of holding up others.
 After three pending replacements the window size and presentation options must hold for four polls before another
-rebuild. If twelve chains still cannot retire after waiting for the GPU, the client restarts the renderer through
+rebuild. More than twelve quarantined chains, or twelve chains waiting to retire, restart the renderer through
 the surface recovery path. A graphics queue wait alone cannot prove presentation has finished.
 
 The ImGui textures (`src/ui/imgui_vk_textures.h`: UI art, icon sheets, browser tabs) come from the client's own
