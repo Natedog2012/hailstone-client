@@ -1,8 +1,9 @@
 #pragma once
 
 // Hailstone's Grass presets (the Options window's Grass group; docs/graphics.md "Zone flora"): one choice that sets the
-// grass sliders together, as app/light_tweaks.h does the light's. "Default" is each slider's default, "Old" the amount
-// of grass there was before the sliders came. Sliders that match no preset show as Custom.
+// grass sliders together, as app/light_tweaks.h does the light's. "Default" is each slider's default: a slider that is
+// not saved has its value, so whoever is on Default follows a later one (follow_default_grass). "Old" is the amount of
+// grass there was before the sliders came. Sliders that match no preset show as Custom.
 
 #include <array>
 #include <charconv>
@@ -11,6 +12,7 @@
 #include <string>
 #include <string_view>
 
+#include "core/config.h"
 #include "render/flora_rules.h"
 
 namespace hailstone::app {
@@ -101,20 +103,7 @@ inline constexpr std::array<GrassFineField, 10> kGrassFineFields{{
     {"grass_fill_size", &GrassTweaks::fill_size, 25, 400},
     {"grass_fill_zoom", &GrassTweaks::fill_zoom, 1, 60},
 }};
-// Where the far grass has turned into single flat blades unless set, for a Far Start Distance of `far_start`.
-inline int usual_plain_distance(int far_start) {
-    return far_start * static_cast<int>(render::kLawnMid) / static_cast<int>(render::kLawnNear);
-}
-// What a slider added later takes while it is not saved. With nothing saved each is the Default preset's; beside an older
-// setting that did its work before, it goes by that one.
-inline int unset_density_far(std::optional<int> density) { return density.value_or(GrassTweaks{}.density_far); }
-// `small`: a computer found Low or Medium, which keeps the lawn as short as the other plants.
-inline int unset_far_end(std::optional<int> flora_distance, bool small) {
-    return flora_distance.value_or(small ? static_cast<int>(render::kFloraReach) : GrassTweaks{}.far_end);
-}
-inline int unset_plain_distance(int far_start) {
-    return far_start == GrassTweaks{}.far_start ? GrassTweaks{}.plain_distance : usual_plain_distance(far_start);
-}
+
 // What they set in the renderer.
 inline render::LawnTuning lawn_tuning(const GrassTweaks& v) {
     const auto of = [](int n) { return static_cast<float>(n); };
@@ -145,6 +134,22 @@ inline std::size_t grass_tweak_preset(const GrassTweaks& values) {
     for (std::size_t i = 0; i < kGrassTweakPresets.size(); ++i)
         if (kGrassTweakPresets[i].values == values) return i;
     return kGrassTweakPresets.size();
+}
+
+// Whether hailstone.ini (or the character's file) has a grass slider of its own.
+inline bool any_grass_saved(const Config& config) {
+    for (const auto& field : kGrassTweakFields)
+        if (config.get("display." + std::string(field.option))) return true;
+    return false;
+}
+// Takes the saved sliders away, all of them or only those at Default's value, so they are Default's: this version's and
+// a later one's.
+inline void follow_default_grass(Config& config, bool only_equal = false) {
+    for (const auto& field : kGrassTweakFields) {
+        const std::string key = "display." + std::string(field.option);
+        const auto value = config.get(key);
+        if (value && (!only_equal || *value == std::to_string(GrassTweaks{}.*field.value))) config.erase(key);
+    }
 }
 
 // The player's own sliders, kept while a preset is on (display.grass_custom): kGrassTweakFields' values, spaced. A

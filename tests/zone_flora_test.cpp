@@ -1524,7 +1524,6 @@ TEST_CASE("lawn: Far Start Distance is where it has thinned out, and Far End Dis
     CHECK(drawn() == 1); // from the player, not the camera
     selection.set_far_end(render::kMaxFloraReach);
     CHECK(drawn() == 4);
-    CHECK(render::usual_far_start(40) == static_cast<int>(render::kLawnNear));
     CHECK(render::grass_far_start(0) == render::kMinFarStart);
     CHECK(render::grass_far_start(9999) == render::kMaxFarStart);
     CHECK(render::grass_far_end(0) == render::kMinFarEnd);
@@ -2478,7 +2477,6 @@ TEST_CASE("grass tweaks: the presets, Default first, and Custom for sliders matc
     CHECK(old.length_far == 100);
     CHECK(old.far_start == static_cast<int>(render::kLawnNear));
     CHECK(old.far_end == static_cast<int>(render::kFloraReach));
-    CHECK(old.plain_distance == app::usual_plain_distance(old.far_start));
     {
         // The finer ones at what the lawn had before it could be set.
         const auto tuning = app::lawn_tuning(old);
@@ -2492,8 +2490,6 @@ TEST_CASE("grass tweaks: the presets, Default first, and Custom for sliders matc
         CHECK(tuning.fill_zoom == usual.fill_zoom);
     }
     for (const GrassTweaks& v : {d, old}) {
-        // Far Start Distance is not saved until one of the two is moved, and follows the full distance till then.
-        CHECK(v.far_start == render::usual_far_start(v.full_distance));
         for (const auto& field : app::kGrassFineFields) {
             CHECK(v.*field.value >= field.least);
             CHECK(v.*field.value <= field.most);
@@ -2502,14 +2498,6 @@ TEST_CASE("grass tweaks: the presets, Default first, and Custom for sliders matc
     // Default keeps the patches and the tufts all the way out.
     CHECK(app::lawn_tuning(d).wide_at == render::kLawnNever);
     CHECK(app::lawn_tuning(d).plain_at == render::kLawnNever);
-    // With nothing saved the later sliders are Default's; beside an older setting they go by that one.
-    CHECK(app::unset_density_far(std::nullopt) == d.density_far);
-    CHECK(app::unset_density_far(150) == 150);
-    CHECK(app::unset_far_end(std::nullopt, false) == d.far_end);
-    CHECK(app::unset_far_end(std::nullopt, true) == static_cast<int>(render::kFloraReach));
-    CHECK(app::unset_far_end(800, false) == 800);
-    CHECK(app::unset_plain_distance(d.far_start) == d.plain_distance);
-    CHECK(app::unset_plain_distance(261) == app::usual_plain_distance(261));
     CHECK(old.full_distance == static_cast<int>(render::kLawnFull));
     CHECK(old.slope_limit == kRulesSlope);
     CHECK(old.slope_thickness == 0);
@@ -2570,6 +2558,44 @@ TEST_CASE("grass tweaks: the presets, Default first, and Custom for sliders matc
             CHECK(lua.find("\"" + std::string(field.option) + "\"") != std::string::npos);
         }
     }
+}
+
+TEST_CASE("lawn: whoever is on the Default preset follows it, and a slider moved keeps its number") {
+    using app::GrassTweaks;
+    const auto key = [](std::string_view option) { return "display." + std::string(option); };
+    const auto save = [&](Config& c, const GrassTweaks& v) {
+        for (const auto& field : app::kGrassTweakFields) c.set_int(key(field.option), v.*field.value);
+    };
+    Config c;
+    CHECK_FALSE(app::any_grass_saved(c));
+    c.set_int("display.flora_distance", 800); // not one of them
+    CHECK_FALSE(app::any_grass_saved(c));
+    save(c, GrassTweaks{});
+    CHECK(app::any_grass_saved(c));
+    app::follow_default_grass(c);
+    CHECK_FALSE(app::any_grass_saved(c));
+    CHECK(c.get_int("display.flora_distance", 0) == 800);
+    // The player's own again: only the one that differs stays saved.
+    GrassTweaks moved;
+    moved.density += 5;
+    save(c, moved);
+    app::follow_default_grass(c, true);
+    for (const auto& field : app::kGrassTweakFields) CHECK(c.get(key(field.option)).has_value() == (field.option == "grass_density"));
+    CHECK(c.get_int("display.grass_density", 0) == moved.density);
+
+    // In a character's file too: hailstone.ini's own numbers do not come back at the next entry.
+    test::ScratchDir dir("grass_default");
+    Config shared;
+    save(shared, moved);
+    const auto file = dir.path() / "hero.ini";
+    REQUIRE(shared.attach_character(file));
+    app::follow_default_grass(shared);
+    CHECK_FALSE(app::any_grass_saved(shared));
+    REQUIRE(shared.save_now(dir.path() / "hailstone.ini"));
+    shared.detach_character();
+    CHECK(app::any_grass_saved(shared));
+    REQUIRE(shared.attach_character(file));
+    CHECK_FALSE(app::any_grass_saved(shared));
 }
 
 TEST_CASE("zone flora: the lawn fills a bare square or two, and leaves paths, wider patches and covered squares bare") {

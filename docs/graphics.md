@@ -2461,14 +2461,14 @@ Close, Far Start Distance the Start Distance under Grass - Far, and so on.
   out. The far levels never hold more than the first, so the lawn only thins with distance, as gradually at any two
   densities. Blades keep their width near the player: less is sparser and cheaper, more thicker and dearer. Further out
   they widen as fewer stand, by the distance alone (`lawn_widening`: 1.75 times at the 16, 2.3 at the 9), so a low far
-  density is sparser and not coarser. At 0 % the lawn ends at Far Start Distance, and the squares past that are not drawn. Other plants are not changed. Where only `display.grass_density` is saved it is both (`app::unset_density_far`).
+  density is sparser and not coarser. At 0 % the lawn ends at Far Start Distance, and the squares past that are not drawn. Other plants are not changed.
 - **Close Grass Distance** (`display.grass_full_distance`): 40 to 200 units, 40 by default. The lawn stands whole that far
   from the player.
 - **Far Start Distance** (`display.grass_far_start`): 50 to 600 units, 90 by default and at least 10 past the full
   distance. Where the lawn has thinned to the first far level; it reaches the second at 2.8 times as far
-  (`FloraSelection::past`; "the lawn's distance levels"). Not saved, it is 2.25 times the full distance.
-- **Far End Distance** (`display.grass_far_end`): 50 to 2,400 units, 647 by default (not saved, it is Flora Distance where
-  that is saved, which it followed before, and 400 on Low and Medium computers; `app::unset_far_end`). Where the lawn stops, from the player, shrinking away by Fade Out Amount and Length.
+  (`FloraSelection::past`; "the lawn's distance levels").
+- **Far End Distance** (`display.grass_far_end`): 50 to 2,400 units, 647 by default,
+  and 400 where the graphics tier is Low or Medium (`render/graphics_tier.cpp`). Where the lawn stops, from the player, shrinking away by Fade Out Amount and Length.
 - **Close Grass Length** (`display.grass_length`) and **Far Grass Length** (`display.grass_length_far`): 25 to 200 % of
   the height the zone's rules give the lawn, 109 and 147 by default. The first holds to Close Grass Distance, the second from Far
   Start Distance, evenly between (`render::lawn_length`). Moss Grass Height comes on top.
@@ -2478,7 +2478,7 @@ The numbers behind those (`app::kGrassFineFields`, `render::LawnTuning`), for te
 - **Wide Squares** (`display.grass_wide_squares`, off) and **Wide Squares Start** (`display.grass_wide_start`, 50 to
   1,100 units, 280): whether and where the far lawn draws fewer, wider squares (`lawn_patch_fade`, `lawn_patch_side`). Past 1,200 units it does either way.
 - **Flat Blades** (`display.grass_far_plain`, off) and **Flat Blades Distance** (`display.grass_plain_distance`, 60 to
-  1,700 units, 497; not saved, 2.8 times a Far Start Distance other than the default): whether and by where the lawn thins to its last level, single
+  1,700 units, 497): whether and by where the lawn thins to its last level, single
   flat triangles.
 - **Blade Width** (`display.grass_blade_width`, 25 to 300 %) and **Blade Widening** (`display.grass_far_widening`, 0 to
   200 % of `lawn_widening`'s, 101).
@@ -2489,7 +2489,11 @@ The numbers behind those (`app::kGrassFineFields`, `render::LawnTuning`), for te
 
 **Grass Preset** (display option `grass_tweaks`; `app/grass_tweaks.h`) sets the grass sliders together, all but Flora
 Distance. It shows the first preset they match, or Custom. A preset chosen over custom sliders keeps those in
-`display.grass_custom`, and choosing Custom brings them back. Default is what a slider never moved has.
+`display.grass_custom`, and choosing Custom brings them back.
+Default is what a slider that is not saved has, and choosing it takes the saved ones away rather than saving its numbers
+(`app::follow_default_grass`). So a later version's Default reaches everyone on it, and the sliders a Custom player never
+moved. Saved numbers that are all Default's count as Default. Low and Medium save their own densities, full distance and
+far end (`render::complete_tier_grass` adds the later ones for a computer found before they existed).
 
 | | Default | Old |
 |---|---|---|
@@ -6087,7 +6091,7 @@ labels.
 | `display.background_fps` | -1, 0, 1 .. 1000 | 30 | frame cap while another window has the focus (note 4) |
 | `display.flora_distance` | units, 400 .. 2400 | 400 | how far the plants but the lawn are drawn (Radial flora) |
 | `display.grass_density` | percent, 25 .. 300 | 114 | how thick Hailstone's lawn grows near the player (`render::lawn_lod_blades`) |
-| `display.grass_density_far` | percent, 0 .. 300 | `display.grass_density`, else 87 | how thick it is where it has thinned out (Far Grass Density) |
+| `display.grass_density_far` | percent, 0 .. 300 | 87 | how thick it is where it has thinned out (Far Grass Density) |
 | `display.grass_full_distance` | units, 40 .. 200 | 40 | how far the lawn stands whole before it thins (`FloraSelection::set_full_distance`) |
 | `display.grass_slope_limit` | degrees, 45 .. 90 | 70 | the steepest ground that grows grass (Slope Limit): 45 each rules file's own `max_slope`, more in its place; taken when the zone loads, or by Apply |
 | `display.grass_lean` | percent, -300 .. 300 | -69 | how far the lawn's blades lean uphill with the slope, under 0 downhill (Slope Lean; `render::LawnLook`) |
@@ -6096,8 +6100,8 @@ labels.
 | `display.grass_fade_length` | percent, 0 .. 100 | 0 | how much of Far End Distance (Flora Distance for other plants) the fade takes (Fade Out Length) |
 | `display.grass_slope_fade` | units, 0 .. 1000 | 106 | how far from the player the grass Slope Thickness adds stands whole, gone 120 units past it (Slope Fade Distance; `render::lawn_layer_fade`) |
 | `display.grass_moss_height` | percent, 25 .. 100 | 100 | how tall the lawn stands on mapped moss (Moss Grass Height; `FloraInstance::moss`) |
-| `display.grass_far_start` | units, 50 .. 600 | 2.25 x the full distance | where the lawn has thinned to its far density (Far Start Distance) |
-| `display.grass_far_end` | units, 50 .. 2400 | Flora Distance where saved, else 647 (400 on Low and Medium) | how far from the player the lawn is drawn (Far End Distance) |
+| `display.grass_far_start` | units, 50 .. 600 | 90 | where the lawn has thinned to its far density (Far Start Distance) |
+| `display.grass_far_end` | units, 50 .. 2400 | 647 (Low and Medium save 400) | how far from the player the lawn is drawn (Far End Distance) |
 | `display.grass_wide_squares` .. `display.grass_fill_zoom` | see there | see there | the ten finer grass numbers (Radial flora: distance and density) |
 | `display.grass_length` | percent, 25 .. 200 | 109 | how tall the lawn stands near the player (Close Grass Length) |
 | `display.grass_length_far` | percent, 25 .. 200 | 147 | the same from Far Start Distance on (Far Grass Length) |

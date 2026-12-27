@@ -1618,10 +1618,7 @@ bool ClientApp::set_display_option(std::string_view name, int value) {
     if (name == "grass_full_distance" || name == "grass_far_start") {
         if (name == "grass_full_distance") grass_full_distance_ = render::grass_full_distance(value);
         else grass_far_start_ = render::grass_far_start(value);
-        // Both: a far one not saved would follow the full one at the next start.
-        config_.set_int("display.grass_full_distance", grass_full_distance_);
-        config_.set_int("display.grass_far_start", grass_far_start_);
-        config_.set_int("display.grass_plain_distance", grass_fine_.plain_distance);
+        config_.set_int("display." + std::string(name), name == "grass_full_distance" ? grass_full_distance_ : grass_far_start_);
         save_config_soon();
         return true;
     }
@@ -1641,9 +1638,7 @@ bool ClientApp::set_display_option(std::string_view name, int value) {
     if (name == "grass_density" || name == "grass_density_far") {
         if (name == "grass_density") grass_density_ = render::grass_density_percent(value);
         else grass_density_far_ = render::grass_far_density_percent(value);
-        // Both: a far one not saved would follow the full one at the next start.
-        config_.set_int("display.grass_density", grass_density_);
-        config_.set_int("display.grass_density_far", grass_density_far_);
+        config_.set_int("display." + std::string(name), name == "grass_density" ? grass_density_ : grass_density_far_);
         save_config_soon();
         return true;
     }

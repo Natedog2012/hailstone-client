@@ -47,12 +47,10 @@ inline int grass_full_distance(int units) {
     return units < static_cast<int>(kLawnFull) ? static_cast<int>(kLawnFull)
            : units > static_cast<int>(kMaxLawnFull) ? static_cast<int>(kMaxLawnFull) : units;
 }
-// Far Start Distance's bounds, and where it lies unless set: as far past `full` as kLawnNear is past kLawnFull. The lawn
-// takes at least kFarStartGap units to thin.
+// Far Start Distance's bounds. The lawn takes at least kFarStartGap units to thin.
 inline constexpr int kMinFarStart = 50, kMaxFarStart = 600;
 inline constexpr float kFarStartGap = 10.0f;
 inline int grass_far_start(int units) { return units < kMinFarStart ? kMinFarStart : units > kMaxFarStart ? kMaxFarStart : units; }
-inline int usual_far_start(int full) { return full * static_cast<int>(kLawnNear) / static_cast<int>(kLawnFull); }
 // Far End Distance (display.grass_far_end, units): how far from the player the lawn is drawn, up to kMaxFloraReach. Flora
 // Distance is the other plants'.
 inline constexpr int kMinFarEnd = 50;
