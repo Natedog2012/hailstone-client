@@ -28,6 +28,7 @@
 #include "assets/eqg.h"
 #include "assets/flora.h"
 #include "assets/model_overrides.h"
+#include "assets/native_zone.h"
 #include "assets/texture.h"
 #include "assets/wld.h"
 #include "assets/wld_detail.h"
@@ -37,6 +38,7 @@
 #include "core/asset_folder.h"
 #include "core/byte_io.h"
 #include "core/game_dir.h"
+#include "core/native_world.h"
 #include "core/log.h"
 #include "platform/paths.h"
 #include "core/profile.h"
@@ -1345,6 +1347,15 @@ Zone load_zone(const GameDir& game, std::string_view name, const ZoneLoadCancel&
     if (lname.starts_with(kSelectSceneZone))
         if (const auto folder = select_scene_folder(lname, platform::select_scenes_dir()); !folder.empty())
             return load_client_scene(folder, lname, cancel);
+    // A native package never shadows an existing game zone, even a refused revamp.
+    if (uses_native_world(game, lname)) {
+        if (auto path = game.find(lname + ".hszone")) {
+            auto native = load_native_zone(*path, lname, cancel);
+            compute_bounds(native);
+            run_zone_hooks(native);
+            return native;
+        }
+    }
     const bool unconfirmed_revamp = is_unconfirmed_revamp(game, lname);
     auto refuse = [&](const std::string& why) {
         return std::runtime_error("zone archive " + lname + ".s3d not found (the live client's " + lname +

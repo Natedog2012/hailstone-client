@@ -146,12 +146,28 @@ void zone_shown_chunks(const ZoneDraw& d, std::span<const ZoneChunk> chunks, con
     whole.box_min = d.box_min;
     whole.box_max = d.box_max;
     if (d.chunk_count == 0 || !keep(whole)) return;
-    for (std::uint32_t i = d.first_chunk; i < d.first_chunk + d.chunk_count; ++i) {
-        const ZoneChunk& c = chunks[i];
-        if (!lod.shows(d, c, pick) || !keep(c)) continue;
-        IndexRange range{c.first_index, c.index_count};
-        if (const std::uint8_t level = lod.ground_level(c); level > 0) range = c.coarse[level - 1];
-        each(c, ZoneRun{range.first, range.count, c.instance, c.instance_count});
+    const auto range_of_chunks = [&](std::uint32_t begin, std::uint32_t end) {
+        for (std::uint32_t i = begin; i < end; ++i) {
+            const ZoneChunk& c = chunks[i];
+            if (!lod.shows(d, c, pick) || !keep(c)) continue;
+            IndexRange range{c.first_index, c.index_count};
+            if (const std::uint8_t level = lod.ground_level(c); level > 0) range = c.coarse[level - 1];
+            each(c, ZoneRun{range.first, range.count, c.instance, c.instance_count});
+        }
+    };
+    if (d.groves.empty()) return range_of_chunks(d.first_chunk, d.first_chunk + d.chunk_count);
+    // Exact shadow picks ignore distance. All other passes can reject an entire
+    // stand beyond the outer edge of the fade before walking its placements.
+    const float reach = d.lod.far * lod.scale * (1.0f + kLodFade);
+    std::uint32_t begin = d.first_chunk;
+    for (const auto& group : d.groves) {
+        const auto end = d.first_chunk + group.end;
+        whole.box_min = group.low;
+        whole.box_max = group.high;
+        if (keep(whole) && (pick.exact || !d.lod.banded() ||
+                            glm::distance(lod.eye, glm::clamp(lod.eye, group.low, group.high)) <= reach))
+            range_of_chunks(begin, end);
+        begin = end;
     }
 }
 

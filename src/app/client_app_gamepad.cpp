@@ -75,7 +75,8 @@ void ClientApp::update_gamepad(float dt) {
     if (!active || mode != PadMode::Game || !in_world) release_pad_game_input();
     window_.set_pad_pointer(active && mode == PadMode::Cursor);
     // Outside the world (login, servers, characters) there is nothing to play: the pad drives the windows.
-    ui_.set_pad_navigation(active && (mode == PadMode::Menu || (mode == PadMode::Game && !in_world)));
+    ui_.set_pad_navigation(active && !window_.input_blocked() &&
+                           (mode == PadMode::Menu || (mode == PadMode::Game && !in_world)));
     if (!active) return;
     if (mode == PadMode::Cursor) {
         pad_cursor(pad, dt);

@@ -15,7 +15,7 @@
 // in steps by distance (lawn_step), each with the first blades that can stand in it (lawn_step_blades) and the
 // segments of its level (lawn_lod, kLawnLods), so a draw switches only blades already gone.
 // Past kFloraReach every second patch each way fades out over kLawnStrideBand while the ones kept widen to take their
-// squares, past twice it every fourth (lawn_patch_fade, lawn_patch_side). A grown tile keeps its patches by the
+// squares, past twice it every fourth, then every eighth (lawn_patch_fade, lawn_patch_side). A grown tile keeps its patches by the
 // coarsest stride that keeps them, so a far tile walks only those it draws.
 
 #include <array>

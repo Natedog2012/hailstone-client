@@ -17,7 +17,8 @@ layout(push_constant) uniform Push {
     vec4 time; // x seconds, y the last frame's (the motion's); render::LawnTuning's z far_widening, w slope_start
     vec4 lod;    // x this draw's blades, y segments, z kLawnCell, w kLawnBladeWidth
     vec4 curve;  // x kLawnFull, y kLawnNear, z kLawnMid, w render::LawnLook::lean
-    vec4 counts; // xyz kLawnLods' blades at the grass densities (render::lawn_lod_blades), w render::LawnLook::face
+    vec4 counts; // xyz kLawnLods' blades at the grass densities (render::lawn_lod_blades), w render::LawnLook::face, and
+                 // render::kNativeLawn more in a native world, whose modern lawn is shaded as a meadow
 } pc;
 
 // render/scene_lighting.h SceneLighting.
@@ -176,6 +177,8 @@ vec3 blade_light(vec3 p, vec3 root, float d, bool stands) {
 }
 
 void main() {
+    bool native_world = pc.counts.w > 1.5;
+    float face = native_world ? pc.counts.w - 2.0 : pc.counts.w;
     int pieces = max(int(pc.lod.y + 0.5), 1);
     int per_blade = (pieces - 1) * 6 + 3;
     int blade = int(uint(gl_VertexIndex) / uint(per_blade)); // unsigned: no signed divide (FXC X3556)
@@ -258,6 +261,18 @@ void main() {
         lean *= stature;
         v_shade *= 0.8 + 0.24 * stature;
     }
+    v_ground = unpackUnorm4x8(i_color).rgb;
+    if (frame.classic.w > 0.5 && native_world) {
+        // Root-space colour and stature persist through wind and LOD changes.
+        float ripple = sin(dot(root.xy, vec2(0.27, -0.19)) + comb);
+        float swath = 0.5 + 0.32 * sin(dot(root.xy, vec2(0.052, 0.097)) + comb) + 0.18 * ripple;
+        float straw = meadow_straw(v_ground.r, v_ground.g, swath);
+        v_ground *= mix(vec3(0.89, 0.94, 0.99), vec3(1.24, 0.99, 0.90), straw);
+        float stature = 0.73 + 0.27 * swath;
+        height *= stature;
+        lean *= stature;
+        v_shade *= 0.74 + 0.41 * swath;
+    }
     float phase = next(s) * 6.2831853;
 
     // The shoots share the centre's wind and edge thinning.
@@ -291,13 +306,13 @@ void main() {
     // camera with Vulkan.
     float grown_facing = facing;
     vec3 eye = vec3(0.0);
-    if (pc.counts.w > 0.0 && frame.classic.w > 0.5 && !fill) {
+    if (face > 0.0 && frame.classic.w > 0.5 && !fill) {
         eye = normalize(lighting.camera.xyz - root + vec3(0.0, 0.0, 1e-4));
         float back = -lawn_slope_angle(steep, pc.curve.w, pc.time.w, 0.5);
         vec3 seen = turn_down(eye, down, vec2(cos(back), sin(back)));
         float level = length(seen.xy);
         if (level > 1e-3)
-            facing += lawn_face_turn(atan(seen.y, seen.x) + 1.57079633 - facing, pc.counts.w) * smoothstep(0.1, 0.35, level);
+            facing += lawn_face_turn(atan(seen.y, seen.x) + 1.57079633 - facing, face) * smoothstep(0.1, 0.35, level);
     }
     vec2 bend;
     float rise;
@@ -328,7 +343,7 @@ void main() {
 
     // The face: across the blade and along it (the curve's slope there). As it grew, not as turned to the camera: the
     // light on the grass must not change as the camera turns.
-    if (pc.counts.w > 0.0) across = vec3(cos(grown_facing), sin(grown_facing), 0.0);
+    if (face > 0.0) across = vec3(cos(grown_facing), sin(grown_facing), 0.0);
     vec3 along = normalize(vec3(bend * mix(2.0 * t, 1.0, far_shape), max(rise, 0.01)));
     vec3 normal = turn_down(normalize(cross(across, along)), down, cos_sin);
     // Its two sides change places as the eye passes its edge, which no longer hides it: soft light there.
@@ -338,7 +353,6 @@ void main() {
     v_normal = normal;
     v_up = t;
     v_blade = vec3(edge, abs(edge), smoothstep(pc.curve.x, pc.curve.z, d));
-    v_ground = unpackUnorm4x8(i_color).rgb;
     if (frame.classic.w > 0.5) {
         v_light = blade_light(p, root, d, height > 0.0);
     } else {

@@ -1072,6 +1072,20 @@ TEST_CASE("zone models: coverage maps stay with their own materials and water sk
     CHECK(bytes() == water);
 }
 
+TEST_CASE("only native terrain uses rotated detail sampling") {
+    assets::Zone zone;
+    zone.terrain.push_back(quad_model(1));
+    auto& m = zone.terrain[0].materials[0];
+    m.eqg_shader = assets::EqgShader::TerrainTile;
+    m.effect.detail_scale.w = 2.0f;
+    SUBCASE("stock") { zone.from_eqg = true; }
+    SUBCASE("native") { zone.native_world = true; }
+    render::ZoneBuild built;
+    REQUIRE(render::build_zone(built, zone, {}, 8));
+    REQUIRE(built.draws.size() == 1);
+    CHECK(built.draws.front().extra.w == (zone.native_world ? -2.0f : 2.0f));
+}
+
 TEST_CASE("terrain masks use data slots only when blending details") {
     assets::Zone zone;
     zone.terrain.push_back(quad_model(1));
@@ -1374,5 +1388,72 @@ TEST_CASE("classic rail repair separates collapsed sides from the shared top") {
         SUBCASE("diagonal mapping") { vertices[2].uv = {0.4f, 0.2f}; }
         CHECK_FALSE(render::repair_timber_uvs(vertices, indices));
         CHECK(vertices.size() == 4);
+    }
+}
+
+TEST_CASE("EQG woodland: keep the swaying tree nearby and fade to two distant cards") {
+    auto zone = zone_with(128, 1);
+    zone.from_eqg = true;
+    zone.draw_objects.clear();
+    for (auto& p : zone.placements) p.vertex_colors.clear();
+    auto& tree = zone.objects.at("TREE_ACTORDEF");
+    tree = quad_model(160);
+    tree.parts = {{0, 960, 0, false}};
+    for (std::size_t i = 0; i < tree.vertices.size(); ++i) {
+        auto& p = tree.vertices[i].position;
+        p.y = static_cast<float>(i / 4) * 0.1f;
+        p.z *= 8;
+    }
+    auto& mat = tree.materials.front();
+    mat.frames = {"leaves.tga"};
+    mat.blend = assets::BlendMode::Masked;
+    mat.eqg_shader = assets::EqgShader::Alpha;
+    ByteWriter image;
+    image.zeros(2);
+    image.le<std::uint8_t>(2);
+    image.zeros(9);
+    image.le<std::uint16_t>(2);
+    image.le<std::uint16_t>(2);
+    image.le<std::uint8_t>(24);
+    image.le<std::uint8_t>(0);
+    for (int i = 0; i < 12; ++i) image.le<std::uint8_t>(200);
+    zone.generated_files["leaves.tga"] = image.take();
+
+    std::uint32_t slots = 16;
+    bool shared = false;
+    SUBCASE("both bands") { shared = true; }
+    SUBCASE("room only for the original") {
+        shared = true;
+        slots = 2;
+    }
+    SUBCASE("missing leaf image") { zone.generated_files.clear(); }
+    SUBCASE("different light at one placement") { zone.placements.back().vertex_colors.assign(640, 0xffdddddd); }
+    SUBCASE("classic zone") { zone.from_eqg = false; }
+    render::ZoneBuild built;
+    REQUIRE(render::build_zone(built, zone, {}, slots));
+    CHECK(built.instances.size() == (shared ? 129 : 1));
+    if (!shared || slots == 2) {
+        REQUIRE(built.draws.size() == 1);
+        CHECK_FALSE(built.draws.front().lod.banded());
+        return;
+    }
+    REQUIRE(built.draws.size() == 2);
+    for (const auto& d : built.draws) {
+        const bool near_tree = d.index_count == 960;
+        CHECK(d.chunk_count == 128);
+        REQUIRE_FALSE(d.groves.empty());
+        CHECK(d.groves.back().end == d.chunk_count);
+        CHECK(d.groves.size() < d.chunk_count);
+        CHECK(built.chunks[d.first_chunk].sways == near_tree);
+        CHECK(d.frame_slots.at(0) != 0);
+        CHECK(render::lod_shows(d.lod, 100, render::kSceneLod) == near_tree);
+        CHECK(render::lod_shows(d.lod, 1500, render::kSceneLod));
+        CHECK(render::lod_shows(d.lod, 3000, render::kSceneLod) == !near_tree);
+        CHECK(render::lod_shows(d.lod, 100, render::kPointShadowLod) == near_tree);
+        if (!near_tree) {
+            CHECK(d.index_count == 12);
+            const auto& pixels = built.images.at(d.frame_slots.front()).image.mips.front();
+            CHECK(pixels.front() > pixels[pixels.size() / 2]);
+        }
     }
 }

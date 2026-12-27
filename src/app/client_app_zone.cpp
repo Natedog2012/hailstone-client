@@ -94,6 +94,7 @@ bool ClientApp::load_zone_scenery(const std::string& short_name, bool gpu_reload
     const bool login_scene = login_scene_loading_;
     log_memory("zone load: before unload");
     unload_zone(gpu_reload);
+    window_.pump_events();
     loaded_zone_name_ = short_name; // unload_zone clears it again, a failed load included
     daylight_fill_ = config_.get_bool("display.daylight_fill", ultra_preset()); // read here: drawn every frame
     if (audio_ && !gpu_reload) {
@@ -132,13 +133,15 @@ bool ClientApp::load_zone_scenery(const std::string& short_name, bool gpu_reload
         // an exception they are waited for as `prepared` goes, before the zone is unloaded.
         const auto inputs = zone_inputs(short_name);
         std::unique_ptr<PreparedZone> prepared;
-        // Begun when the server named the zone (start_zone_ahead), if it is still the one wanted.
-        if (hooks.emitters.empty()) prepared = zone_ahead_.take(inputs, hooks.land_ready);
-        else zone_ahead_.drop("the zone in use is made again");
-        if (!prepared)
-            prepared = prepare_zone(inputs, game_,
-                                    display_.portable() ? nullptr : choice_.scene().services().prepare_zone,
-                                    workers_.get(), hooks);
+        window_.pump_while([&] {
+            // Begun when the server named the zone (start_zone_ahead), if it is still the one wanted.
+            if (hooks.emitters.empty()) prepared = zone_ahead_.take(inputs, hooks.land_ready);
+            else zone_ahead_.drop("the zone in use is made again");
+            if (!prepared)
+                prepared = prepare_zone(inputs, game_,
+                                        display_.portable() ? nullptr : choice_.scene().services().prepare_zone,
+                                        workers_.get(), hooks);
+        });
         zone_ = std::move(prepared->zone);
         mark("zone prepared");
         zone_particles_ = std::move(prepared->particles);
@@ -148,11 +151,13 @@ bool ClientApp::load_zone_scenery(const std::string& short_name, bool gpu_reload
         else if (!render::build_for_device(display_, "ZoneParticles", [&] {
                 zone_particles_->make_renderer(render::SceneBindings::context(display_), game_, shader_dir_);
             })) return false;
+        window_.pump_events();
         if (auto* renderer = display_.portable())
             switch_particles_ = std::make_unique<SwitchParticles>(*renderer, game_, shader_dir_);
         else if (!render::build_for_device(display_, "SwitchParticles", [&] {
                 switch_particles_ = display_.make_scene<SwitchParticles>(game_, shader_dir_);
             })) return false;
+        window_.pump_events();
         switch_particles_->set_density(environment_particle_density_);
         if (conn_) {
             door_particles_.local_player = [this] {
@@ -189,6 +194,7 @@ bool ClientApp::load_zone_scenery(const std::string& short_name, bool gpu_reload
             if (!display_.portable() && !fire_renderer_ && !render::build_for_device(display_, "FireRenderer", [&] {
                     fire_renderer_ = display_.make_resource<render::FireRenderer>(shader_dir_);
                 })) return false;
+            window_.pump_events();
         }
         if (auto* renderer = display_.portable()) {
             // A module that draws the zone (rhi::kDrawsZone) is given the Vulkan renderer's build of it.
@@ -199,7 +205,12 @@ bool ClientApp::load_zone_scenery(const std::string& short_name, bool gpu_reload
                 prepared->land = land;
                 if (wants_flora) prepared->start_flora(game_, platform::flora_dir(), outdoor, slope);
             };
+            options.cancelled = [this] {
+                window_.pump_events();
+                return false;
+            };
             portable_zone_ = std::make_unique<render::PortableZone>(*renderer, *zone_, &options);
+            window_.pump_events();
             // A build that never got as far as the land; nothing where the plants have started.
             if (wants_flora) prepared->start_flora(game_, platform::flora_dir(), outdoor, slope);
         } else {
@@ -207,6 +218,7 @@ bool ClientApp::load_zone_scenery(const std::string& short_name, bool gpu_reload
                     zone_renderer_ =
                         display_.make_resource<render::ZoneRenderer>(std::move(prepared->build), shader_dir_);
                 })) return false;
+            window_.pump_events();
             display_.reset_history(); // the temporal upscaler's history shows the last zone
             mark("zone renderer");
             try {
@@ -218,6 +230,7 @@ bool ClientApp::load_zone_scenery(const std::string& short_name, bool gpu_reload
                 if (automation_) automation_->world_unavailable();
                 log::warn("world geometry rendering unavailable in {}: {}", short_name, e.what());
             }
+            window_.pump_events();
             try {
                 if (!render::build_for_device(display_, "WorldDecalRenderer", [&] {
                         world_decal_renderer_ = display_.make_resource<render::WorldDecalRenderer>(shader_dir_);
@@ -226,6 +239,7 @@ bool ClientApp::load_zone_scenery(const std::string& short_name, bool gpu_reload
                 world_decal_renderer_.reset();
                 log::warn("world decal rendering unavailable in {}: {}", short_name, e.what());
             }
+            window_.pump_events();
         }
         point_shadows_.reset();
         lamp_plan_.lights_changed();
@@ -238,13 +252,13 @@ bool ClientApp::load_zone_scenery(const std::string& short_name, bool gpu_reload
         if (actor_emitters_) actor_emitters_->clear();
         for (auto& picker : actor_light_pickers_) picker.clear();
         if (actor_glows_) actor_glows_->clear();
-        prepared->collision_task.wait();
+        window_.pump_while([&] { prepared->collision_task.wait(); });
         collision_ = std::move(*prepared->collision);
         // Publish the visual mesh only once the GPU construction and both collision jobs have succeeded.
-        prepared->visual_task.wait();
+        window_.pump_while([&] { prepared->visual_task.wait(); });
         world_visual_collision_ = std::move(*prepared->visual);
         if (++world_collision_revision_ == 0) ++world_collision_revision_;
-        prepared->animated_task.wait();
+        window_.pump_while([&] { prepared->animated_task.wait(); });
         animated_objects_ = std::move(*prepared->animated);
         zone_animation_origin_ms_ = static_cast<std::uint64_t>(
             std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - start_time_).count());
@@ -253,17 +267,17 @@ bool ClientApp::load_zone_scenery(const std::string& short_name, bool gpu_reload
                       animated_objects_->part_count());
         mark("collision");
         if (conn_) conn_->reground(); // ground_npcs measured the spawns against no floor, or the last zone's
-        prepared->ladders_task.wait();
+        window_.pump_while([&] { prepared->ladders_task.wait(); });
         zone_ladders_ = std::move(prepared->ladders);
         if (nav_ && prepared->routes) nav_->take_routes(*collision_, &zone_->regions, std::move(*prepared->routes));
         mark("navigation");
-        prepared->probe_task.wait();
+        window_.pump_while([&] { prepared->probe_task.wait(); });
         ambient_probe_ = std::move(*prepared->probe);
         mark("ambient probe");
         probe_blend_.reset();
         world_detail_ = {};
         // The last worker that reads the zone: from here on it may change again.
-        prepared->flora.finish(*zone_);
+        window_.pump_while([&] { prepared->flora.finish(*zone_); });
         mark("flora");
         flora_renderer_.reset();
         portable_flora_.reset();
@@ -275,6 +289,7 @@ bool ClientApp::load_zone_scenery(const std::string& short_name, bool gpu_reload
         } else if (!zone_->flora.empty() && !render::build_for_device(display_, "FloraRenderer", [&] {
                 flora_renderer_ = display_.make_resource<render::FloraRenderer>(*zone_, shader_dir_);
             })) return false;
+        window_.pump_events();
         // The grass keeps off the server's doors and objects and the campfires as well as the zone's own objects.
         flora_campfires_.clear();
         if (world_objects_) world_objects_->take_flora_changes(); // the last zone's: no tile is grown yet
@@ -283,6 +298,7 @@ bool ClientApp::load_zone_scenery(const std::string& short_name, bool gpu_reload
         // The land round the zone, for a module that does not draw the zone itself.
         if (auto* renderer = display_.portable(); renderer && !(portable_zone_ && portable_zone_->draws_itself()))
             portable_horizon_ = std::make_unique<render::PortableHorizon>(*renderer, *zone_);
+        window_.pump_events();
         mark("flora renderer");
         // Zone-line boxes under the terrain (a client addition, game/zone_lines.h): walking over them fires them.
         zone_line_.set_buried(game::find_buried_zone_lines(zone_->regions, *collision_));
@@ -290,14 +306,16 @@ bool ClientApp::load_zone_scenery(const std::string& short_name, bool gpu_reload
             log::info("zone line {} (box {}) is buried: box z {:.1f}..{:.1f}, ground {:.1f}..{:.1f} over it ({} of {} samples); "
                       "the fallback fires over its footprint up to z {:.1f}",
                       b.tag, b.region, b.box_lo_z, b.box_hi_z, b.ground_lo, b.ground_hi, b.covered, b.samples, b.top_z);
-        // --load-stall: a slow disk or a busy machine; the network must ride it out.
-        if (opts_.load_stall_ms > 0) std::this_thread::sleep_for(std::chrono::milliseconds(opts_.load_stall_ms));
+        // --load-stall: a slow disk or a busy machine; the network must ride it out, and the window answers the system
+        // while the wait runs.
+        if (opts_.load_stall_ms > 0)
+            window_.pump_while([&] { std::this_thread::sleep_for(std::chrono::milliseconds(opts_.load_stall_ms)); });
         // The renderer, the visual collision mesh and the flora have read the smoothed ground; nothing reads it
         // after this. Here, at the end of the load, as handing its memory back takes some milliseconds.
         assets::release_drawn_ground(*zone_);
         auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - t0).count();
         log::info("zone {} loaded from {}.{} in {} ms ({} triangles)", short_name, zone_->name,
-                  zone_->from_eqg ? "eqg" : "s3d", ms, zone_renderer_ ? zone_renderer_->stats().triangles : 0);
+                  zone_->native_world ? "hszone" : zone_->from_eqg ? "eqg" : "s3d", ms, zone_renderer_ ? zone_renderer_->stats().triangles : 0);
     } catch (const std::exception& e) {
         // Missing or malformed zone files: stay connected without scenery.
         log::warn("cannot load zone {}: {}", short_name, e.what());
@@ -317,7 +335,8 @@ bool ClientApp::load_zone_actors(const std::string& short_name) {
     try {
         // The spawns ask for their models from here on, in the order that suits them.
         models_ahead_.request_stop();
-        auto library = characters_.library_for_zone(game_, short_name);
+        std::shared_ptr<const assets::CharacterLibrary> library;
+        window_.pump_while([&] { library = characters_.library_for_zone(game_, short_name); });
         ui_host_.char_library = nullptr; // the old renderer's library goes with it
         if (auto* renderer = display_.portable()) {
             portable_actors_ = std::make_unique<render::PortableActors>(*renderer, library);
@@ -328,6 +347,7 @@ bool ClientApp::load_zone_actors(const std::string& short_name) {
                 })) return false;
             ui_host_.char_library = &actor_renderer_->library();
         }
+        window_.pump_events();
         actor_library_ = library;
         apply_hero_forge_filter(); // the Options window's setting, over the library's initial filter
     } catch (const std::exception& e) {
@@ -358,6 +378,7 @@ void ClientApp::load_zone(const std::string& short_name, bool gpu_reload) {
             // The procedural sky's setting: SkyString2 (not sent), else zone_short_name2 (RealRender_World @0x49d237).
             if (display_.portable()) load_precipitation();
             else if (!render::build_for_device(display_, "WeatherRenderer precipitation", [&] { load_precipitation(); })) return;
+            window_.pump_events();
             sky_state_.set_sky(z->zone_short_name2.empty() ? z->zone_short_name : z->zone_short_name2);
             player_light_.reset();
             emitter_view_proj_.reset(); // the last zone's view: every actor counts as in view until a frame is drawn
@@ -452,14 +473,15 @@ void ClientApp::set_zone_sky_model(std::uint8_t id) {
     portable_sky_.reset();
     if (id == 0 || (!zone_renderer_ && !portable_zone_) || !display_.can_build_scene()) return;
     try {
-        auto sky = assets::load_sky(game_, id);
+        const auto* sky_game = zone_ && zone_->native_world ? nullptr : &game_;
+        auto sky = assets::load_zone_sky(sky_game, id);
         if (!sky) {
             log::warn("{}: sky {} not found in sky.s3d", loaded_zone_name_, id);
         } else if (auto* renderer = display_.portable()) {
-            portable_sky_ = std::make_unique<render::PortableSky>(*renderer, *sky, &game_, zone_->name);
+            portable_sky_ = std::make_unique<render::PortableSky>(*renderer, *sky, sky_game, zone_->name);
         } else {
             render::build_for_device(display_, "SkyRenderer", [&] {
-                sky_renderer_ = display_.make_resource<render::SkyRenderer>(*sky, shader_dir_, &game_,
+                sky_renderer_ = display_.make_resource<render::SkyRenderer>(*sky, shader_dir_, sky_game,
                                                                       zone_ ? zone_->name : std::string(), &sky_cache_);
             });
         }

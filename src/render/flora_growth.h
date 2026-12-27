@@ -90,6 +90,11 @@ public:
     }
 
     const std::unordered_map<std::uint32_t, Grown>& grown() const { return grown_; }
+    // Keep drawing the old result until the worker has the replacement. Do not
+    // cancel a refresh already in flight when the camera keeps approaching.
+    void refresh(std::uint32_t tile) {
+        if (auto it = grown_.find(tile); it != grown_.end()) it->second.stale = true;
+    }
     bool growing(std::uint32_t tile) const { return growing_.contains(tile); }
     std::size_t growing_count() const { return growing_.size(); }
     bool failed(std::uint32_t tile) const { return failed_.contains(tile); }

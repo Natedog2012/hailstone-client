@@ -672,7 +672,7 @@ first, then the asset folder.
 
 ### Maps
 
-The in-game map's files (`<zone>.txt`, `<zone>_1.txt` .. `_3.txt`, docs/dev-ui.md) are looked for in four places
+The in-game map's files (`<zone>.hsmap` or `<zone>.txt`, `<zone>_1.txt` .. `_3.txt`, docs/dev-ui.md) are looked for in four places
 (`game/map_files.h`). The first that has any of a zone's layers gives all four:
 
 1. `servers/<profile>/maps/`: the player's edits on this server (the map toolbar saves here), or maps put there by hand
@@ -681,6 +681,18 @@ The in-game map's files (`<zone>.txt`, `<zone>_1.txt` .. `_3.txt`, docs/dev-ui.m
    `client_files/assets/maps/`) or added by hand. Under `[assets] player = off` only the ones the server sent count.
 3. `maps/` in the Hailstone folder: the player's maps for every server.
 4. The asset folder's `maps/`.
+
+For native worlds only, within a source and map pack, a Hailstone `<zone>.hsmap` takes precedence over text layers.
+A server can ship it in `client_files/maps/` alongside zone data in `client_files/` (`.hszone`, `.glb`,
+`.hsaudio` and `.wav`). The toolbar saves edits to a native map in the same format in the player's
+server maps folder. A corrupt native file disables editing for that load.
+
+HSMAP v1 starts with the five ASCII bytes `HSMAP`, a version byte (1), then unsigned 32-bit counts of lines
+(up to 500,000) and labels (up to 4,096). All multibyte fields are little-endian. Lines precede labels,
+oldest first in each group. Each record starts with four bytes for layer (0–3), red, green and blue.
+A line gives two world points, a label one. Each point is three 32-bit floats in Hailstone world X, Y, Z
+order, finite and within ±1,000,000. A label ends with a size byte (1–3), an unsigned 16-bit byte length
+(1–1,024), and that many UTF-8 bytes without NUL. Spaces and underscores are literal.
 
 So a server's map replaces the player's global one, and an edit made on a server replaces both. Layers never mix
 places: a server that sends only `<zone>.txt` shows no labels from a global `<zone>_1.txt` drawn for other geometry.
@@ -1173,3 +1185,42 @@ A Windows `.dmp` goes in unchanged (see above); screenshots are not touched.
 On Windows the programs carry a manifest that makes UTF-8 their ANSI code page (Windows 10 1903 and later; MSVC-style
 linkers, `cmake/utf8.manifest`), so a data or install folder with any characters in its name works. The folder choice
 itself reads the environment and the binary's folder as wide or UTF-8 text, so it works on older Windows too.
+
+## Hailstone world packages
+
+A server can supply `<shortname>.hszone` at the root of its asset overlay. The same layout works in a
+standalone viewer folder. If the asset index contains a same-name S3D or EQG anywhere, the existing stock
+selection rules apply, including the safe-point test for revamped zones. The native reader runs only when
+both are absent. It reads ZIP members in memory. The stock grass rules and DDS path remain in place.
+Only native terrain treats a PNG colour tile as a continuous grass mask. Models from a native zone stay out
+of the shared character cache. Companion files are described in [characters](formats/characters.md),
+[sky](formats/sky.md), [audio](formats/audio.md) and the map section above.
+
+### HSZN version 1
+
+Use an ordinary stored or deflated ZIP with unique lowercase paths. The reader limits the archive to 32,768
+entries, 32 MiB per expanded entry, 512 MiB expanded in total and 128 megapixels of PNGs (at most 4096 per
+dimension). No ZIP64 or encryption. Number fields below are little-endian unsigned 32-bit integers unless
+marked byte or float (IEEE binary32). Strings are zero-terminated ASCII. Coordinates are right-handed,
+north +X, west +Y, up +Z. A vector is three floats. The root `world.bin` contains, in order,
+
+1. Four ASCII bytes `HSZN`, version 1, short name string matching the requested zone.
+2. Tile counts X and Y, quads per side Q, origin X and Y, grid spacing and water height (last four floats).
+3. Four bytes for sky (0 indoors, 1 outdoors) and RGB fog, three floats for fog near, far and density,
+   then the water normal PNG name or the empty string.
+4. Model count, then for each model its stem string, primitive count and a solid byte (0 or 1) per primitive.
+   Each `<stem>.glb` uses glTF 2.0 Y-up triangles, PNG base colours stored in the ZIP root and optional
+   MASK cutouts. Vertex RGB encodes grayscale exposure. The reader converts Y-up to world Z-up.
+5. Instance count, then zero-based model index, absolute position vector, yaw in degrees about +Z and
+   uniform scale (both floats) for each instance.
+6. Volume count, then destination point number (multiples of ten, zero for water), centre vector and
+   full size vector per axis-aligned box. Light count, then position vector, RGB vector and float radius
+   per light. No trailing bytes.
+
+Each `tiles/N.bin` uses N = row * tile count X + column. Store (Q+1)² triples of floats for height and
+its X and Y derivatives, X changing fastest, followed by the same number of RGB byte triples for tint.
+Shared edge samples repeat. Split each quad from its low-X low-Y corner to its high-X high-Y corner.
+A byte gives the number of layers (1–4). Each has a detail count byte (1–3), a float repeat count,
+then one PNG filename string per detail. Layer L starts at zero. Supply a 64×64 colour image named
+`__terrain_N_L_c.png`, with alpha for overlays, and a matching `_m.png` with RGB weights for multiple
+details. Only the base layer is solid. Water is a horizontal surface on tiles dipping below the waterline.

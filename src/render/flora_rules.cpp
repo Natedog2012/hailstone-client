@@ -101,16 +101,25 @@ std::uint32_t lawn_draw_blades(std::size_t step, LawnDensity density, bool same_
     return same_eye ? lawn_step_blades(step, density) : lawn_lod_blades(lawn_lod(lawn_step_start(step)), density);
 }
 
+// Where the patches of a stride under 2, or under 4, have gone: by kLawnFarStart at the latest, past which a tile keeps
+// only the coarser ones (FloraSelection::grow_tile).
+static float patches_gone(std::uint32_t patch_stride, float wide_at) {
+    return std::min(patch_stride >= 2 ? wide_at * 2.0f : wide_at, kLawnFarStart);
+}
+
 float lawn_patch_fade(std::uint32_t patch_stride, float d, float wide_at) {
-    const float gone = patch_stride >= 4 ? -1.0f : patch_stride >= 2 ? wide_at * 2.0f : wide_at;
-    if (gone < 0.0f) return 1.0f;
+    if (patch_stride >= 8) return 1.0f;
+    if (patch_stride >= 4) return 1.0f - smooth(kLawnFarStart, kLawnFarEnd, d);
+    const float gone = patches_gone(patch_stride, wide_at);
     return 1.0f - smooth(gone - kLawnStrideBand, gone, d);
 }
 
 float lawn_patch_side(std::uint32_t patch_stride, float d, float wide_at) {
     float side = 1.0f;
-    if (patch_stride >= 2) side += smooth(wide_at - kLawnStrideBand, wide_at, d);
-    if (patch_stride >= 4) side += 2.0f * smooth(wide_at * 2.0f - kLawnStrideBand, wide_at * 2.0f, d);
+    const float two = patches_gone(1, wide_at), four = patches_gone(2, wide_at);
+    if (patch_stride >= 2) side += smooth(two - kLawnStrideBand, two, d);
+    if (patch_stride >= 4) side += 2.0f * smooth(four - kLawnStrideBand, four, d);
+    if (patch_stride >= 8) side += 4.0f * smooth(kLawnFarStart, kLawnFarEnd, d);
     return side * assets::kLawnCell;
 }
 
@@ -212,13 +221,15 @@ Box lawn_patch_bounds(const assets::FloraInstance& patch, float side, float widt
 }
 
 std::uint32_t lawn_stride(float d, float wide_at) {
-    if (!(d > wide_at)) return 1;
-    return d > wide_at * 2.0f ? 4 : 2;
+    if (!(d > patches_gone(1, wide_at))) return 1;
+    if (d > kLawnFarEnd) return 8;
+    return d > patches_gone(2, wide_at) ? 4 : 2;
 }
 
 std::uint32_t lawn_patch_stride(glm::vec2 p) {
     const auto cx = static_cast<std::int64_t>(std::floor(p.x / assets::kLawnCell));
     const auto cy = static_cast<std::int64_t>(std::floor(p.y / assets::kLawnCell));
+    if ((cx & 7) == 0 && (cy & 7) == 0) return 8;
     if ((cx & 3) == 0 && (cy & 3) == 0) return 4; // two's complement: & 3 is the remainder of 4 for negatives too
     if ((cx & 1) == 0 && (cy & 1) == 0) return 2;
     return 1;

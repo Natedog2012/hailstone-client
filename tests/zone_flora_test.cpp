@@ -26,6 +26,7 @@
 #include "core/worker_pool.h"
 #include "render/culling.h"
 #include "render/flora_renderer.h"
+#include "render/flora_selection.h"
 #include "render/lawn_cull.h"
 #include "render/scene_lighting.h"
 #include "render/zone_renderer.h"
@@ -836,7 +837,7 @@ TEST_CASE("flora distance: all the plants within kFloraReach, fewer by the squar
     CHECK(render::flora_keep(0.0f) == 1.0f);
     CHECK(render::flora_keep(render::kFloraReach) == 1.0f);
     CHECK(render::flora_keep(render::kFloraReach * 2.0f) == doctest::Approx(0.25f));
-    CHECK(render::flora_keep(render::kMaxFloraReach) == doctest::Approx(1.0f / 9.0f));
+    CHECK(render::flora_keep(render::kMaxFloraReach) == doctest::Approx(1.0f / 36.0f));
     // Thinner the further out.
     float last = 1.0f;
     for (float d = render::kFloraReach; d <= render::kMaxFloraReach; d += 50.0f) {
@@ -885,7 +886,7 @@ TEST_CASE("zone flora: the lawn is an even carpet, one patch per square, without
     for (const auto& p : flora.instances) {
         CHECK(p.definition == kLawnDefinition);
         CHECK(p.width == kLawnCell);
-        CHECK(p.height >= 1.8f * 0.55f); // the edge tapers (soften_lawn_edges)
+        CHECK(p.height >= 1.8f * 0.22f); // the edge tapers (soften_lawn_edges)
         CHECK(p.height <= 3.0f);
         CHECK(p.color == 0xff3f6b3au); // no texel lookup: the lawn's own green
         CHECK(p.slope == glm::vec2(0.0f));
@@ -932,6 +933,67 @@ TEST_CASE("zone flora: the lawn is an even carpet, one patch per square, without
     }
 }
 
+TEST_CASE("zone flora: the grass blends terrain tile colours without wrapping onto the opposite edge") {
+    Zone zone;
+    bool filtered = true;
+    SUBCASE("stock heightmap DDS") {
+        filtered = false;
+        zone.from_eqg = true;
+        zone.terrain.push_back(square("__terrain_test_0_0_c.dds", 128.0f));
+    }
+    SUBCASE("native colour tile") {
+        zone.native_world = true;
+        zone.terrain.push_back(square("__terrain_0_0_c.png", 128.0f));
+    }
+    SUBCASE("a PNG with the same name in a stock zone keeps nearest sampling") {
+        filtered = false;
+        zone.terrain.push_back(square("__terrain_0_0_c.png", 128.0f));
+    }
+    for (auto& v : zone.terrain[0].vertices) v.uv = glm::vec2(v.position) / 128.0f;
+    Image tile;
+    tile.width = tile.height = 2;
+    tile.mips.emplace_back();
+    for (int red : {20, 100, 20, 100})
+        for (int channel : {red, 140, 50, 255}) tile.mips[0].push_back(static_cast<std::byte>(channel));
+    ZoneFlora field;
+    place_zone_flora(zone, parse_zone_flora_rules("ground * 0 +green lawn\n"), {}, field,
+                     [&](std::string_view) { return std::optional<Image>(tile); });
+    REQUIRE(field.instances.size() == 1600);
+    for (const auto& p : field.instances) {
+        if (!filtered) { // before blend_lawn_colours
+            CHECK((p.own_color & 255u) == (p.position.x < 64.f ? 20u : 100u));
+            continue;
+        }
+        const float x = std::clamp((p.position.x - 32.0f) / 64.0f, 0.0f, 1.0f);
+        CHECK(static_cast<float>(p.color & 255u) == doctest::Approx(20.0f + x * 80.0f).epsilon(0.001));
+    }
+}
+
+TEST_CASE("zone flora: stock lawns keep their three-square edge and shading without the native meadow's") {
+    Zone zone;
+    SUBCASE("classic") {}
+    SUBCASE("heightmap") { zone.from_eqg = true; }
+    zone.terrain.push_back(square("grass.bmp", 128.0f));
+    zone.terrain.push_back(square("road.bmp", 256.0f)); // going on past it, half a unit lower
+    for (auto& v : zone.terrain[1].vertices) v.position -= glm::vec3(64.0f, 64.0f, 0.5f);
+    ZoneFlora flora;
+    place_zone_flora(zone, parse_zone_flora_rules("lawn_height 2 2\nground road* 0\nground grass* 0 lawn\n"), {}, flora);
+    REQUIRE(flora.instances.size() == 1600);
+    for (const auto& p : flora.instances) {
+        const auto pos = glm::vec2(p.position);
+        if (pos.x < kLawnCell) {
+            CHECK(p.height == doctest::Approx(1.1f));
+            CHECK(p.cover >= 0.25f);
+            CHECK(p.cover <= 0.85f);
+        }
+        if (pos.x > 3 * kLawnCell && pos.x < 4 * kLawnCell && pos.y > 30 && pos.y < 90) {
+            CHECK(p.height == doctest::Approx(2.0f));
+            CHECK(p.cover == 1.0f);
+        }
+    }
+    CHECK(render::FloraSelection(zone).push(glm::mat4(1.0f), 0, 0).counts.w == render::LawnLook{}.face);
+}
+
 TEST_CASE("zone flora: the lawn tapers where it meets bare ground") {
     // On a road that goes on past it, half a unit lower.
     const auto road = [](float size) {
@@ -940,6 +1002,13 @@ TEST_CASE("zone flora: the lawn tapers where it meets bare ground") {
         return m;
     };
     Zone zone;
+    zone.native_world = true;
+    // Face Camera and the native meadow share a number, whatever the first is.
+    for (const float face : {0.0f, 0.5f, 1.0f}) {
+        render::FloraSelection native(zone);
+        native.set_lawn_look({.face = face});
+        CHECK(native.push(glm::mat4(1.0f), 0, 0).counts.w == face + 2.0f); // lawn.vert's 1.5 and 2.0
+    }
     zone.terrain.push_back(square("grass.bmp", 64.0f)); // 20 x 20 squares inside tile (0, 0)
     for (auto& v : zone.terrain[0].vertices) v.position += glm::vec3(32.0f, 32.0f, 0.0f);
     zone.terrain.push_back(road(256.0f));
@@ -955,15 +1024,16 @@ TEST_CASE("zone flora: the lawn tapers where it meets bare ground") {
     };
     // Squares 10 .. 29 each way: inside, the whole height; at the edge the least, rising over kLawnEdgeCells.
     CHECK(at(20, 20) == doctest::Approx(2.0f));
-    CHECK(at(10, 20) == doctest::Approx(2.0f * lawn_edge_factor(1.0f)));
-    CHECK(at(10, 10) == doctest::Approx(2.0f * lawn_edge_factor(1.0f)));
-    CHECK(at(11, 20) == doctest::Approx(2.0f * lawn_edge_factor(2.0f)));
+    CHECK(at(10, 20) == doctest::Approx(2.0f * lawn_edge_factor(1.0f, true)));
+    CHECK(at(10, 10) == doctest::Approx(2.0f * lawn_edge_factor(1.0f, true)));
+    CHECK(at(11, 20) == doctest::Approx(2.0f * lawn_edge_factor(2.0f, true)));
     CHECK(at(10 + kLawnEdgeCells, 20) == doctest::Approx(2.0f));
-    CHECK(lawn_edge_factor(1.0f) == doctest::Approx(0.55f));
-    CHECK(lawn_edge_factor(static_cast<float>(kLawnEdgeCells) + 0.5f) == doctest::Approx(1.0f));
-    for (float d = 1.0f; d < 5.0f; d += 0.25f) CHECK(lawn_edge_factor(d + 0.25f) >= lawn_edge_factor(d));
+    CHECK(lawn_edge_factor(1.0f, true) == doctest::Approx(0.22f));
+    CHECK(lawn_edge_factor(static_cast<float>(kLawnEdgeCells) + 0.5f, true) == doctest::Approx(1.0f));
+    for (float d = 1.0f; d < 5.0f; d += 0.25f) CHECK(lawn_edge_factor(d + 0.25f, true) >= lawn_edge_factor(d, true));
     // Across a tile's border too: ground of 256 units over four tiles tapers at its own edge only.
     Zone whole;
+    whole.native_world = true;
     whole.terrain.push_back(square("grass.bmp", 256.0f));
     for (auto& v : whole.terrain[0].vertices) v.position -= glm::vec3(128.0f, 128.0f, 0.0f);
     whole.terrain.push_back(road(768.0f));
@@ -978,7 +1048,7 @@ TEST_CASE("zone flora: the lawn tapers where it meets bare ground") {
         if (at_edge) ++edge;
         CHECK((p.height < 1.99f) == at_edge);
     }
-    CHECK(edge == 6400 - 74 * 74);
+    CHECK(edge == 6400 - 70 * 70);
     // Where the ground ends in nothing, or other ground lies far below, it does not taper.
     for (const float drop : {0.0f, 40.0f}) {
         if (drop > 0.0f)
@@ -1036,14 +1106,17 @@ TEST_CASE("zone flora: the lawn's edge under a platform wobbles, and its edges f
     // An edge patch keeps a share of its blades of its own, all of them inside.
     float least = 1.0f, most = 0.0f;
     for (int k = 0; k < 200; ++k) {
-        const float c = lawn_edge_cover(1.0f, {static_cast<float>(k) * kLawnCell + 1.0f, 7.0f});
-        CHECK(c >= 0.25f);
-        CHECK(c <= 0.85f);
+        const float c = lawn_edge_cover(1.0f, {static_cast<float>(k) * kLawnCell + 1.0f, 7.0f}, true);
+        CHECK(c >= 0.04f);
+        CHECK(c <= 0.46f);
+        const glm::vec2 pos(static_cast<float>(k) * kLawnCell + 1.0f, 7.0f);
+        CHECK(lawn_edge_cover(2.0f, pos, true) >= c);
+        CHECK(lawn_edge_cover(4.0f, pos, true) >= lawn_edge_cover(2.0f, pos, true));
         least = std::min(least, c);
         most = std::max(most, c);
     }
     CHECK(most - least > 0.4f);
-    CHECK(lawn_edge_cover(static_cast<float>(kLawnEdgeCells) + 0.5f, {3.0f, 5.0f}) == doctest::Approx(1.0f));
+    CHECK(lawn_edge_cover(static_cast<float>(kLawnEdgeCells) + 0.5f, {3.0f, 5.0f}, true) == doctest::Approx(1.0f));
     std::size_t frayed = 0;
     for (const auto& p : flora.instances)
         if (p.cover < 1.0f) ++frayed;
@@ -1087,8 +1160,8 @@ TEST_CASE("zone flora: the lawn stands whole against an object and fades to a pa
         CHECK(at(*flora, 6, 7) == doctest::Approx(2.0f));
         CHECK(at(*flora, 19, 15) < 1.5f); // beside the path
     }
-    CHECK(at(flat, 19, 15) == doctest::Approx(2.0f * lawn_edge_factor(1.0f)));
-    CHECK(at(steep, 19, 15) == doctest::Approx(2.0f * lawn_edge_factor(std::sqrt(1.0f + 1.7f * 1.7f))));
+    CHECK(at(flat, 19, 15) == doctest::Approx(2.0f * lawn_edge_factor(1.0f, false)));
+    CHECK(at(steep, 19, 15) == doctest::Approx(2.0f * lawn_edge_factor(std::sqrt(1.0f + 1.7f * 1.7f), false)));
     CHECK(at(flat, 18, 15) < 1.99f);
     CHECK(at(steep, 18, 15) == doctest::Approx(2.0f));
 }
@@ -1369,9 +1442,9 @@ TEST_CASE("lawn: the finer grass sliders move or stop the wide squares, the flat
     CHECK(render::lawn_fill_layers(20.0f, 10.0f, 3.0f, 4.0f, 10.0f) == doctest::Approx(3.0f));
     // The switches.
     CHECK(app::lawn_tuning({.wide_squares = 0}).wide_at == render::kLawnNever);
-    CHECK(app::lawn_tuning({.wide_start = 100}).wide_at == 220.0f);
+    CHECK(app::lawn_tuning({.wide_squares = 1, .wide_start = 100}).wide_at == 220.0f);
     CHECK(app::lawn_tuning({.far_plain = 0}).plain_at == render::kLawnNever);
-    CHECK(app::lawn_tuning({.plain_distance = 300}).plain_at == 300.0f);
+    CHECK(app::lawn_tuning({.far_plain = 1, .plain_distance = 300}).plain_at == 300.0f);
 }
 
 TEST_CASE("lawn: Close Grass Length and Far Grass Length, evenly between, and the view keeps what longer blades reach") {
@@ -1466,7 +1539,7 @@ TEST_CASE("lawn: Far Start Distance is where it has thinned out, and Far End Dis
     CHECK(render::grass_far_start(0) == render::kMinFarStart);
     CHECK(render::grass_far_start(9999) == render::kMaxFarStart);
     CHECK(render::grass_far_end(0) == render::kMinFarEnd);
-    CHECK(render::grass_far_end(9999) == 1200);
+    CHECK(render::grass_far_end(9999) == 2400);
 }
 
 TEST_CASE("lawn: levels of detail and the far patches' stride") {
@@ -1497,14 +1570,18 @@ TEST_CASE("lawn: levels of detail and the far patches' stride") {
     CHECK(render::lawn_patch_fade(1, render::kFloraReach - render::kLawnStrideBand) == 1.0f);
     CHECK(render::lawn_patch_fade(1, render::kFloraReach) == 0.0f);
     CHECK(render::lawn_patch_fade(2, render::kFloraReach * 2.0f) == 0.0f);
-    CHECK(render::lawn_patch_fade(4, 5000.0f) == 1.0f);
+    CHECK(render::lawn_patch_fade(4, 1200.0f) == 1.0f);
+    CHECK(render::lawn_patch_fade(4, 1300.0f) == doctest::Approx(0.5f));
+    CHECK(render::lawn_patch_fade(4, 1400.0f) == 0.0f);
+    CHECK(render::lawn_patch_fade(8, 5000.0f) == 1.0f);
+    CHECK(render::lawn_patch_side(8, 1400.0f) == doctest::Approx(8.0f * kLawnCell));
     CHECK(render::lawn_patch_side(1, 0.0f) == kLawnCell);
     CHECK(render::lawn_patch_side(2, render::kFloraReach) == doctest::Approx(2.0f * kLawnCell));
     CHECK(render::lawn_patch_side(4, render::kFloraReach) == doctest::Approx(2.0f * kLawnCell));
     CHECK(render::lawn_patch_side(4, render::kFloraReach * 2.0f) == doctest::Approx(4.0f * kLawnCell));
-    for (std::uint32_t own : {1u, 2u, 4u}) {
+    for (std::uint32_t own : {1u, 2u, 4u, 8u}) {
         float fade = 1.0f, side = 0.0f;
-        for (float d = 0.0f; d < 1300.0f; d += 1.0f) {
+        for (float d = 0.0f; d < render::kMaxFloraReach; d += 1.0f) {
             CHECK(render::lawn_patch_fade(own, d) <= fade);
             CHECK(fade - render::lawn_patch_fade(own, d) < 0.03f);
             CHECK(render::lawn_patch_side(own, d) >= side);
@@ -1515,14 +1592,31 @@ TEST_CASE("lawn: levels of detail and the far patches' stride") {
             side = render::lawn_patch_side(own, d);
         }
     }
+    // Wide Squares off, or starting late: as near the player to 1,080 units, then all at once, the ground as covered.
+    for (const float wide_at : {render::kLawnNever, 1220.0f, 700.0f, 220.0f}) {
+        CAPTURE(wide_at);
+        if (wide_at > 1200.0f) {
+            for (std::uint32_t own : {1u, 2u, 4u, 8u}) {
+                CHECK(render::lawn_patch_fade(own, 1080.0f, wide_at) == 1.0f);
+                CHECK(render::lawn_patch_side(own, 1080.0f, wide_at) == kLawnCell);
+            }
+            CHECK(render::lawn_stride(1200.0f, wide_at) == 1);
+        }
+        for (float d = 0.0f; d < render::kMaxFloraReach; d += 10.0f)
+            for (std::uint32_t own : {1u, 2u, 4u})
+                if (own < render::lawn_stride(d, wide_at)) CHECK(render::lawn_patch_fade(own, d, wide_at) == 0.0f);
+        CHECK(render::lawn_stride(1201.0f, wide_at) == 4); // what a far tile keeps
+        CHECK(render::lawn_patch_side(4, 1200.0f, wide_at) == doctest::Approx(4.0f * kLawnCell));
+        CHECK(render::lawn_patch_side(8, 1400.0f, wide_at) == doctest::Approx(8.0f * kLawnCell));
+    }
     CHECK(render::lawn_stride(0.0f) == 1);
     CHECK(render::lawn_stride(render::kFloraReach) == 1);
     CHECK(render::lawn_stride(render::kFloraReach + 1.0f) == 2);
     CHECK(render::lawn_stride(render::kFloraReach * 2.0f) == 2);
-    CHECK(render::lawn_stride(render::kMaxFloraReach) == 4);
+    CHECK(render::lawn_stride(render::kMaxFloraReach) == 8);
     // A patch's own stride: its square's column and row, negative ones too.
     const float c = kLawnCell;
-    CHECK(render::lawn_patch_stride({0.5f * c, 0.5f * c}) == 4);
+    CHECK(render::lawn_patch_stride({0.5f * c, 0.5f * c}) == 8);
     CHECK(render::lawn_patch_stride({2.5f * c, 0.5f * c}) == 2);
     CHECK(render::lawn_patch_stride({2.5f * c, 1.5f * c}) == 1);
     CHECK(render::lawn_patch_stride({-3.5f * c, -7.5f * c}) == 4); // squares -4 and -8
@@ -1539,7 +1633,7 @@ TEST_CASE("zone flora: cull whole lawn patches but keep blades that reach into t
     patch.slope = {0.25f, -0.5f};
     for (float density : {0.25f, 1.0f, 3.0f}) {
         const float width = render::lawn_blade_width(render::kLawnMid, density);
-        for (float d : {0.0f, 90.0f, 250.0f, 400.0f, 800.0f, 1200.0f}) {
+        for (float d : {0.0f, 90.0f, 250.0f, 400.0f, 800.0f, 1200.0f, 1800.0f}) {
             const float side = render::lawn_patch_side(4, d);
             auto visible = [&](glm::vec3 centre) {
                 patch.position = centre;
@@ -1559,6 +1653,60 @@ TEST_CASE("zone flora: cull whole lawn patches but keep blades that reach into t
             }
         }
     }
+}
+
+TEST_CASE("zone flora: a distant tile restores its fine grass when approached") {
+    test::ScratchDir dir("zone_flora_range");
+    std::ofstream(dir.path() / "default.txt") << "ground grass* 0 lawn\n";
+    const GameDir game(dir.path());
+    Zone zone;
+    zone.name = "test";
+    zone.terrain.push_back(square("grass.bmp", 128.0f));
+    REQUIRE(add_zone_flora(game, zone, dir.path(), true) > 0);
+    render::FloraSelection grass(zone);
+    std::vector<render::FloraPlant> plants(1600);
+    const auto view = glm::orthoRH_ZO(-32.0f, 160.0f, -32.0f, 160.0f, -32.0f, 32.0f);
+    auto draw = [&](float x) {
+        return grass.select(view, {x, 64, 2}, true, true, plants, false).total;
+    };
+    CHECK(grass.reach() == 400.0f);
+    grass.set_reach(1200.0f);
+    grass.set_far_end(1200.0f);
+    CHECK(draw(-1600) == 0);
+    grass.set_reach(5000.0f);
+    grass.set_far_end(render::kMaxFloraReach);
+    CHECK(grass.reach() == 2400.0f);
+    CHECK(draw(-2500) == 0);
+    // Neighbour tiles contain the edge margin. A single batch may grow only those.
+    auto settle = [&](float x) {
+        auto count = draw(x);
+        for (std::size_t i = 0; grass.growing() && i <= zone.flora.tiles.size(); ++i) {
+            grass.wait_idle();
+            count = draw(x);
+        }
+        CHECK(grass.growing() == 0);
+        return count;
+    };
+    CHECK(settle(-1600) == 25); // 40 by 40 cells, every eighth each way
+    CHECK(settle(-900) == 100);
+    CHECK(draw(64) == 1600);
+    CHECK(draw(-1600) == 25);
+    // Without Wide Squares the fine grass is seen further out, so it comes back sooner.
+    render::FloraSelection narrow(zone);
+    narrow.set_far_end(render::kMaxFloraReach);
+    narrow.set_tuning({.wide_at = render::kLawnNever});
+    const auto drawn = [&](float x) {
+        const auto pick = [&] { return narrow.select(view, {x, 64, 2}, true, true, plants, false).total; };
+        auto count = pick();
+        for (std::size_t i = 0; narrow.growing() && i <= zone.flora.tiles.size(); ++i) {
+            narrow.wait_idle();
+            count = pick();
+        }
+        return count;
+    };
+    CHECK(drawn(-1700) == 25);
+    CHECK(drawn(-1210) == 100);
+    CHECK(drawn(-900) == 1600);
 }
 
 TEST_CASE("zone flora: a single load supplies the zone and the land as Horizon hills changes") {
@@ -2150,7 +2298,7 @@ TEST_CASE("flora: Fade Out Amount and Length shape how the plants end at the edg
     zone.flora.definitions = {definition("fern", 2.0f)};
     FloraInstance patch;
     patch.position = {120.5f * kLawnCell, 0.0f, 0.0f};
-    REQUIRE(render::lawn_patch_stride(glm::vec2(patch.position)) == 4);
+    REQUIRE(render::lawn_patch_stride(glm::vec2(patch.position)) >= 4);
     patch.width = kLawnCell;
     patch.height = 2.0f;
     patch.definition = kLawnDefinition;
@@ -2603,6 +2751,19 @@ TEST_CASE("zone flora: a lawn patch takes its neighbours' colour, the same acros
             }
     CHECK(worst_own == 110);
     CHECK(worst <= 12);
+}
+
+TEST_CASE("zone flora: dry grass warms gradually without changing the ground mask") {
+    using lawn_shape_test::meadow_straw;
+    CHECK(meadow_straw(0, 0, 0) == 0);
+    CHECK(meadow_straw(1, 0, 1) == 1);
+    for (float swath : {0.0f, 0.5f, 1.0f}) {
+        const float fresh = meadow_straw(.25f, .32f, swath);
+        const float dry = meadow_straw(.36f, .40f, swath);
+        CHECK(fresh >= 0);
+        CHECK(fresh < dry);
+        CHECK(dry <= 1);
+    }
 }
 
 TEST_CASE("zone flora: meadow blades vary within the original culling bounds") {

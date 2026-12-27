@@ -312,6 +312,17 @@ in for it. The light grid, the lamp constants and the motion rows are integer te
 textures are bound to nine samplers and a read picks one by its slot (`zone_textures.glsl`, the `ZONE_*` macros).
 Those nine, the grid and frame, two shadow maps, scene colour and depth and cloud shade use all 16 fragment texture
 units on some WebGL 2 devices. The shader leaves out the unused light pass sampler so it can link there.
+
+The zone viewer uses the client's lamp shadow plan for modules that draw the zone and lamp shadows.
+With Modern lighting, `--light-shadows 0` turns them off. The Bazaar crowd regression compares that setting
+with eight lights in the same view. Set `HAILSTONE_TEST_CLIENT` to the executable and `EQ_GAME_DIR` to the game
+folder, then run `python3 -m unittest discover -s tests -p test_renderer_parity.py` with a display.
+
+The module queries uniform block size and alignment once per context.
+Each range of zone, object or character draws sets its own culling, depth writes and blending on the first draw,
+then changes only what differs. This also saves calls from WebAssembly into JavaScript on WebGL 2. Depth, shadow
+and reflection runs only look up the first zone texture. The three frame textures keep their storage until the
+lamp or motion data needs more rows, as the character bone texture does.
 The push blocks are ranges of one uniform buffer. A shader's `out` and the next one's `in` meet by name, not by number, and
 a wrong name is only a warning: the pixels then read garbage. The sun's shadow map is an array of one layer.
 An object's textures have a sampler for each role instead (`object_textures.glsl`), and its matrix is a uniform block
@@ -678,8 +689,11 @@ of `HAILSTONE_LIGHTING_PLUS`. The following effects require modern lighting.
   surfaces pick up the local colour where no environment map is available.
 - The first two sunlight cascades estimate how far the casting surface is from the receiver with four
   depth samples. The filter radius ranges from 0.72 to 2.3 texels. The far cascades keep their old filter.
-- Repeating terrain detail uses three offset samples with continuous weights and the original texture
-  gradients. Mapped scenery reduces normal contrast in the distance. Cutout coverage stays unchanged.
+- Stock terrain retains its preset's sampling and original texture gradients.
+  On native heightmaps modern lighting blends three rotated, offset samples at every preset.
+  Adjacent triangles share the same samples along their edge. Quarter turns preserve whole texture repeats
+  across tiles and turn the filtering gradients with the grain. Two broader scales of colour variation cross
+  tile boundaries without changing the coverage masks. Mapped scenery reduces normal contrast in the distance.
 - With colour grading enabled, the grade picks up more of the zone's fog tint. Dark interiors can gain
   up to 25% before tone mapping. The exposure follows the local probe, so a spell flash cannot drive it.
 - Water glints and transparent edges adjust the temporal history weight. When indirect light is enabled,
@@ -1173,9 +1187,21 @@ are sized against the limits for the full descriptor layout and the available up
 Previews start with smaller buffers, grow on demand and use the same sampled-image binding after a resize.
 
 A swapchain replacement keeps the current format whenever possible. Where swapchain maintenance is supported,
-each image has a presentation fence. Otherwise the old presentation semaphores survive
+each image has a presentation fence. Without swapchain maintenance, the old presentation semaphores survive
 until a replacement image has been presented, acquired again and its acquire wait completed. Consecutive
-resizes carry that obligation forward. A new format or a lost surface rebuilds all consumers together.
+resizes carry that obligation forward. When a cached fence is reused before it has signalled, the wait is
+bounded to one second: a timeout, or an OUT_OF_DATE fence that has not signalled, gives that present a fresh
+fence and the old one stays with the chain until it signals. An OUT_OF_DATE present can leave its fence
+unsignalled on some drivers,
+so a retired chain with such a fence, or with an unsignalled older fence, is quarantined and polled without
+blocking replacements until all its fences signal; other retired chains wait until every fence signals. At
+final teardown, after `VkContext::destroy()` has waited for the device to be idle or lost, ordinary pending
+presentation fences, including ordinary older fences replaced on reuse, are awaited without limit, logging
+once after two seconds. Only OUT_OF_DATE fences (also replaced ones) are not waited for: their handles, the
+semaphores and the swapchain are destroyed explicitly before the device and surface, since all device objects
+must be gone before `vkDestroyDevice`. That is a deliberate exception to the Vulkan rule against destroying an
+in-use fence, made only because some drivers never signal an OUT_OF_DATE fence; during play nothing is
+destroyed while a fence is unsignalled. A new format or a lost surface rebuilds all consumers together.
 If an external upscaler fails, the current scene still supplies the picture. History is reset and that frame
 skips generation.
 
@@ -1791,10 +1817,14 @@ What a frame in flight (or an upload) may still use goes to `VkContext::retire`,
 done (`render/retire_queue.h`); the UI's textures take one more frame. A `ZoneRenderer` is let go this way, so freeing
 it does not stall the frame.
 
-A replacement uses the same framebuffer size checked before handing off `oldSwapchain`. Retired chains wait for
-presentation fences or for a replacement's presented image to be acquired again and its submission completed.
+A replacement uses the same framebuffer size checked before handing off `oldSwapchain`. Before rebuilding it
+waits only for the frame fences of the two frames in flight, at most a second each: a timeout skips the frame
+with the old swapchain still in place, and uploads in flight are not waited for. Retired chains wait for
+presentation fences, including any older fence replaced on reuse, or for a replacement's presented image to be
+acquired again and its submission completed. A retired chain with an unsignalled older fence is quarantined too.
+An OUT_OF_DATE presentation fence is only polled, and its chain is quarantined instead of holding up others.
 After three pending replacements the window size and presentation options must hold for four polls before another
-rebuild. If twelve chains still cannot retire after waiting for the GPU, the client restarts the renderer through
+rebuild. More than twelve quarantined chains, or twelve chains waiting to retire, restart the renderer through
 the surface recovery path. A graphics queue wait alone cannot prove presentation has finished.
 
 The ImGui textures (`src/ui/imgui_vk_textures.h`: UI art, icon sheets, browser tabs) come from the client's own
@@ -2422,7 +2452,7 @@ Grass Preset at its top, **Grass - Close**, **Grass - Far** and **Grass - Above*
 Close and Far name their sliders alike and in the same order. Here Close Grass Density is the Grass Density under Grass -
 Close, Far Start Distance the Start Distance under Grass - Far, and so on.
 
-- **Flora Distance** (`display.flora_distance`), the reach of the pictured plants, from the camera: 400 to 1,200 units, 400 by default. The lawn has its own, Far End Distance. Past 400 units a
+- **Flora Distance** (`display.flora_distance`), the reach of the pictured plants, from the camera: 400 to 2,400 units, 400 by default. The lawn has its own, Far End Distance. Past 400 units a
   share of plants is kept by the square of the distance (`render::flora_keep`: a quarter at 800, a ninth at 1,200),
   the same ones each frame, so the far ring costs about what the near circle does.
 - **Close Grass Density** (`display.grass_density`) and **Far Grass Density** (`display.grass_density_far`): 25 to 300 %
@@ -2437,7 +2467,7 @@ Close, Far Start Distance the Start Distance under Grass - Far, and so on.
 - **Far Start Distance** (`display.grass_far_start`): 50 to 600 units, 90 by default and at least 10 past the full
   distance. Where the lawn has thinned to the first far level; it reaches the second at 2.8 times as far
   (`FloraSelection::past`; "the lawn's distance levels"). Not saved, it is 2.25 times the full distance.
-- **Far End Distance** (`display.grass_far_end`): 50 to 1,200 units, 647 by default (not saved, it is Flora Distance where
+- **Far End Distance** (`display.grass_far_end`): 50 to 2,400 units, 647 by default (not saved, it is Flora Distance where
   that is saved, which it followed before, and 400 on Low and Medium computers; `app::unset_far_end`). Where the lawn stops, from the player, shrinking away by Fade Out Amount and Length.
 - **Close Grass Length** (`display.grass_length`) and **Far Grass Length** (`display.grass_length_far`): 25 to 200 % of
   the height the zone's rules give the lawn, 144 and 200 by default. The first holds to Close Grass Distance, the second from Far
@@ -2446,7 +2476,7 @@ Close, Far Start Distance the Start Distance under Grass - Far, and so on.
 The numbers behind those (`app::kGrassFineFields`, `render::LawnTuning`), for testing. All act at once:
 
 - **Wide Squares** (`display.grass_wide_squares`, off) and **Wide Squares Start** (`display.grass_wide_start`, 50 to
-  1,100 units, 280): whether and where the far lawn draws fewer, wider squares (`lawn_patch_fade`, `lawn_patch_side`).
+  1,100 units, 280): whether and where the far lawn draws fewer, wider squares (`lawn_patch_fade`, `lawn_patch_side`). Past 1,200 units it does either way.
 - **Flat Blades** (`display.grass_far_plain`, off) and **Flat Blades Distance** (`display.grass_plain_distance`, 60 to
   1,700 units, 497; not saved, 2.8 times a Far Start Distance other than the default): whether and by where the lawn thins to its last level, single
   flat triangles.
@@ -2495,6 +2525,13 @@ Tiles fill nearest first, so when a frame reaches `FloraRenderer::kMaxPlants` (2
 plant is 40 bytes to the GPU a frame.
 
 ## Zone flora
+
+Native Hailstone tiles supply PNG colour maps. Stock S3D and EQG zones keep their original
+grass tint, edge profile and terrain sampling. To compare two Linux Vulkan
+builds on the same GPU, set `EQ_GAME_DIR` and run
+`tools/check_stock_flora.sh <baseline-build> <candidate-build>`. It compares lossless screenshots and
+positive plant counts in Qeynos Hills and Blightfire Moors at frame 900 with the same clock and camera.
+It uses temporary settings and deletes the captures afterwards.
 
 Hailstone's own: classic zones get grass without changing their files (`assets/zone_flora.h`, `display.zone_flora`).
 The plants join `Zone::flora` with the EQG zones' radial flora (/showgrass hides them, Flora Distance sets their
@@ -2579,12 +2616,16 @@ there.
 - A patch takes the mean colour, in linear light, of the grass texels on a 5 x 5 grid of spots three squares apart
   round its centre (`grass_colour`), evened out again with the patches within three squares (`blend_lawn_colours`).
   With its centre's texel alone, one odd texel several squares wide stood out as a block: on Dranik's ground maps
-  neighbours differed by up to 99 of 255 as drawn, and by at most 9 blended. Its height wanders slowly over the zone between
+  neighbours differed by up to 99 of 255 as drawn, and by at most 9 blended. In a native world a patch takes the ground
+  colour at its centre instead, on native tiles blended from the four nearest texels, clamping at the tile edge
+  (`lawn_tint`). Its height wanders slowly over the zone between
   `lawn_height`'s two values (value noise on a 48-unit lattice, `assets::lawn_height_noise`).
-- Beside bare ground (a path, a texture `+green` turns down) the lawn tapers over three squares (`lawn_edge_factor`:
-  0.55 of the height beside it) and frays: a patch keeps a quarter to 85% of its blades beside bare ground, all of
-  them three squares in (`lawn_edge_cover`). The squares are counted along the slope.
-- Only open ground of another kind does this: some within a step or two of the lawn's height there, not steeper than 80
+- Beside bare ground (a path, a texture `+green` turns down) stock grass tapers over three squares.
+  The outer row has 55% height and keeps 25% to 85% of its blades. Native grass tapers over five squares.
+  The outer row has 22% height and keeps 4% to 46% of its blades. Smooth noise varies how quickly the grass
+  thickens along the verge (`lawn_edge_factor`, `lawn_edge_cover`). Sparse native patches widen less at a distance.
+  The squares are counted along the slope.
+- Only open ground of another kind does this, in stock zones and native worlds: some within a step or two of the lawn's height there, not steeper than 80
   degrees, nothing over it. Against a wall, a platform or an object, and where the ground ends, the lawn stands whole.
 - A patch with fewer than three of its eight neighbours grown (a lone tuft) is dropped.
 - A square tests cover at a spot moved off its centre by smooth noise, up to three squares (`lawn_cover_offset`), so
@@ -2632,6 +2673,8 @@ The vertex shader (`shaders/lawn.vert`) builds each nearby tuft from five triang
 slightly twisted central blade. The other two form shorter shoots that fan out at different angles from roots
 just beside it. This keeps the tufts visible even at 25% density. They sway with the scene's wind
 (`SceneLighting::wind`) and bend away from spawns. Their roots follow the patch's slope.
+In native worlds modern lighting uses the ground's red-to-green ratio to bring out straw tones over drier soil.
+Blade height and shade vary in swaths fixed to the roots, so they stay in place as the wind blows.
 
 `shaders/lawn.frag` gives the blades the ground's hue within a brightness band. Modern lighting picks out a central
 rib and lights the two sides of the fold differently. The rib and fold fade as the blade narrows on screen.
@@ -2693,7 +2736,11 @@ No lawn change happens at a line as the camera moves (`render::kLawnLods`, `lawn
 - From 90 to 250 units the shorter shoots shrink away. The central blade straightens, untwists and widens at the
   base until it matches the single triangle used beyond 250 units. Colour and light contrast soften with distance.
 - By 400 units from the player every second patch each way has faded out, over 120 units, the kept patches widening to
-  take their squares; by 800, every fourth (`lawn_patch_fade`, `lawn_patch_side`; Wide Squares Start).
+  take their squares; by 800, every fourth (`lawn_patch_fade`, `lawn_patch_side`; Wide Squares Start). By 1,200 every
+  fourth is all that is left whatever Wide Squares says, and between 1,200 and 1,400 the lawn fades to every eighth.
+  A tile grown more than 1,200 units from the player discards the finer two sets of patches after measuring the edges,
+  and the worker restores them as the player comes within 1,056 units. With Wide Squares off or starting late, where they
+  are seen further out, those are up to 1,584 and 1,456 units (`FloraSelection::grow_tiles`).
 - It shrinks into the ground over the last fifth of Far End Distance, as the other plants do at their reach (`render::flora_edge_fade`). **Fade Out
   Amount** (`display.grass_fade_amount`) is how much of the height goes, and **Fade Out Length**
   (`display.grass_fade_length`) how much of that distance it takes. At an amount of 0 everything stands whole to the
@@ -3124,8 +3171,8 @@ card. The camera (`game/login_scene_camera.h`) frames the whole model within the
   crest's size and margins. Changing them needs no C++ build: a
   build copies changed scripts beside the client (`cmake/SyncUiPacks.cmake`, the `hailstone_ui_sync` target; or run
   that script with `SRC` and `DST`), and a running client reloads a changed script. The numbers without a look (field
-  of view cap, bisection steps, collision probe, the 0.25 s wait for a later change and the 1.25 s first-frame hold)
-  stay named constants in the C++.
+  of view cap, bisection steps, collision probe, the 0.25 s wait for a later change, and the login cover's timings
+  (1 s before the text, a 2 s wait and the fades) stay named constants in the C++ (`app/login_cover.h`).
 - What reads the disk is prepared on worker threads: the zone (`app/zone_ahead.h`), and before it, on a thread of the
   scene's own (`app/login_scene.h`), the picked server's folder, links and rules, then the height tables, the object
   index, the character archives, and the picked character's model with its look. Archives the client has open are
@@ -3135,15 +3182,23 @@ card. The camera (`game/login_scene_camera.h`) frames the whole model within the
   settings and saved look are read and this preparation is started before the window, display and fonts are made, so
   it overlaps that start-up work; the launch's first preparation needs no free area and skips the 0.25 s wait, while
   a later server, scene or option change keeps it.
-- The first visible frame of a normal start waits for the scene: the window is made hidden and shown with the first
-  complete login frame, at most 1.25 s after the process starts: the one after the scene is first drawn, whose
-  interface was painted with the scene shown, so the login picture is already gone. The hold releases at once when the
-  scene fails, the option is off or the character has no saved look, it is the first-start setup
-  or a test/box start, the login screen is left, or the device is lost; an interface pack that never gives a free
-  area (Gamepad) has no scene, so its hold ends at the timeout. On Wayland the window is never held back: the
-  compositor asks a hidden window for no frames, and with vertical sync the client would wait for them. Test runs with `--frames` or `--screenshot` do not
-  hold. The log gives the archive split (`character archives: open ...`, `index ...`, `appearance data`), the
-  preparation start and done lines, and `login screen: first frame presented after <n> ms (character scene: yes|no)`.
+- A normal start with the option on and a saved look shows the login cover until the scene is ready: the window is
+  visible at once and Hailstone draws an even, nearly black picture (#07090d) over it, with "Loading..." fading in
+  after 1 s. The times count from the first black frame presented (`login screen: black screen after <n> ms`). The
+  input is swallowed while it waits (keys, mouse buttons, the wheel, text and pad buttons; a click, key or pad
+  button skips the wait and ends the cover like the timeout). The cover ends with a 0.2 s fade when the first complete
+  login frame has the scene (the one after the scene is first drawn, whose interface was painted with the scene
+  shown, so the login screen and the character appear together), or after 2 s at most; after a timeout or a skipped
+  wait the login screen shows and, once the scene is ready, the login picture fades out over it in 0.4 s
+  (`ui::draw_screen_picture`). A failed scene or a lost device ends the cover at once with the login screen; the
+  option off, no saved look, the first-start setup, a test/box start or leaving the login screen never shows it. An
+  interface pack that gives no free area for the scene (the Gamepad pack, or Modern in a window too small for it) has
+  no scene and shows no cover: the login screen comes up at once, as with the option off. A free area that only appears
+  later does not bring the cover back; one that goes away while it waits ends the cover at once. It works the same on
+  Windows, X11 and Wayland; test runs with `--frames` or `--screenshot` do not show the cover. The log
+  gives the archive split (`character archives: open ...`, `index ...`, `appearance data`), the preparation start and
+  done lines, `login screen: showing (<reason>) after <x> s`, and `login screen: first frame presented after <n> ms
+  (character scene: yes|no)`.
 - The GPU objects are made on the main thread, in four frames: the zone with its renderers, the character renderer, the
   sky, then the model player and its camera. The picture stays until the last one. A drop or a lost device in between
   lets go of what is there. The log gives the total and the longest frame's share: `login scene: <n> ms on the main
@@ -5652,6 +5707,18 @@ In classic West Karana, three TREE72 willows stop above the terrain. The rendere
 below the ground on the original mesh and on generated trees at every detail level. These three share a separate
 generated model so the other willows keep their shape. Collision and picking still use the original placements.
 
+### Distant EQG trees
+
+Vulkan shares a mesh among repeated upright EQG trees. It checks the bounds of whole stands before testing individual trees. At a distance of 26 times the model height
+(at least 1,500 world units at normal detail), it fades to two crossed cards made from the tree's own
+textures. The transition spans 20% of that distance. Nearby trees retain their wind motion and the
+nearest sun cascades retain the branches. The cards use four triangles per tree and stay still.
+
+This applies to up to 16 dense plant models with at least 128 placements each and no individual
+vertex lighting. Animated models, replacements and zones with texture packs keep their existing
+rendering. If an image is unavailable or texture slots run out, the full model stays in use.
+The transition affects drawing only. Collision, navigation and tree placement stay the same.
+
 ### Generated trees
 
 Hailstone Texture Studio's "Generated trees" regrows a classic zone's trees (`texpack/trees.h`) as model overrides
@@ -6019,7 +6086,7 @@ labels.
 | `display.vsync` | off, on, adaptive | on | present mode: immediate (else mailbox), FIFO, FIFO relaxed; FIFO when the surface lacks one |
 | `display.max_fps` | -1, 0, 10 .. 1000 | 0 | frame cap; 0 none, -1 Auto (note 3) |
 | `display.background_fps` | -1, 0, 1 .. 1000 | 30 | frame cap while another window has the focus (note 4) |
-| `display.flora_distance` | units, 400 .. 1200 | 400 | how far the plants but the lawn are drawn (Radial flora) |
+| `display.flora_distance` | units, 400 .. 2400 | 400 | how far the plants but the lawn are drawn (Radial flora) |
 | `display.grass_density` | percent, 25 .. 300 | 202 | how thick Hailstone's lawn grows near the player (`render::lawn_lod_blades`) |
 | `display.grass_density_far` | percent, 0 .. 300 | `display.grass_density`, else 62 | how thick it is where it has thinned out (Far Grass Density) |
 | `display.grass_full_distance` | units, 40 .. 200 | 40 | how far the lawn stands whole before it thins (`FloraSelection::set_full_distance`) |
@@ -6031,7 +6098,7 @@ labels.
 | `display.grass_slope_fade` | units, 0 .. 1000 | 106 | how far from the player the grass Slope Thickness adds stands whole, gone 120 units past it (Slope Fade Distance; `render::lawn_layer_fade`) |
 | `display.grass_moss_height` | percent, 25 .. 100 | 100 | how tall the lawn stands on mapped moss (Moss Grass Height; `FloraInstance::moss`) |
 | `display.grass_far_start` | units, 50 .. 600 | 2.25 x the full distance | where the lawn has thinned to its far density (Far Start Distance) |
-| `display.grass_far_end` | units, 50 .. 1200 | Flora Distance where saved, else 647 (400 on Low and Medium) | how far from the player the lawn is drawn (Far End Distance) |
+| `display.grass_far_end` | units, 50 .. 2400 | Flora Distance where saved, else 647 (400 on Low and Medium) | how far from the player the lawn is drawn (Far End Distance) |
 | `display.grass_wide_squares` .. `display.grass_fill_zoom` | see there | see there | the ten finer grass numbers (Radial flora: distance and density) |
 | `display.grass_length` | percent, 25 .. 200 | 144 | how tall the lawn stands near the player (Close Grass Length) |
 | `display.grass_length_far` | percent, 25 .. 200 | 200 | the same from Far Start Distance on (Far Grass Length) |

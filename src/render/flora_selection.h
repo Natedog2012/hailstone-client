@@ -53,9 +53,11 @@ struct FloraPush {
     glm::vec4 time;   // x seconds (wrapped), y the last frame's; the lawn's: z LawnTuning::far_widening, w slope_start
     glm::vec4 lod;    // the lawn's draw: x its blades (LawnLod), y segments, z kLawnCell, w kLawnBladeWidth
     glm::vec4 curve;  // lawn_blades: x kLawnFull, y kLawnNear, z kLawnMid, stretched (curve_); w LawnLook::lean
-    glm::vec4 counts; // lawn_blades: xyz kLawnLods' blades at the grass densities (lawn_lod_blades); w LawnLook::face
+    glm::vec4 counts; // lawn_blades: xyz kLawnLods' blades at the grass densities (lawn_lod_blades); w LawnLook::face, and kNativeLawn
 };
 static_assert(sizeof(FloraPush) == 128);
+// Added to FloraPush::counts.w in a native world, for the modern lawn's meadow shading (lawn.vert): past any face (0 to 1).
+inline constexpr float kNativeLawn = 2.0f;
 
 // Whether the isometric camera's cut acts this frame (lighting.glsl reveal_discard): only then does the lawn's shader
 // need its discard.
@@ -166,10 +168,12 @@ public:
 private:
     struct Grown {
         std::vector<assets::FloraInstance> plants;
-        std::array<std::uint32_t, 3> lawn_end{};
+        std::array<std::uint32_t, 4> lawn_end{}; // strides 8, 4, 2, 1
+        std::uint32_t omitted = 0; // fine patches discarded before the pictured plants
         bool stale = false; // drawn until grown again (regrow)
     };
-    static Grown grow_tile(const assets::ZoneFloraGrower& grower, std::uint32_t t, const CoverTest& extra, bool distant);
+    static Grown grow_tile(const assets::ZoneFloraGrower& grower, std::uint32_t t, const CoverTest& extra, bool distant,
+                           bool compact);
     void grow_tiles(const glm::vec3& camera, float reach);
     void place_plain(); // curve_.z
     static constexpr std::size_t kGrowInFlight = 3;

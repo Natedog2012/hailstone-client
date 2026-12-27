@@ -159,6 +159,7 @@ struct LayerRequest {
 struct LayerResult {
     std::unique_ptr<game::MapView> parsed;
     bool complete;
+    bool native;
 };
 
 std::optional<std::string> read_layer(const fs::path& path) {
@@ -173,22 +174,34 @@ std::optional<std::string> read_layer(const fs::path& path) {
 }
 
 // Called only by the reader. No ImGui or font access here.
-bool read_layers(core::FileWriter& writer, const LayerRequest& request, game::MapView& out) {
+bool read_layers(core::FileWriter& writer, const LayerRequest& request, game::MapView& out, bool& native) {
     const auto& roots = request.roots;
     const auto& zone = request.zone;
     const auto& skin = request.skin;
     // A first save may still be creating the directory. Settle before deciding which source owns all four files.
     if (!roots.own.empty() && !game::map_layer_file_name(zone, 0).empty()) {
         // find_map_files falls back to Default even when a pack is selected.
-        for (int layer = 0; layer < 4; ++layer) {
-            const auto name = game::map_layer_file_name(zone, layer);
+        for (int layer = -1; layer < 4; ++layer) {
+            const auto name = layer < 0 ? zone + ".hsmap" : game::map_layer_file_name(zone, layer);
             if (!skin.empty()) writer.settle(roots.own / skin / name);
             writer.settle(roots.own / name);
         }
     }
     const auto files = game::find_map_files(roots.folders(), zone, skin);
     bool complete = true;
-    out.load([&](int layer) -> std::optional<std::string> {
+    native = files.native.has_value();
+    if (files.native) {
+        // Binary records may contain CR LF. Never normalize them as text layers.
+        constexpr std::size_t max_bytes = 18 * 1024 * 1024;
+        std::error_code ec;
+        const auto size = fs::file_size(*files.native, ec);
+        auto bytes = !ec && size <= max_bytes ? read_file_head(*files.native, static_cast<std::size_t>(size) + 1)
+                                               : std::nullopt;
+        if (!bytes || bytes->size() != size || !game::read_native_map(*bytes, out)) {
+            log::warn("map: could not read native map for {} from the {} maps", zone, game::map_source_name(files.source));
+            return false;
+        }
+    } else out.load([&](int layer) -> std::optional<std::string> {
         const auto& f = files.layers[static_cast<std::size_t>(layer)];
         if (!f) return std::nullopt; // optional layer absent in this pack
         auto text = read_layer(*f);
@@ -299,6 +312,7 @@ struct MapState {
     std::shared_ptr<const LayerRequest> request;
     std::future<LayerResult> layers;
     std::uint64_t layer_generation = 0;
+    bool native_map = false;
     bool layers_ready = false; // never save or edit a placeholder or an incomplete read
     bool can_edit() const { return layers_ready && !zone.empty(); }
     // The settings file, and where map edits are written: the server's maps folder (UiHost::maps_dir), else maps/
@@ -439,6 +453,14 @@ struct MapState {
         if (!can_edit() || user_maps().empty() || game::map_layer_file_name(zone, 0).empty()) return false;
         // Hailstone: saved on the file thread (core/file_writer.h), each file whole (a crash never leaves half a
         // layer), a layer that did not change not written again; a failure is logged there.
+        if (native_map) {
+            auto bytes = game::write_native_map(view);
+            if (!bytes) {
+                say(h, "Could not save this map. Check the map size, positions and labels.");
+                return false;
+            }
+            return files.replace(user_maps() / (zone + ".hsmap"), std::move(*bytes));
+        }
         for (int layer = 0; layer < 4; ++layer)
             files.replace(user_maps() / game::map_layer_file_name(zone, layer), view.layer_text(layer));
         (void)h;
@@ -526,8 +548,9 @@ struct MapState {
             previous = {}; // retire a completed but never displayed result off the frame thread as well
             parsed->clear();
             auto active = weak.lock();
-            const bool complete = active && read_layers(writer, *active, *parsed);
-            return LayerResult{std::move(parsed), complete};
+            bool native = false;
+            const bool complete = active && read_layers(writer, *active, *parsed, native);
+            return LayerResult{std::move(parsed), complete, native};
         });
     }
 
@@ -548,6 +571,7 @@ struct MapState {
                 view.set_zone_extents(static_cast<int>(parsed->min_x), static_cast<int>(parsed->max_x),
                                       static_cast<int>(parsed->min_y), static_cast<int>(parsed->max_y));
             view.relayout = true;
+            native_map = result.native;
             layers_ready = result.complete;
             if (search_shown) run_search();
             core::ui_revision::bump(core::ui_revision::Source::Ui);

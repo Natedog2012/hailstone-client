@@ -1179,7 +1179,7 @@ local function graphicsTab()
     end
     check("grass", "Radial Flora",
       "Grass, flowers and ferns on the newer zones' open ground, and Hailstone's grass on classic zones such as East Commonlands (/showgrass).")
-    slider("flora_distance", "Flora Distance", 400, 1200, units,
+    slider("flora_distance", "Flora Distance", 400, 2400, units,
       "How far round the camera shrubs, flowers, ferns and the newer zones' own plants are drawn. Past 400 units they thin out with distance. Further is slower. Hailstone's grass has its own: End Distance under Grass - Far.")
     slider("grass_blade_width", "Blade Width", 25, 300, pct,
       "How wide each blade of Hailstone's grass is, near and far. Wider covers more of the ground.")
@@ -1226,12 +1226,12 @@ local function graphicsTab()
       "How long the blades of Hailstone's grass are from Start Distance on. 100% is each zone's normal length.")
     slider("grass_far_start", "Start Distance", 50, 600, units,
       "How far from your character the close grass has fully changed into the far grass. It is always a little further out than the close Grass Distance. Further is thicker and slower.")
-    slider("grass_far_end", "End Distance", 50, 1200, units,
-      "How far from your character Hailstone's grass is drawn at all. Nearer is faster. Flora Distance is for the other plants and does not change it.")
+    slider("grass_far_end", "End Distance", 50, 2400, units,
+      "How far from your character Hailstone's grass is drawn at all. Nearer is faster. Past 1,200 units it uses wider, sparser squares. Flora Distance is for the other plants and does not change it.")
     slider("grass_far_widening", "Blade Widening", 0, 200, pct,
       "How much wider the blades get with distance, to cover for there being fewer. 100% is normal, up to 2.3 times as wide; 0% keeps them as wide as near you.")
     check("grass_wide_squares", "Wide Squares",
-      "Draws fewer squares of the far grass and makes each one wider to fill the gaps. Off keeps every square as it is near you, which is thicker and slower the further End Distance is.")
+      "Draws fewer squares of the far grass and makes each one wider to fill the gaps. Off keeps every square as it is near you, out to 1,200 units, which is thicker and slower the further End Distance is.")
     if API.settings.Option("grass_wide_squares") == 1 then slider("grass_wide_start", "Wide Squares Start", 50, 1100, units,
       "How far from your character the squares start to widen. They are twice as wide 120 units past it, and four times by twice as far as that. Nearer is faster.") end
     check("grass_far_plain", "Flat Blades",

@@ -3043,7 +3043,7 @@ as `config_dir` for settings and logs.
 | `instance_requirements` | before `vkCreateInstance` (Vulkan 1.3): instance extensions and the lowest Vulkan version |
 | `device_requirements` | for the picked GPU, before `vkCreateDevice`: device extensions and features (note below). Say no for a GPU it cannot run on |
 | `create` | the device made: instance, physical device, device, the one queue and its family, both `Get*ProcAddr`, and `HAILSTONE_UPSCALER_DEVICE_REACTIVE` when every frame will carry a reactive mask |
-| `resize` | render and view sizes, before the first frame and on change; the device is idle |
+| `resize` | render and view sizes, before the first frame and on change; no frame using the old resources is in flight (the device need not be idle; uploads can still run) |
 | `evaluate` | each frame: record the upscale into the given command buffer (outside rendering) |
 | `destroy` | before the device goes, when `create` succeeded. The library is unloaded right after, so every thread the provider or its runtime started has ended when it returns |
 

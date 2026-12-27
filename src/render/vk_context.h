@@ -532,7 +532,8 @@ public:
     // thread only.
     virtual void retire(std::function<void()> release, std::uint32_t frames_ahead = 0);
     // False after a loss or renderer restart. Do not create more resources in that case.
-    virtual bool wait_idle();
+    // `what`: the timeline zone's name for this call (null: "wait idle").
+    virtual bool wait_idle(const char* what = nullptr);
     virtual void request_renderer_restart(std::string_view reason, bool disable_sharing = false);
     bool restart_requested() const { return restart_requested_; }
     bool sharing_disabled() const { return disable_sharing_; }
@@ -721,6 +722,8 @@ private:
     // False, with nothing let go and resize_pending_ left set, while the surface has no size to make one at
     // (render/swapchain_size.h surface_extent_empty): the frame is skipped.
     bool recreate_swapchain();
+    // Waits for the frame fences of the frames in flight before a resize, without waiting for the whole device.
+    bool wait_resize_frames();
     void create_frames();
     void release_old_swapchains();
     void consume_acquires(std::uint32_t slot, bool generated);
@@ -858,19 +861,31 @@ private:
     struct PresentFence {
         VkFence handle{};
         bool pending = false;
+        bool may_stall = false;
     };
     bool surface_maintenance_ext_ = false;
     bool surface_maintenance_khr_ = false;
     bool present_fences_enabled_ = false;
     std::vector<PresentFence> present_fences_;
-    void destroy_present_fences(std::vector<PresentFence>& fences);
-    void collect_old_swapchains();
+    // Unsignalled presentation fences replaced by a fresh one on reuse; they travel with the swapchain on retirement
+    // and keep whether the failed reuse was an OUT_OF_DATE (may_stall) fence.
+    std::vector<PresentFence> older_present_fences_;
     struct RetiredSwapchain {
         VkSwapchainKHR chain = VK_NULL_HANDLE;
         std::vector<VkSemaphore> semaphores;
         std::vector<PresentFence> fences;
+        std::vector<PresentFence> older_fences;
     };
+    // Final teardown (after the device is idle or lost): waits without limit for ordinary pending presentation
+    // fences, logging once after 2 s; skips the wait for may_stall fences and destroys every handle anyway.
+    // During play this runs only through release_retired_swapchain, after polling showed every fence signalled.
+    void destroy_present_fences(std::vector<PresentFence>& fences);
+    // Older presentation fences (same PresentFence shape with may_stall preserved): poll non-blocking during play.
+    bool poll_older_fences(std::vector<PresentFence>& fences);
+    void release_retired_swapchain(RetiredSwapchain& old);
+    void collect_old_swapchains();
     std::vector<RetiredSwapchain> old_swapchains_;
+    std::vector<RetiredSwapchain> quarantined_swapchains_;
     PresentationProgress presentation_;
     ReplacementGate replacement_gate_;
     SuboptimalSurface suboptimal_;

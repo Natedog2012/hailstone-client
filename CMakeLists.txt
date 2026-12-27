@@ -178,6 +178,9 @@ add_library(hailstone_runtime SHARED
   src/assets/eqg.cpp
   src/assets/eqg_character.cpp
   src/assets/eqg_zone.cpp
+  src/core/zip_read.cpp
+  src/assets/native_zone.cpp
+  src/assets/native_character.cpp
   src/assets/flora.cpp
   src/assets/client_scene.cpp
   src/assets/gltf_mesh.cpp
@@ -404,7 +407,6 @@ add_library(hailstone_engine STATIC
   src/core/jpeg_write.cpp
   src/core/vp8_encode.cpp
   src/core/webm_write.cpp
-  src/core/zip_read.cpp
   src/core/addon_index.cpp
   src/core/server_index.cpp
   src/core/changelog.cpp
@@ -723,6 +725,7 @@ add_library(hailstone_engine STATIC
   src/assets/gltf_character.cpp
   src/assets/legacy_particles.cpp
   src/platform/window.cpp
+  src/platform/pumped_work.cpp
   src/platform/mouse_capture.cpp
   src/platform/open_folder.cpp
   src/platform/folder_dialog.cpp
@@ -1840,6 +1843,7 @@ if(HAILSTONE_BUILD_TESTS)
     tests/screen_pictures_test.cpp
     tests/window_icon_test.cpp
     tests/window_mode_test.cpp
+    tests/pumped_work_test.cpp
     tests/jpeg_write_test.cpp
     tests/vp8_encode_test.cpp
     tests/webm_write_test.cpp
@@ -1869,6 +1873,8 @@ if(HAILSTONE_BUILD_TESTS)
     tests/login_launch_test.cpp
     tests/box_app_test.cpp
     tests/login_scene_test.cpp
+    tests/login_cover_test.cpp
+    tests/input_swallow_test.cpp
     tests/login_scene_reach_test.cpp
     tests/login_token_session_test.cpp
     tests/gpu_fallbacks_test.cpp
@@ -2459,6 +2465,8 @@ if(HAILSTONE_BUILD_TESTS)
     tests/pack_seal_test.cpp
     tests/animation_pack_install_test.cpp
     tests/gltf_mesh_test.cpp
+    tests/native_zone_test.cpp
+    tests/native_character_test.cpp
     tests/client_scene_test.cpp
     tests/actor_glows_test.cpp
     tests/drawn_actors_test.cpp

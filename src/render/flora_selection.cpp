@@ -124,6 +124,20 @@ void FloraSelection::grow_tiles(const glm::vec3& camera, float reach) {
         const glm::vec2 nearest = glm::clamp(c, tile.min, tile.min + glm::vec2(flora.tile_size));
         return glm::dot(nearest - c, nearest - c) <= keep * keep;
     };
+    // A far tile keeps just the stride-four and coarser patches. Restore
+    // the fine ones with 256 units to spare before they can be seen, which is by the distance from the player.
+    const auto from_player = [&](std::uint32_t t) {
+        const glm::vec2 at(from_), lo = flora.tiles[t].min;
+        return glm::distance(at, glm::clamp(at, lo, lo + glm::vec2(flora.tile_size)));
+    };
+    const float restore = std::min(tuning_.wide_at * 2.0f, kLawnFarStart) + 2.0f * assets::kZoneFloraTile;
+    // Let go of further out than they come back, so a player going to and fro does not grow a tile again and again.
+    const float compact_at = std::max(kLawnFarStart, restore + assets::kZoneFloraTile);
+    for (const auto& [d2, tile] : near_tiles_) {
+        if (from_player(tile) > restore) continue;
+        const auto it = growth_.grown().find(tile);
+        if (it != growth_.grown().end() && it->second.omitted) growth_.refresh(tile);
+    }
     // Queue the missing and stale ones nearest first, a few at a time, so the queue follows the camera. Growing a
     // tile takes milliseconds (its lawn's squares, their cover, the edge softening): on the frame it stalled the
     // scene's recording each time a new tile came into reach. The cover test is made here, on the frame's side,
@@ -132,14 +146,15 @@ void FloraSelection::grow_tiles(const glm::vec3& camera, float reach) {
         const glm::vec2 lo = flora.tiles[tile].min, hi = lo + glm::vec2(flora.tile_size);
         CoverTest extra = cover_ ? cover_(lo - assets::kFloraCoverMargin, hi + assets::kFloraCoverMargin)
                                  : CoverTest{};
-        return [grower = flora.grower, tile, extra = std::move(extra), distant = distant_] {
-            return grow_tile(*grower, tile, extra, distant);
+        const bool compact = from_player(tile) > compact_at;
+        return [grower = flora.grower, tile, extra = std::move(extra), distant = distant_, compact] {
+            return grow_tile(*grower, tile, extra, distant, compact);
         };
     });
 }
 
 FloraSelection::Grown FloraSelection::grow_tile(const assets::ZoneFloraGrower& grower, std::uint32_t t,
-                                                const CoverTest& extra, bool distant) {
+                                                const CoverTest& extra, bool distant, bool compact) {
     Grown g;
     grower.grow(t, g.plants, nullptr, extra, distant);
     // The lawn first, by the coarsest stride that keeps each patch; the order within each part kept.
@@ -149,11 +164,18 @@ FloraSelection::Grown FloraSelection::grow_tile(const assets::ZoneFloraGrower& g
         };
     };
     auto begin = g.plants.begin();
-    auto four = std::stable_partition(begin, g.plants.end(), lawn_at(4));
+    auto eight = std::stable_partition(begin, g.plants.end(), lawn_at(8));
+    auto four = std::stable_partition(eight, g.plants.end(), lawn_at(4));
     auto two = std::stable_partition(four, g.plants.end(), lawn_at(2));
     auto lawn = std::stable_partition(two, g.plants.end(), lawn_at(1));
-    g.lawn_end = {static_cast<std::uint32_t>(four - begin), static_cast<std::uint32_t>(two - begin),
-                  static_cast<std::uint32_t>(lawn - begin)};
+    g.lawn_end = {static_cast<std::uint32_t>(eight - begin), static_cast<std::uint32_t>(four - begin),
+                  static_cast<std::uint32_t>(two - begin), static_cast<std::uint32_t>(lawn - begin)};
+    if (compact && four != lawn) {
+        g.omitted = static_cast<std::uint32_t>(lawn - four);
+        g.plants.erase(four, lawn);
+        g.plants.shrink_to_fit();
+        g.lawn_end[2] = g.lawn_end[3] = g.lawn_end[1];
+    }
     return g;
 }
 
@@ -206,7 +228,7 @@ FloraSelection::Selected FloraSelection::select(const glm::mat4& view_proj, cons
         // A grown zone's tile (assets::ZoneFloraGrower), or the zone's own plants.
         std::span<const assets::FloraInstance> plants;
         // The lawn's patches a far tile may skip: [skip_from, skip_to), those no stride at its nearest point keeps.
-        std::uint32_t skip_from = 0, skip_to = 0;
+        std::uint32_t skip_from = 0, skip_to = 0, omitted = 0;
         if (flora.grower) {
             auto it = growth_.grown().find(t);
             if (it == growth_.grown().end()) continue; // not grown yet: next frame
@@ -216,8 +238,9 @@ FloraSelection::Selected FloraSelection::select(const glm::mat4& view_proj, cons
             const float tile_off = glm::distance(at, glm::clamp(at, tile.min, tile.min + glm::vec2(flora.tile_size)));
             const std::uint32_t stride = lawn_stride(tile_off, tuning_.wide_at);
             const auto& ends = it->second.lawn_end;
-            skip_from = stride >= 4 ? ends[0] : stride >= 2 ? ends[1] : ends[2];
-            skip_to = ends[2];
+            skip_from = stride >= 8 ? ends[0] : stride >= 4 ? ends[1] : stride >= 2 ? ends[2] : ends[3];
+            skip_to = ends[3];
+            omitted = it->second.omitted;
         } else {
             plants = std::span<const assets::FloraInstance>(flora.instances).subspan(tile.first, tile.count);
         }
@@ -227,7 +250,7 @@ FloraSelection::Selected FloraSelection::select(const glm::mat4& view_proj, cons
                 continue;
             }
             const auto& p = plants[j];
-            const std::uint32_t i = flora.grower ? t * 65537u + j : tile.first + j; // the plant's own key
+            const std::uint32_t i = flora.grower ? t * 65537u + j + omitted : tile.first + j; // the plant's own key
             glm::vec3 d = p.position - camera;
             float dist2 = glm::dot(d, d);
             if (p.definition == assets::kLawnDefinition) {
@@ -239,7 +262,12 @@ FloraSelection::Selected FloraSelection::select(const glm::mat4& view_proj, cons
                 const std::uint32_t own = lawn_patch_stride(glm::vec2(p.position));
                 const float thin = lawn_patch_fade(own, off, tuning_.wide_at);
                 if (thin <= 0.0f) continue;
-                const float side = lawn_patch_side(own, off, tuning_.wide_at) * (p.width / assets::kLawnCell);
+                // At the verge of a native world's roads a wide patch could spill across. Limit
+                // expansion as cover falls away, keeping full width in a field.
+                const float span = lawn_patch_side(own, off, tuning_.wide_at);
+                const float side = zone_.native_world
+                    ? p.width * (1.0f + (span / assets::kLawnCell - 1.0f) * p.cover)
+                    : span * (p.width / assets::kLawnCell);
                 // Grow tiles in all directions for camera turns. Only visible patches need the draw's
                 // instance budget and up to 735 vertices each at the default density.
                 const float length = look_.before ? 1.0f : lawn_length(past, length_.x, length_.y);
@@ -357,7 +385,8 @@ FloraPush FloraSelection::push(const glm::mat4& view_proj, double seconds, doubl
                      glm::vec4(0.0f), glm::vec4(curve_, look_.shown_lean()),
                      glm::vec4(static_cast<float>(lawn_lod_blades(0, density_)),
                                static_cast<float>(lawn_lod_blades(1, density_)),
-                               static_cast<float>(lawn_lod_blades(2, density_)), look_.shown_face())};
+                               static_cast<float>(lawn_lod_blades(2, density_)),
+                               look_.shown_face() + (zone_.native_world ? kNativeLawn : 0.0f))};
 }
 
 LawnLod FloraSelection::lawn_draw_of(std::size_t step, bool same_eye) const {

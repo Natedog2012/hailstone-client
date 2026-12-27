@@ -16,7 +16,9 @@ namespace hailstone::render {
 inline constexpr float kFloraReach = 400.0f;
 // Hailstone's Flora Distance (display.flora_distance) reaches up to this far. Past kFloraReach the plants thin out
 // with distance (flora_keep), so the far ring costs about what the near circle does.
-inline constexpr float kMaxFloraReach = 1200.0f;
+inline constexpr float kMaxFloraReach = 2400.0f;
+// Over the first 200 units beyond the old reach, fade to one patch per eight cells each way.
+inline constexpr float kLawnFarStart = 1200.0f, kLawnFarEnd = 1400.0f;
 
 // The share of the plants kept at distance `d`: all within kFloraReach, (kFloraReach / d)^2 past it.
 float flora_keep(float d);
@@ -101,16 +103,16 @@ std::uint32_t lawn_draw_blades(std::size_t step, LawnDensity density, bool same_
 inline constexpr float kLawnStrideBand = 120.0f;
 // Past every distance the lawn is drawn at: where a thing that is switched off begins.
 inline constexpr float kLawnNever = 1.0e6f;
-// How many patches each way one kept patch stands for at distance `d`: 1 within `wide_at` (LawnTuning), 2 within twice it, 4
-// past that, so the far lawn costs less than the near does. Powers of two, so the patches a coarser stride keeps are
-// among those a finer one keeps.
+// How many patches each way one kept patch stands for at distance `d`: 1 within `wide_at` (LawnTuning), 2 within twice
+// it, 4 to kLawnFarEnd and 8 past that, so the far lawn costs less than the near does. Past kLawnFarStart it is 4 or
+// more whatever `wide_at` is. Powers of two, so the patches a coarser stride keeps are among those a finer one keeps.
 std::uint32_t lawn_stride(float d, float wide_at = kFloraReach);
-// The coarsest stride (1, 2 or 4) that keeps the patch standing at `p`: its square's column and row are multiples of it.
+// The coarsest stride (1, 2, 4 or 8) that keeps the patch standing at `p`: its square's column and row are multiples of it.
 std::uint32_t lawn_patch_stride(glm::vec2 p);
 // A patch's height share at distance `d` by its own stride (lawn_patch_stride): 1, then down to 0 over
-// kLawnStrideBand before the distance where lawn_stride drops it.
+// the transition band before the distance where lawn_stride drops it.
 float lawn_patch_fade(std::uint32_t patch_stride, float d, float wide_at = kFloraReach);
-// The side of the square a patch covers at distance `d` (kLawnCell to 4 of them), growing over the same bands as the
+// The side of the square a patch covers at distance `d` (kLawnCell to 8 of them), growing over the same bands as the
 // patches round it fade, so the cover stays whole.
 float lawn_patch_side(std::uint32_t patch_stride, float d, float wide_at = kFloraReach);
 
@@ -201,7 +203,7 @@ float lawn_layer_fade(float d, float start = static_cast<float>(kSlopeFadeDistan
 // they were before they could be set.
 struct LawnTuning {
     // Where every second patch each way has gone and the kept ones are twice as wide; every fourth by twice as far.
-    // They change over the kLawnStrideBand before. kLawnNever: the patches stay as they are.
+    // They change over the kLawnStrideBand before. kLawnNever: the patches stay as they are to kLawnFarStart.
     float wide_at = kFloraReach;
     // Where the lawn has thinned to kLawnLods[2], single flat triangles; 0 for as far past Far Start Distance as kLawnMid is
     // past kLawnNear, kLawnNever for tufts all the way.

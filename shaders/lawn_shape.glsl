@@ -1,3 +1,10 @@
+// Greener soil favours fresh growth. Ochre, near-neutral greens
+// carry more straw. Keep a gradual transition across the field.
+float meadow_straw(float red, float green, float swath) {
+    float dry = smoothstep(0.78f, 0.94f, red / max(green, 0.01f));
+    return smoothstep(0.05f, 0.96f, 0.60f * dry + 0.40f * swath);
+}
+
 // Keep the largest blades inside render::lawn_patch_bounds. Variation
 // never changes how many blades are submitted or the LOD fade.
 float meadow_height(float size, float tuft) {

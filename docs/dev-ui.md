@@ -1556,7 +1556,7 @@ Typing inside a label turns it into plain text. The editor expands the highlight
 
 MapViewWnd, MapToolbarWnd and EditLabelWnd (`map.lua`, `maptoolbar.lua`, `editlabel.lua`) over `game/map_data.h`.
 
-**Map files.** `maps/<zone>.txt` (layer 0) and `<zone>_1.txt`..`_3.txt`, with `L x1, y1, z1,  x2, y2, z2,  r, g, b` and `P x, y, z,  r, g, b,  size,  text_with_underscores` records, named by the zone's short name (EQG zones alike). Map coordinates are (−X, −Y, Z) of the game's spawn axes, i.e. (−world.y, −world.x, z) here.
+**Map files.** A native `maps/<zone>.hsmap` supplies all four layers in world coordinates (docs/layout.md "Maps"). The text format uses `maps/<zone>.txt` (layer 0) and `<zone>_1.txt`..`_3.txt`, with `L x1, y1, z1,  x2, y2, z2,  r, g, b` and `P x, y, z,  r, g, b,  size,  text_with_underscores` records, named by the zone's short name (EQG zones alike). Map coordinates are (−X, −Y, Z) of the game's spawn axes, i.e. (−world.y, −world.x, z) here.
 
 The file reader finds and parses all four layers together on zone entry, even when the map window is closed, so
 the minimap can use them. A new zone entry, map pack or atlas selection supersedes the previous request. The zone
@@ -1574,7 +1574,7 @@ opened it. Opening the map through a failed Find scans the installed packs just 
 The selected label is circled in yellow and becomes the target of **Edit Label**, **Move To Me**, and **Remove Label**.
 Clicking empty map space clears the selection. Dragging still pans the map.
 
-**Saving.** Saved layers go to `servers/<profile>/maps/[<dir>/]<zone>_<n>.txt`, read before the server's, global and game maps (docs/layout.md "Maps"). Window settings are the UI ini's `[MapViewWnd]` keys (CMapViewWnd::LoadIniInfo / StoreIniInfo).
+**Saving.** Native edits save together in `servers/<profile>/maps/[<dir>/]<zone>.hsmap`. Saved text layers go to `servers/<profile>/maps/[<dir>/]<zone>_<n>.txt`, read before the server's, global and game maps (docs/layout.md "Maps"). Window settings are the UI ini's `[MapViewWnd]` keys (CMapViewWnd::LoadIniInfo / StoreIniInfo).
 
 **Auto Z** is a client extension beside the original's height filter (which hides).
 
@@ -1710,9 +1710,14 @@ when they arrive. The player can type a name while waiting. Create requires 4 to
     select (`LS.LOOK cardHeight`), panels beside it stay at the top. The list's classes take their class colours, and while the scene is drawn
     the Hailstone crest stands at the bottom right, unless it would touch a card (`ui/modern/lib/login_scene.lua`). A
     character without a saved look gets a line of text over the login picture. On a normal start with a saved asset
-    folder and look, the scene is prepared while the window is being made and the window stays hidden until the
-    first frame with the scene and the interface over it (at most 1.25 s; not on Wayland); test/screenshot/first-start/box starts
-    show the login screen at once (docs/graphics.md "Login screen scene").
+    folder and look, the scene's preparation starts before the window is made. In an interface that gives the scene a
+    free area, the window shows at once with an even, nearly black cover over it (`login_cover.h`):
+    "Loading..." fades in after 1 s (counted from the first black frame), the input is swallowed, and after 2 s or a
+    click, key or pad button the login screen comes up and the character fades in later (0.4 s); if the scene is ready
+    sooner, the login screen and the character appear together with a 0.2 s fade. A failed scene or a lost device ends
+    the cover at once. Without a free area (the Gamepad pack, or a window too small for the scene) there is no cover:
+    the login screen comes up at once. Test/screenshot/first-start/box starts show the login screen at once without
+    the cover (docs/graphics.md "Login screen scene").
     The view's fields and `sceneArea` are in ui-api.md "Login screen scene", the scene in graphics.md "Login screen
     scene". With the option on, in an interface that has the scene (one that calls `sceneArea`; the Gamepad pack does
     not), Play shows the client's loading screen while the login runs, and `hs.LoginScreen` and `hs.ServerSelect` are
@@ -1997,8 +2002,13 @@ What the timeline shows:
 
 - **Frames**: the main loop's, as the performance window counts them.
 - **Zones**: `core::frame_sections::Timed` (scripts' and plugins' pulses), the waits for the GPU and the display
-  (`vkWaitForFences (frame)`, `vkAcquireNextImageKHR`), the submit, and the larger parts of drawing (`zone draw`,
-  `actors prepare`, `shadow maps`). With Direct3D 12 and OpenGL `module frame`: a renderer module has no zones of
+  (`vkWaitForFences (frame)`, `vkWaitForFences (resize)`, `vkAcquireNextImageKHR`), the submit, and the larger parts
+  of drawing (`zone draw`, `actors prepare`, `shadow maps`). The GPU idle waits carry the name of their caller:
+  `wait idle (frame generation)`, `wait idle (fsr3)`, `wait idle (shadow)`, `wait idle (smaa)`, `wait idle (scene options)`,
+  `wait idle (renderer restart)`, `wait idle (simulate loss)`, `wait idle (scene-resize)`, `wait idle (bloom)`,
+  `wait idle (water)`, `wait idle (cloud-resize)` and `wait idle (upload piece)`; without a name `wait idle`. The
+  upload submit is `vkQueueSubmit2 (upload)`, and the presents are `vkQueuePresentKHR (generated)` and
+  `vkQueuePresentKHR (real)`. With Direct3D 12 and OpenGL `module frame`: a renderer module has no zones of
   its own. Direct3D 12 also has `module wait for frame`, and the parts of its frame as plots (`module record` and the
   others).
 - **The load of a zone**: `zone load` and the steps in it (`zone files`, `smooth ground`, the zone renderer's, `navmesh`,
@@ -2026,15 +2036,22 @@ What the timeline shows:
   one still open when the capture stops runs to its end. No section names a character or a server.
 - **The start**: `client start`, `start add-ons`, `add-ons changed`, `add-on lists`, `scan Lua folder`, `load Lua
   script` and `character select scene`.
+- **A GPU device recovery**: `recover device`, around `ClientApp::recover_device`.
 - **Jobs**: on each worker `parallel loop`, `background task` and the scene's recording jobs under their pass's name,
   and on the job threads (`flora growth`, `appearances`) each job. Threads have their names.
 - **Plots**: every frame section, one point each time it is timed (`frame_sections::add`, which `Timed` and `Lap` call).
+  Each frame also has `presents a frame` (0, 1 or 2 images: with frame generation also the generated or repeated image).
+  The plot `scene lights` shows the number of scene lights the frame lighting uses (0 for classic/smooth, up to 128 for
+  modern).
 - **Laps** (`frame_sections::Lap`, the stretches of Update, UI, Prepare and Record) are zones too, under the section's
   name. The zone needs its name at the start, so the code tells it there (`Lap::mark(name, next)`, `Lap::begin`); the
   section's time runs from mark to mark as ever, so where a condition decides what comes next a zone can be a little
   shorter than its plot. The client's `zone draw` and `flora draw` sections are the renderer's own zones of that name.
 - **Uploads to the GPU**: `upload texture` (in it `mip levels`, `image memory` and `upload staging`), `upload buffer` and
-  `upload submit`, and the plot `uploaded a frame`.
+  `upload submit`, and the plot `uploaded a frame`. The plot `upload batch bytes` shows the staged bytes of each upload
+  batch; `upload staging in flight` (bytes) and `uploads pending` (count) come every frame. A batch of 64 MiB or more
+  gives a message `upload batch 64 MiB or more (<MiB> MiB)` (Warning), of 256 MiB or more `upload batch 256 MiB or more
+  (<MiB> MiB)` (Error); only as a profiler message, not in the log.
 - **Waits for a lock**, only when another thread had it: `wait for the character library`, `wait for the texture
   claims`, `wait for the file writer's queue`, `wait for a file being written` and `wait for the log`. Another lock
   gets one with `core::profile::LockGuard` or `unique_lock` in place of the standard's.
@@ -2050,11 +2067,21 @@ What the timeline shows:
   figure; the rest is the driver's, and textures shared between clients. Name what new code takes with a
   `core::profile::GpuMemoryScope` (`core/gpu_memory.h`).
 - **Memory and counts**, ten times a second: `resident memory`, `video memory`, `UI Lua heap`, and the `characters` in
-  range, those posed and their draws.
+  range, those posed and their draws. Besides `video memory`, those also include `video memory budget` (bytes),
+  `video memory allocations` (count) and `video memory percent` (0 to 100; 0 without a budget), and the frame
+  generation counters `frame generation images` (swapchain images), `frame generation generated` (generated in total),
+  `frame generation skipped` (repeats plus frames without a second image) and `frame generation active` (1 or 0).
 - **Messages**: the log's lines, each at its moment. The capture's trace information names the build it came from.
+  While a viewer is connected, one line tells the environment: `Hailstone environment: build <build>; GPU <gpu>;
+  validation on|off; overlays: <tools or none>`. The tools named are only the known overlay tools (the same labels as
+  the overlay warning); the driver's layers are never enumerated. A viewer that connects later gets the line again. An
+  upload batch of 64 MiB or more appears as Warning, of 256 MiB or more as Error (see Uploads to the GPU). The log line
+  of a lost device begins with `GPU reset: ` (the fault line below it is unchanged).
 - **GPU passes** (Vulkan only): the performance window's "GPU passes", placed on the CPU's timeline through
   `VK_EXT_calibrated_timestamps`. They are timed while a viewer is connected. They are handed over a frame or two late,
   so the "CPU" times Tracy gives a GPU zone, and its delay between the two, mean nothing here; the GPU times do.
+  A pass's time runs from the mark before it. So `clouds` (the volumetric clouds) holds what the sky prepares before
+  them too, and `sky prepare (clouds)` what is left after them; `ray lighting` follows `frame start, uploads`.
 - **Pixels and triangles a pass** (Vulkan only): the plots `pixels: <pass>` and `triangles: <pass>`, under the GPU
   passes' names, while a viewer is connected. Pixels are the fragment shader's runs: a pixel drawn over is counted each
   time, a multisampled one once. Triangles are those sent in, before any is thrown away. Work outside a rendering
