@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Vulkan draws distant trees in dense EQG forests with fewer triangles while preserving nearby foliage and wind.
 - Modern grass grows in uneven swaths with warmer straw colours on dry ground.
 - Modern lighting breaks up repeating patterns on heightmap terrain. Roads and open fields vary in grain and colour across the landscape.
 - Grass thins gradually along paths and bare ground. Flora Distance now reaches 2,400 units, with lower detail beyond 1,200. Existing settings stay the same.

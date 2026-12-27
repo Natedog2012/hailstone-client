@@ -5489,6 +5489,18 @@ In classic West Karana, three TREE72 willows stop above the terrain. The rendere
 below the ground on the original mesh and on generated trees at every detail level. These three share a separate
 generated model so the other willows keep their shape. Collision and picking still use the original placements.
 
+### Distant EQG trees
+
+Vulkan shares a mesh among repeated upright EQG trees. At a distance of 26 times the model height
+(at least 1,500 world units at normal detail), it fades to two crossed cards made from the tree's own
+textures. The transition spans 20% of that distance. Nearby trees retain their wind motion and the
+nearest sun cascades retain the branches. The cards use four triangles per tree and stay still.
+
+This applies to up to 16 dense plant models with at least 128 placements each and no individual
+vertex lighting. Animated models, replacements and zones with texture packs keep their existing
+rendering. If an image is unavailable or texture slots run out, the full model stays in use.
+The transition affects drawing only. Collision, navigation and tree placement stay the same.
+
 ### Generated trees
 
 Hailstone Texture Studio's "Generated trees" regrows a classic zone's trees (`texpack/trees.h`) as model overrides
