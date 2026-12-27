@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- The zone viewer now draws lamp shadows on portable renderers that support them, including OpenGL and WebGL 2. Previously it ignored `--light-shadows`.
+- OpenGL and WebGL 2 reuse lighting and motion textures and skip redundant graphics calls when drawing zones, objects and characters.
 - Vulkan: replacing the swapchain for a window resize or a vertical sync change no longer waits for the whole graphics device, so a slow upload cannot turn it into a device-lost error. A swapchain whose out-of-date frame the driver never finishes presenting no longer holds up other replacements; the renderer restarts only once more than twelve such chains would be quarantined.
 - Vulkan: when a swapchain image is presented again while its previous presentation fence has still not signalled, that frame now takes a fresh fence instead of stalling. The old fence stays with its chain until it signals. At shutdown and renderer restart, all fences, semaphores and swapchains are destroyed before the device and surface; ordinary pending fences are awaited, while an out-of-date presentation fence that a driver never signals is destroyed without waiting.
 - Windows should no longer call Hailstone "Not responding" while a zone takes long to load: the window now answers the system during the load. The game still does not draw or react until the zone is there, and on a very slow PC one step of setting up the graphics could still take long enough for the message.

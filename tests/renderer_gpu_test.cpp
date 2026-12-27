@@ -1480,6 +1480,22 @@ TEST_CASE("Portable renderer GPU: the module's own characters, lamp shadows, kep
             else capture.near(px(-0.5f), py(0.4f), {255, 0, 255}, 3);
         }
 
+        // Switch blend functions in one range, then switch back. Each half starts over blue.
+        std::array<ActorPart, 3> mixed{part(small, 1, 0), part(small, 1, 1), part(small, 1, 0)};
+        for (auto& piece : mixed) {
+            piece.pass = 1;
+            set_push(piece, [](ActorPush& push) { push.material.y = 0.5f; });
+        }
+        mixed[1].pass = 2;
+        set_push(mixed[1], [](ActorPush& push) { push.material.y = 1.0f; });
+        a = actors_of(mixed);
+        a.opaque = {};
+        a.translucent = {0, 3};
+        a.translucent_at = 1;
+        draw(a, std::span(&ground, 1));
+        capture.near(px(-0.5f), py(0.4f), {192, 0, 63}, 3);
+        capture.near(px(0.5f), py(0.4f), {255, 0, 255}, 3);
+
         // Each winding rule against each winding, from one side and from both.
         for (const std::uint32_t two_sided : {0u, 1u}) {
             for (const std::uint32_t front_ccw : {0u, 1u}) {
