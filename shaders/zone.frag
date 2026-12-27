@@ -815,42 +815,31 @@ vec3 surface_shine(vec3 n, uint flags, float gloss) {
     return shine * v_color.a;
 }
 
+vec3 terrain_corner(uint slot, ivec2 corner, vec2 uv, vec2 dx, vec2 dy) {
+    vec4 frame = terrain_transform(corner);
+    vec2 at = terrain_turn(frame, uv) + frame.zw;
+    return ZONE_GRAD(slot, at, terrain_turn(frame, dx), terrain_turn(frame, dy)).rgb;
+}
+
 vec3 terrain_detail(uint slot, vec2 uv) {
-    if (!enhanced() && scene.detail.x < 0.5) return tex(slot, uv).rgb;
-    // Ease towards broader mips before the far field shimmers. Keep cutout coverage unchanged.
+    if (!g_modern && !enhanced() && scene.detail.x < 0.5) return tex(slot, uv).rgb;
     float far_mix = smoothstep(90.0, 420.0, distance(v_world, scene.camera_pos.xyz));
-    if (scene.detail.x > 0.5) {
-        // Triangular lattice with shared random offsets at each corner. Use
-        // gradients from the original UVs so crossing a cell never blurs a mip.
-        vec2 grid = v_world.xy * 0.043;
-        vec2 cell = floor(grid), f = fract(grid);
+    if (g_modern || scene.detail.x > 0.5) {
+        // Equilateral triangles avoid long diagonal bands. Each shared edge
+        // samples the same two corners. Rotate the gradients with the UVs.
+        vec2 grid = mat2(1.0, 0.0, -0.57735027, 1.15470054) * v_world.xy * 0.083;
+        ivec2 cell = ivec2(floor(grid));
+        vec2 f = fract(grid);
         float side = step(1.0, f.x + f.y);
-#ifdef HAILSTONE_FXC
-        // The three corners written out (Direct3D 12's build): FXC keeps a loop over a local array, in indexable
-        // memory, at each of this function's places.
         vec3 w = abs(vec3(1.0 - f.x - f.y, f.x - side, f.y - side));
         if (side > 0.5) w.yz = w.zy;
         w *= w;
         w /= dot(w, vec3(1.0));
         vec2 dx = dFdx(uv) * exp2(far_mix), dy = dFdy(uv) * exp2(far_mix);
-        const mat2 jitter = mat2(0.273, 0.413, 0.677, 0.317);
-        return w.x * ZONE_GRAD(slot, uv + fract((cell + side) * jitter), dx, dy).rgb +
-               w.y * ZONE_GRAD(slot, uv + fract((cell + vec2(1, 0)) * jitter), dx, dy).rgb +
-               w.z * ZONE_GRAD(slot, uv + fract((cell + vec2(0, 1)) * jitter), dx, dy).rgb;
-#else
-        vec2 corners[3] = vec2[3](cell + side, cell + vec2(1, 0), cell + vec2(0, 1));
-        vec3 w = abs(vec3(1.0 - f.x - f.y, f.x - side, f.y - side));
-        if (side > 0.5) w.yz = w.zy;
-        w *= w;
-        w /= dot(w, vec3(1.0));
-        vec2 dx = dFdx(uv) * exp2(far_mix), dy = dFdy(uv) * exp2(far_mix);
-        vec3 result = vec3(0.0);
-        for (int i = 0; i < 3; ++i) {
-            vec2 shift = fract(corners[i] * mat2(0.273, 0.413, 0.677, 0.317));
-            result += w[i] * ZONE_GRAD(slot, uv + shift, dx, dy).rgb;
-        }
-        return result;
-#endif
+        // Write out the three samples so FXC needs no indexable local array.
+        return w.x * terrain_corner(slot, cell + ivec2(int(side)), uv, dx, dy) +
+               w.y * terrain_corner(slot, cell + ivec2(1, 0), uv, dx, dy) +
+               w.z * terrain_corner(slot, cell + ivec2(0, 1), uv, dx, dy);
     }
     vec3 base = ZONE_SAMPLE_BIAS(slot, uv, far_mix).rgb;
     vec2 rotated = mat2(0.6, 0.8, -0.8, 0.6) * uv * 0.72;
@@ -1297,6 +1286,14 @@ void main() {
         } else if (n >= 3) {
             detail = terrain_detail(pc.tex.z, v_uv2 * pc.extra.x) * m.r + terrain_detail(pc.tex.w, v_uv2 * pc.extra.y) * m.g +
                      terrain_detail(pc.tex2.x, v_uv2 * pc.extra.z) * m.b;
+        }
+        // Broad patches of lighter, drier ground cross both tile and
+        // material boundaries. Keep the overlay's opacity and masks intact.
+        if (g_modern && n > 0) {
+            vec2 p = v_world.xy * 0.0107;
+            float broad = value_noise(p + vec2(13.6, 41.9)) - 0.5;
+            float local = value_noise(mat2(0.8, 0.6, -0.6, 0.8) * p * 3.71 + broad) - 0.5;
+            detail *= 1.0 + vec3(1.0, 0.87, 0.64) * (0.31 * broad + 0.19 * local);
         }
         // NoDetail is a fixed-function technique (DX6, no pixel shader): ColorMap x v0.
         color = n == 0 ? lit(cmap.rgb) : lit(2.0 * v_color2.rgb * cmap.rgb * detail);

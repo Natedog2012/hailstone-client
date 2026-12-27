@@ -174,8 +174,7 @@ rest where it changes nothing: into an output nothing writes, or after the light
 The module makes each pipeline at its first draw, so such a fault shows only in a scene that draws with it. FXC
 compiles some GLSL far worse than glslang and the drivers' SPIR-V compilers: a local array it keeps in indexable
 memory, and a loop over one. The zone's shaders are built for it with `HAILSTONE_FXC`, which writes those spots
-another way for the same picture (the isometric cut's dither from its bits, the terrain detail's three corners
-without a loop) and leaves their texture slots unmarked as non-uniform where they are the same across a draw: all but
+another way for the same picture (the isometric cut's dither from its bits) and leaves their texture slots unmarked as non-uniform where they are the same across a draw: all but
 the ground's detail layers, whose slot comes from each triangle and keeps the mark (`NonUniformResourceIndex`). The register
 layout in `src/render/d3d12/post_pipelines.inc` follows the GLSL bindings. The target ring is drawn the same way, from
 `shaders/target_ring.vert` and `target_ring.frag` (built again with `HAILSTONE_CONVENTIONAL_DEPTH`, since the module's
@@ -678,8 +677,10 @@ of `HAILSTONE_LIGHTING_PLUS`. The following effects require modern lighting.
   surfaces pick up the local colour where no environment map is available.
 - The first two sunlight cascades estimate how far the casting surface is from the receiver with four
   depth samples. The filter radius ranges from 0.72 to 2.3 texels. The far cascades keep their old filter.
-- Repeating terrain detail uses three offset samples with continuous weights and the original texture
-  gradients. Mapped scenery reduces normal contrast in the distance. Cutout coverage stays unchanged.
+- Modern lighting blends three rotated, offset samples on heightmap terrain at every preset.
+  Adjacent triangles share the same samples along their edge. Quarter turns preserve whole texture repeats
+  across tiles and turn the filtering gradients with the grain. Two broader scales of colour variation cross
+  tile boundaries without changing the coverage masks. Mapped scenery reduces normal contrast in the distance.
 - With colour grading enabled, the grade picks up more of the zone's fog tint. Dark interiors can gain
   up to 25% before tone mapping. The exposure follows the local probe, so a spell flash cannot drive it.
 - Water glints and transparent edges adjust the temporal history weight. When indirect light is enabled,

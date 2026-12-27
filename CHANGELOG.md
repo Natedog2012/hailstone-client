@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Modern lighting breaks up repeating patterns on heightmap terrain. Roads and open fields vary in grain and colour across the landscape.
 - Grass thins gradually along paths and bare ground. Flora Distance now reaches 2,400 units, with lower detail beyond 1,200. Existing settings stay the same.
 - Flags on poles ripple in the wind (modern lighting): the Plane of Knowledge's rooftop flags and those of some other zones, harder and faster in a storm. Banners and flags that hang from a bar sway from their top edge, as far as the wall behind them allows; indoors they barely stir. Flag Movement, Flag Speed, Banner Movement and Banner Speed (Options, Advanced rendering) set how far and how fast, 0 to 200 %.
 - Headless boxes: `/keypress` works in a box, so E3's `/rtz` runs its boxes to the zone line (it held no key and answered "Invalid key name: forward"). A held movement key moves the box's body, and the display shows it walking; your own movement keys on the display let go of it.
