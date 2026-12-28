@@ -448,6 +448,8 @@ void GameConnection::send_command(const std::string& typed) {
             return;
         if (word == "/import" && client_commands_ && client_commands_("Hailstone_import", std::string(rest)))
             return;
+        if (word == "/keydiagnostics" && client_commands_ && client_commands_("Hailstone_keydiagnostics", std::string(rest)))
+            return;
         if (word == "/layoutprofiles" && client_commands_ && client_commands_("Hailstone_layoutprofiles", std::string(rest)))
             return;
         if ((word == "/finditem" || word == "/advi") && client_commands_ &&

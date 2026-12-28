@@ -1608,7 +1608,8 @@ local function listSearchRows(id, rows, context, filter)
   return list.matches
 end
 
-local beforeKeySearch
+local beforeKeySearch, diagnosticCount, diagnosticLabel
+local diagnosticHelp = "Review conflicting shortcuts and broken hotbuttons."
 local function restoreKeyFilter()
   if beforeKeySearch ~= nil then
     API.windows.ComboSelect(WINDOW, KEYS_FILTER, beforeKeySearch)
@@ -1629,7 +1630,8 @@ local function keyBindings()
     local rows = API.windows.ListInfo(WINDOW, KEYS_LIST)
     if not rows then return end
     searchableRows = listSearchRows(KEYS_LIST, rows, "Key Bindings", selected)
-    if #searchableRows == 0 and not searchMatch("Default Keys", nil, "Key Bindings") then return end
+    if #searchableRows == 0 and not searchMatch("Default Keys", nil, "Key Bindings")
+        and not searchMatch("Keybinding Diagnostics", diagnosticHelp, "Key Bindings") then return end
   end
   resultHeading()
   heading("Key Bindings")
@@ -1643,10 +1645,20 @@ local function keyBindings()
       end
       ui.EndCombo()
     end
-    ui.SameLine()
+    if ui.GetContentRegionAvail() >= 500 * U then ui.SameLine() end
   end
   if ui.Button("Default Keys", 0, 0) then API.windows.Button(WINDOW, "OKP_DefaultKeysButton") end
-  ui.TextDisabled("Click a key to change it, then press the new key (Escape clears it). Red: the key is bound to another command too.")
+  local count = API.settings.KeyDiagnosticCount()
+  if count ~= diagnosticCount then
+    diagnosticCount, diagnosticLabel = count, "Diagnostics (" .. count .. ")"
+  end
+  ui.SameLine()
+  if ui.Button(diagnosticLabel, 0, 0) then
+    API.windows.Show("KeyDiagnosticsWindow", true)
+    openedManager = true
+  end
+  tip(diagnosticHelp)
+  ui.TextDisabled("Click a key, then press its replacement. Escape clears it. Red keys are shared.")
   local rows = searchableRows and #searchableRows or API.windows.ListInfo(WINDOW, KEYS_LIST)
   if not rows then return end
   local availW, availH = ui.GetContentRegionAvail()

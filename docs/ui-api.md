@@ -1154,6 +1154,31 @@ Use this clock to flag stale readings during a gap. Without a new server reply, 
 last measured ping and cumulative loss. Neither read sends requests. Network values are only available while
 the zone connection is active.
 
+## Keybinding diagnostics
+
+UI API 1.34 adds four calls to `hs.UI.settings` for the bundled interfaces. All require `commands`.
+The native editor owns the choices. Add-ons cannot read or apply them.
+
+- `KeyDiagnosticCount()` gives the number of findings in the review, including pending ones.
+- `KeyDiagnostics([into])` returns `character`, `revision`, `selected`, `remaining`, `pending` and `rows`.
+  Pass the previous plain table back unchanged to avoid rebuilding the rows. Each row gives an opaque `id`,
+  `kind` (`conflict` or `broken`), `title`, `reason`, `key`, `keyCode`, `bar`, `page`, `slot`, `gem`,
+  `staged`, `edited`, `resolved` and `choices`. A choice gives `label`, `detail`, `primary`, `alternate`, `action`,
+  `hint`, `gem`, `owns`, `primaryChanged` and `alternateChanged`. Key names reflect the draft. `owns` marks a
+  current owner of the shared shortcut. A direct edit can resolve several rows or leave a conflict in place.
+  `remaining` counts rows still to review. `pending` counts edited banks and staged row decisions.
+  The review also gives `captureChoice` and `captureBank` (1 primary, 2 alternate, both fields 0 when idle),
+  `captureMessage` for rejected keys, and `captureKey` and `conflicts` (action labels) while awaiting a decision.
+- `KeyDiagnosticTarget()` returns bar, page, slot and gem for a selected broken link, otherwise no values.
+  Locations and indices start at 1, with 0 for no location or selection.
+- `KeyDiagnosticAction(op[, row, choice, revision])` returns nil on success or an error message.
+  Use the displayed revision with `select` (choice 0) and `stage` (choice index, 0 to keep, −1 to undo).
+  With the same row, choice and revision, use `capturePrimary`, `captureAlternate`, `clearPrimary` or
+  `clearAlternate` on a conflict. Read the review every frame during capture. Send `move`, `share` or
+  `cancelCapture` with the selected row, captured choice and latest revision to answer a collision.
+  `cancelCapture` also stops waiting for a key. `apply`, `revert` and `rescan` take no indices.
+  Closing the window discards pending choices.
+
 ## Chat bubble settings
 
 UI API 1.19 adds `hs.UI.chat.BubbleSettings([revision[, into]])` and
