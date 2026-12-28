@@ -1118,6 +1118,7 @@ The lists below name only what is still missing (checked against the registered 
 - [x] **Find: Options selects a gold ground line (default) or rainbow strands,** applied at once and saved per character in both UI packs. Live acceptance open.
 - [x] Find: Walk there (the navigator to within 10, the guide path showing; gamepad X). Not tried live.
 - [x] Find: the modern minimap marks the NPCs the map marks (the same kinds and search). Not tried live.
+- [x] Optional breadcrumb trail on the map and minimap in both UI packs. The last 30 seconds of travel fade away. Off by default.
 - [x] **MacroQuest `/mapfilter`** (`mq/map_filter.*`, `app/lua_ui_map.cpp`): the 34 useful MQ2Map options, shared settings, custom searches, spawn and ground marks, colours, markers, vectors, target overlays and TargetPath. The shared C++ map presenter applies them to the large map and minimap; no UI-pack controls were added. Unit and render tests pass; the core filters were tried live.
 - [ ] `/mapfilter vanilla` live acceptance: both packs, mouse and controller, map window and minimap, in-map controls, Find and TargetPath still working, server lock on and off, zoning and restart persistence.
 - [ ] `/mapfilter` live acceptance: a zone with players, NPCs, a pet, a corpse, a ground item and a target; colours, custom search, markers, vectors, circles, TargetPath and restart persistence.

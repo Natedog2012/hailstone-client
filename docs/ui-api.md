@@ -364,6 +364,17 @@ UI API 1.32 adds `hide = hs.UI.map.AutoZHide([hide])` (flat `hs.MapAutoZHide`, c
 Pass true to hide off-floor lines, labels and marks on the map and minimap, or false to fade them (the default).
 The call returns the saved choice even when Auto Z is off. `hs.UI.map.AutoZ()` still returns `on, above, below`.
 
+## Map breadcrumb trail
+
+UI API 1.34 adds `on = hs.UI.map.BreadcrumbTrail([on])` (flat `hs.MapBreadcrumbTrail`). Pass a boolean to
+set the trail for both the zone map and minimap. The call returns the character's saved choice, off by default.
+Add-ons without the `commands` permission get `nil` and leave the setting unchanged.
+
+The client saves only the setting in `UI.ini` under `[MapViewWnd]` as `BreadcrumbTrail`. While enabled, the
+client keeps up to 30 seconds of movement in memory. Older dots fade as you travel or stand still. Turning
+the trail off, changing zones or entering vanilla map mode clears the dots. Vanilla mode suspends the trail
+without changing the saved choice.
+
 ## Map overlays
 
 API 1.13 gives `hs.UI.map.DrawZone` (flat `hs.DrawZoneMap`) a ninth argument, `hovered`: true while the pointer

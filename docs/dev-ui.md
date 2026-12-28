@@ -1590,6 +1590,15 @@ Clicking empty map space clears the selection. Dragging still pans the map.
 - `hide = hs.MapAutoZHide([hide])` saves the choice as `AutoZHide` in the same section. Turning Auto Z off shows every height allowed by the original filter and keeps the choice for next time.
 - Modern has the checkbox and range sliders under the arrow beside Auto Z and in the minimap's Alt+right-click menu. Gamepad has the checkbox beside Map Pack. The stock layout has no Auto Z button.
 
+**Breadcrumb trail** is a client extension, off by default. The Modern and Gamepad map toolbars toggle it for
+both the map and minimap. `hs.UI.map.BreadcrumbTrail([on])` saves only the switch as `BreadcrumbTrail` under
+`[MapViewWnd]` in the character's UI ini.
+
+While enabled, the client samples your position even with the map closed. Blue dots fade over 30 seconds and
+follow the map's height filter and Auto Z settings. They appear only on your current zone's map. Turning the
+trail off, zoning, leaving the game or entering vanilla mode clears the history. The dots stay in memory and
+are separate from lines recorded with Automap.
+
 **Map overlays.** `hs.UI.map.RegisterOverlay` (`app/lua_ui_map_overlay.cpp`) is the client-owned drawing layer of
 `hs.DrawZoneMap` and `hs.DrawMinimap`: the callbacks run at the end of each drawn view, after the client's own lines,
 labels, marks and player and before the pack's own additions, so they draw in whichever add-on's window called the
