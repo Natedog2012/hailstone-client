@@ -572,6 +572,8 @@ CONTRIBUTING.md link here. With the HUD cached, a window is kept between its inp
   `hs.UI.inventory.Item(slot, bagSlot, into)`; the host refreshes the item and its live recast on every read.
 - When a window reads native data every frame, prefer native scalars, revision checks or caller-owned records. A native
   function that builds a fresh Lua table or pushes a long string on each call still adds collector work.
+  Both Target HUDs pass the previous full name to [`AssistMismatch`](ui-api.md#assist-mismatch) so the host
+  can reuse the string. Keep the shortened label separate and refit it when the name, width, scale or font changes.
 
 **Steady-state frames.**
 
@@ -768,6 +770,14 @@ The custom Player, Target and Party windows keep their bar geometry while values
 
 Every preset includes Target of Target HP when its data is available. Under **Target → Target of Target HP**, **Layout** controls the bar position and size, **Text slots** controls the percentage and name, and **Visibility** controls whether the bar appears.
 
+**Target → Frame → Visibility** has **Assist mismatch** (on by default) and **Assist Source**. The amber
+**Off assist** strip above Target names the main assist's target. **Auto (raid then group)** accepts any raid
+MA target and uses the group MA when none is available. **Any raid MA**, **Raid MA 1** through **Raid MA 3**
+and **Group MA** restrict the comparison. Switching presets keeps both choices, including with **Hailstone Default**.
+Hover a shortened name to see it in full when tooltips are enabled. Gamepad shows the name in its Target HUD
+using the automatic rule. Both packs reserve the row while the indicator is enabled so the health bar,
+effects and click targets stay in place. During play, clicks through an empty row reach the world.
+
 Under a bar's **Layout**, use **Top edge**, **Bottom edge**, **Left of health**, or **Right of health**. Readouts can sit left of the bar, follow its fill edge, or line up in the value column. Bars that share a row keep their readouts in their own slots. **Soft gradient**, **Diagonal stripes**, and **Pips** are available under **Appearance**.
 
 #### Default layout
@@ -876,7 +886,7 @@ visibility, hotbar paging and nameplate combat sizes still use the server flag a
 | Buff & Song Bar | Design → Visibility → Idle fading, separately for each tray | An effect appears, disappears or is replaced in a visible slot. Timers, cure counters, remaining hits, sorting and blinking icons do not count. |
 | Hotbar | Visibility for each numbered bar | The effective page or a displayed assignment changes. Stack counts, cooldowns and their check marks do not count. |
 | Hotbar | Spell Bar → Customize → Fading, or Fading on Discipline Window and Actions | Memorized spells, discipline assignments or the active discipline, action buttons, tabs and social pages. |
-| Unit Frame | Design → Frame → Visibility for each built-in frame | Changes to units, displayed vitals, effects or casts. Attached casts fade with Player. A detached Cast has its own settings. |
+| Unit Frame | Design → Frame → Visibility for each built-in frame | Changes to units, displayed vitals, assist warnings, effects or casts. Attached casts fade with Player. A detached Cast has its own settings. |
 | Chat Window | Select a window in Filters | A new message or a tab switch reveals the window. **Ignore background tabs** restricts message triggers to the selected tab. Typing and selecting text keep the window visible. |
 | Nameplate | Standard Names → Idle fading or Design → Shared defaults → Visibility | Standard names respond to caption, guild or owner line, color and target changes. Custom plates and Personal Resources track health, resources, target, marks and casts. Movement and elapsed cast time do not count. |
 | Network Bar (F11) | Right-click → Idle fading | The connection enters or leaves **No reply**. Ordinary ping, packet loss, FPS, history and countdown updates do not count. |

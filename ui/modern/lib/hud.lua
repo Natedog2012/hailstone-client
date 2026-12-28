@@ -705,6 +705,7 @@ end
 --                                default layout (lib/layout.lua) does not place; neither: the screen's middle
 --   opts.fit = true              (with resizable) the layout sizes the frame until the player does (the chat)
 --   opts.panel = false           no panel behind the body (the body draws its own pieces)
+--   opts.blankTop() -> height    reserved but empty space above the body in design pixels, left to the world for clicks
 --   opts.menu()                  extra rows for the right-click menu
 --   opts.frameMenu = true        use the frame menu on an unhandled right click, including without Alt
 --   opts.locked() -> true        override the stored frame lock with the caller's effective lock (hotbar draft)
@@ -831,9 +832,10 @@ function hud.Window(screen, title, opts, body)
     if tx then x, y = tonumber(tx), tonumber(ty) end
   end
 
-  -- The frame sits where its setting says; moving it (below) changes the setting.
-  ui.SetNextWindowPos(math.floor(x), math.floor(y), ui.Cond.Always)
-  ui.SetNextWindowSize(w, h, ui.Cond.Always)
+  -- Keep the full rectangle for layout, attachments and dragging. Only the visible part takes the mouse.
+  local blank = not layout and opts.blankTop and math.floor(opts.blankTop() * s + 0.5) or 0
+  ui.SetNextWindowPos(math.floor(x), math.floor(y) + blank, ui.Cond.Always)
+  ui.SetNextWindowSize(w, h - blank, ui.Cond.Always)
   local flags = ui.WindowFlags.NoDecoration | ui.WindowFlags.NoBackground | ui.WindowFlags.NoSavedSettings
       | ui.WindowFlags.NoScrollWithMouse | ui.WindowFlags.NoFocusOnAppearing | ui.WindowFlags.NoMove
   if opts.inputs == false and (opts.editorHandle or not layout) then flags = flags | ui.WindowFlags.NoInputs end
@@ -857,6 +859,7 @@ function hud.Window(screen, title, opts, body)
   if not opts.editorHandle and (opts.onClose or (opts.closable ~= false and screen)) then closeNow = esc.Frame(key) end
   if visible then
     local wx, wy = ui.GetWindowPos()
+    wy = wy - blank
     ui.SetWindowFontScale(hudScale * ownScale)
     T.ResetRightClick()
     ui.PushStyleVar(ui.StyleVar.Alpha, math.max(alpha, 0.001))

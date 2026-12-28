@@ -7,6 +7,7 @@ local API = hs.UI
 local hud = dofile("lib/hud.lua")
 local buffmenu = dofile("lib/buffmenu.lua")
 local UF = dofile("lib/unit_frames.lua")
+local Assist = dofile("lib/assist_indicator.lua")
 local cues = dofile("lib/target_cues.lua")
 local T = hud.T
 local C = T.color
@@ -55,7 +56,7 @@ local ICON, GAP, PER_ROW = 22, 3, 12
 -- What the frame shows this frame, read once it is known to show (hideWhen and size: hud.Window calls them first).
 local name, nameFrame, frame = "", -1, -1
 local hp, hpRaw, tot, totText, totRaw, hasTot, aggro, aggroOn, top, rows
-local custom, geometry
+local config, custom, geometry, assistName, strip
 
 -- A name can be shared by several actors. Keep the health trail only for this selection.
 local lastTarget, meterMatches
@@ -77,6 +78,10 @@ local function read()
   if f == frame then return end
   frame = f
   readName()
+  -- Size the frame by the setting, never by the current mismatch. A server update must not move a click.
+  strip = config.showAssistMismatch and Assist.height or 0
+  assistName = name ~= "" and config.showAssistMismatch
+    and API.character.AssistMismatch(config.assistSource, assistName) or nil
   if name ~= "" then targetBuffs() else nBuffs = 0 end
   local _
   hp, _, hpRaw = API.character.Gauge(6)
@@ -181,18 +186,19 @@ local opts
 opts = {
   managed = "Target",
   bodyOnlySize = true,
+  blankTop = function() return assistName and 0 or strip end,
   size = function()
     read()
     if custom then geometry = customGeometry(custom) end
     if opts.fadeValues then
       local showTot = hasTot and (not custom or custom.showTot ~= false)
       local showAggro = aggroOn and (not custom or custom.showAggro ~= false)
-      UF.Watch(opts, lastTarget, name, hpRaw, showTot and totText, showTot and tot, showAggro and aggro)
+      UF.Watch(opts, lastTarget, name, hpRaw, assistName, showTot and totText, showTot and tot, showAggro and aggro)
       if custom then UF.WatchEffects(opts, geometry.effects, #geometry.effects)
       else UF.WatchEffects(opts, buffs, nBuffs) end
     end
-    if custom then return custom.width, geometry.height end
-    return 300, top + (rows > 0 and (rows * (ICON + GAP) + 6) or 0)
+    if custom then return custom.width, geometry.height + strip end
+    return 300, top + strip + (rows > 0 and (rows * (ICON + GAP) + 6) or 0)
   end,
   hideWhen = function()
     readName()
@@ -335,6 +341,14 @@ end
 
 local function body(x, y, w, h, s)
   read()
+  local extra = math.floor(strip * s + 0.5)
+  if assistName then
+    local clipped = Assist.Draw(x, y, w, s, assistName)
+    if clipped and config.tooltip ~= false and ui.IsWindowHovered() and ui.IsMouseHoveringRect(x, y, x + w, y + extra) then
+      ui.SetTooltip(assistName)
+    end
+  end
+  y, h = y + extra, h - extra
   if custom then return drawCustom(custom, x, y, w, h, s) end
   local con = conColor()
   local frameH = top * s
@@ -424,6 +438,7 @@ end
 ui.window("Target", function()
   if not API.session.InGame() then return end
   custom = UF.HudConfig(opts)
+  config = custom or UF.Get("Target", true)
   opts.inputs = not custom or not custom.clickThrough
   if custom and not hud.Unlocked() then
     local shown = UF.Allowed(custom)

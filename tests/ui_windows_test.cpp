@@ -3090,6 +3090,238 @@ TEST_CASE("Unit Frame Manager: cached clipping follows a font face change at the
     )lua") == "true");
 }
 
+TEST_CASE("Unit Frame Manager: assist source and visibility survive preset changes and apply only with the draft") {
+    RolePackRig r("modern", {"unit_frame_manager.lua"});
+    REQUIRE(r.run(R"lua(
+      local uf = dofile("lib/unit_frames.lua")
+      uf.Open("Target", "Frame", "Visibility")
+      local combo = ui.BeginCombo
+      ui.BeginCombo = function(id, caption, ...)
+        if id == "##uf-assistSource" then sourceCaption = caption end
+        return combo(id, caption, ...)
+      end
+      return true
+    )lua") == "true");
+    r.frames(3);
+    REQUIRE(r.run(R"lua(
+      local uf = dofile("lib/unit_frames.lua")
+      assert(sourceCaption == "Auto (raid then group)")
+      for _, preset in ipairs(uf.presets) do
+        assert(uf.StagePreset("Target", preset))
+        local c = uf.DraftPreview("Target")
+        assert(c.showAssistMismatch and c.assistSource == "auto", preset)
+      end
+      assert(uf.EditDraft("Target", "showAssistMismatch", false))
+      assert(uf.EditDraft("Target", "assistSource", "raid2"))
+      for _, preset in ipairs(uf.presets) do
+        assert(uf.StagePreset("Target", preset, true))
+        local c = uf.DraftPreview("Target")
+        assert(not c.showAssistMismatch and c.assistSource == "raid2", preset)
+      end
+      assert(uf.StagePreset("Target", "Hailstone Default", true))
+      assert(uf.IsStock("Target", true))
+      return uf.Preview("Target").assistSource == "auto" and uf.Preview("Target").showAssistMismatch
+    )lua") == "true");
+    r.frames(2);
+    CHECK(r.run(R"lua(
+      local uf = dofile("lib/unit_frames.lua")
+      assert(sourceCaption == "Raid MA 2" and uf.ApplyDraft())
+      assert(uf.Get("Target") == nil)
+      local c = uf.Preview("Target")
+      return c.assistSource == "raid2" and not c.showAssistMismatch
+    )lua") == "true");
+}
+
+TEST_CASE("Target HUD: assist mismatch names the confirmed target in both packs and every Modern preset") {
+    for (bool modern : {true, false}) {
+        CAPTURE(modern);
+        RolePackRig r(modern ? "modern" : "gamepad", {modern ? "target.lua" : "hud.lua"});
+        auto& conn = r.t.conn;
+        net::GameConnectionTestAccess::state(conn) = net::ConnectionState::InZone;
+        net::PlayerProfile profile;
+        profile.name = "Leader";
+        profile.expansions = 0x40;
+        conn.set_profile_for_test(profile);
+        net::GroupUpdateB group;
+        group.leader = "Leader";
+        group.members.resize(2);
+        group.members[0].name = "Leader";
+        group.members[1].slot = 1;
+        group.members[1].name = "Caller";
+        group.members[1].main_assist = 1;
+        conn.receive_zone_packet_for_test(net::encode(group));
+        auto& world = conn.world_for_test();
+        world.player_id = 10;
+        world.target_id = 11;
+        for (std::uint32_t id : {10u, 11u, 12u}) {
+            auto& actor = world.spawns[id];
+            actor.id = id;
+            actor.name = id == 10 ? "Leader" : id == 11 ? "a_guard01" : "a_shaman02";
+            actor.is_npc = id != 10;
+            actor.hp_percent = 78;
+        }
+        const auto confirm = [&](std::uint32_t id) {
+            conn.receive_zone_packet_for_test(net::encode_mark_npc(net::Op::SetGroupTarget, {id, 0, ""}));
+        };
+        r.t.api->show("TargetWindow", true);
+        const auto measure = [&](std::string_view scenario) {
+            const std::string_view section = modern ? "Lua window Target" : "Lua window HUD Target";
+            constexpr int frames = 120;
+            r.frames(20);
+            auto& bytes = core::frame_sections::current_bytes();
+            auto& times = core::frame_sections::current();
+            bytes.clear();
+            times.clear();
+            r.frames(frames);
+            const auto matches = [&](const auto& row) { return row.first == section; };
+            const auto allocation = std::find_if(bytes.begin(), bytes.end(), matches);
+            const auto time = std::find_if(times.begin(), times.end(), matches);
+            REQUIRE(allocation != bytes.end());
+            REQUIRE(time != times.end());
+            MESSAGE(section, " ", scenario, " - ", static_cast<double>(allocation->second) / frames,
+                    " B/frame, ", time->second / frames, " ms/frame");
+            if (modern) CHECK(allocation->second < 512 * frames);
+            bytes.clear();
+            times.clear();
+        };
+        measure("no assist");
+        confirm(12);
+        measure("off assist");
+        auto& tot = world.spawns[13];
+        tot.id = 13;
+        tot.name = "Corvan";
+        tot.hp_percent = 87;
+        ByteWriter target_of_target;
+        target_of_target.le<std::uint32_t>(13);
+        conn.receive_zone_packet_for_test(net::AppPacket(net::to_wire(net::Op::TargetHoTT), target_of_target.take()));
+        // A top-anchored frame exposes a jump that the default bottom-aligned layout can hide.
+        if (modern) REQUIRE(r.lua->set_setting("hud.pos.TargetWindow", "240,100"));
+        REQUIRE(r.run(R"lua(
+          local draw = ui.DrawText
+          ui.DrawText = function(x, y, red, green, blue, alpha, text, ...)
+            if text == "a shaman" then assistY = y end
+            if text == "Off assist" or text == "Off assist   |   MA" then warningY = y end
+            if text:find("a guard", 1, true) then guardY, guardAlpha = y, ui.GetStyleAlpha() end
+            return draw(x, y, red, green, blue, alpha, text, ...)
+          end
+          local button = ui.InvisibleButton
+          ui.InvisibleButton = function(id, ...)
+            local pressed = button(id, ...)
+            if id == "##tot" or id == "##unitframe.target.totHealth" then
+              totHit = {ui.GetItemRect()}
+            end
+            return pressed
+          end
+          return true
+        )lua") == "true");
+        const auto check = [&](bool shown) {
+            REQUIRE(r.run("assistY, warningY, guardY, totHit = nil, nil, nil, nil; return true") == "true");
+            r.frames(2);
+            if (shown)
+                CHECK(r.run("return warningY and assistY and guardY and assistY < guardY") == "true");
+            else
+                CHECK(r.run("return guardY and not warningY and not assistY") == "true");
+        };
+        const auto check_stable = [&] {
+            confirm(12);
+            check(true);
+            REQUIRE(r.run("offY, offHit = guardY, totHit; return offHit ~= nil") == "true");
+            confirm(11);
+            check(false);
+            CHECK(r.run(R"lua(
+              if not totHit or guardY ~= offY then return false end
+              for i = 1, 4 do if totHit[i] ~= offHit[i] then return false end end
+              return true
+            )lua") == "true");
+        };
+        check_stable();
+        confirm(0);
+        check(false);
+
+        // Lua doesn't intern long strings. Both packs must return the full previous name to the
+        // binding, even if the label is clipped, and release it when the comparison clears.
+        auto& named = world.spawns[14];
+        named.id = 14;
+        named.is_npc = true;
+        named.name = "a_wandering_guardian_of_the_frozen_mountain_pass01";
+        confirm(14);
+        measure("long assist name");
+        REQUIRE(r.run(R"lua(
+          local read = hs.AssistMismatch
+          hs.AssistMismatch = function(source, previous)
+            previousAssist = previous
+            return read(source, previous)
+          end
+          return true
+        )lua") == "true");
+        r.frames(1);
+        CHECK(r.run("return previousAssist") == "a wandering guardian of the frozen mountain pass");
+        if (!modern) {
+            REQUIRE(r.run(R"lua(
+              local theme = dofile("lib/theme.lua")
+              local fit = theme.fit
+              assistFits = 0
+              theme.fit = function(text, width)
+                if text == previousAssist then assistFits = assistFits + 1 end
+                return fit(text, width)
+              end
+              return true
+            )lua") == "true");
+            r.frames(2);
+            CHECK(r.run("return assistFits") == "0");
+            auto& display = ImGui::GetIO().DisplaySize;
+            const auto original = display;
+            display = ImVec2(1920, 1080);
+            r.frames(2);
+            display = original;
+            CHECK(r.run("return assistFits") == "1");
+            confirm(12);
+            check(true); // switching directly to another MA target also refits its name
+        }
+        confirm(0);
+        r.frames(2);
+        CHECK(r.run("return previousAssist == nil") == "true");
+        if (!modern) continue;
+        const int presets = std::stoi(r.run("uf = dofile('lib/unit_frames.lua'); return #uf.presets"));
+        // A change of assist alone wakes the stock frame when idle fading follows displayed values.
+        REQUIRE(r.run(R"lua(
+          uf.BeginDraft()
+          assert(uf.EditDraft('Target', 'assistSource', 'group'))
+          assert(uf.EditDraft('Target', 'fadeMode', 'Custom'))
+          assert(uf.EditDraft('Target', 'fadeHover', false))
+          assert(uf.EditDraft('Target', 'fadeDelay', 100))
+          assert(uf.EditDraft('Target', 'fadeDuration', 0))
+          assert(uf.EditDraft('Target', 'fadeOpacity', 25))
+          return uf.ApplyDraft() and uf.IsStock('Target')
+        )lua") == "true");
+        r.frames(10);
+        CHECK(r.run("return guardAlpha == 0.25") == "true");
+        confirm(12);
+        check(true);
+        CHECK(r.run("return guardAlpha == 1") == "true");
+        r.frames(10);
+        CHECK(r.run("return guardAlpha == 0.25") == "true");
+        confirm(11);
+        check(false);
+        CHECK(r.run("return guardAlpha == 1") == "true");
+        REQUIRE(r.run("return uf.Edit('Target', 'assistSource', 'auto')") == "true");
+        REQUIRE(presets > 1);
+        for (int i = 1; i <= presets; ++i) {
+            const auto name = r.run(std::format("return uf.presets[{}]", i));
+            CAPTURE(name);
+            REQUIRE(r.run(std::format("return uf.Apply('Target', uf.presets[{}])", i)) == "true");
+            check_stable();
+        }
+        confirm(12);
+        REQUIRE(r.run("return uf.Edit('Target', 'assistSource', 'raid')") == "true");
+        check(false);
+        REQUIRE(r.run("return uf.Edit('Target', 'assistSource', 'group')") == "true");
+        check(true);
+        REQUIRE(r.run("return uf.Edit('Target', 'showAssistMismatch', false)") == "true");
+        check(false);
+    }
+}
+
 TEST_CASE("Unit Frame Manager: the stock Target restores con, HP, Target of Target, aggro and effects") {
     RolePackRig r("modern", {"player.lua", "target.lua"});
     net::GameConnectionTestAccess::state(r.t.conn) = net::ConnectionState::InZone;
@@ -3251,8 +3483,11 @@ TEST_CASE("Unit Frame Manager: the stock Target restores con, HP, Target of Targ
     const auto* tw = ImGui::FindWindowByName("###modern.TargetWindow");
     REQUIRE(pw);
     REQUIRE(tw);
+    // Anchors include the reserved assist row. While empty it is outside the window that takes clicks.
+    const auto anchored_y = [&] { return std::stof(r.run("local _, y = ui.managed_frame_rect('Target'); return y")); };
     CHECK(tw->Pos.x == doctest::Approx(pw->Pos.x));
-    CHECK(tw->Pos.y == doctest::Approx(pw->Pos.y + pw->Size.y + 8));
+    CHECK(anchored_y() == doctest::Approx(pw->Pos.y + pw->Size.y + 8));
+    CHECK(tw->Pos.y == doctest::Approx(anchored_y() + 30));
 
     const auto addon = r.scratch.path() / "anchored-addon";
     fs::create_directory(addon);
@@ -3270,7 +3505,8 @@ TEST_CASE("Unit Frame Manager: the stock Target restores con, HP, Target of Targ
     )lua") == "true");
     r.frames(2);
     CHECK(tw->Pos.x == doctest::Approx(310));
-    CHECK(tw->Pos.y == doctest::Approx(228));
+    CHECK(anchored_y() == doctest::Approx(228));
+    CHECK(tw->Pos.y == doctest::Approx(anchored_y() + 30));
     r.lua->set_folders({});
     r.frames(2);
     CHECK(r.run("return ui.managed_frame_rect(fixtureKey) == nil") == "true");

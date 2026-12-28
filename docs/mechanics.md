@@ -2326,6 +2326,20 @@ assist target by horizontal Manhattan distance, with raid slot order breaking ti
 sent by the server and select after the server confirms the request. They use the usual `/assist on` or `/assist off`
 attack setting. A cached target whose spawn is absent is skipped, so it cannot hide another assist's available target.
 
+Hailstone's **Off assist** indicator compares the selected spawn ID with the server's assist targets.
+By default any available raid MA target counts as a match. On a mismatch it names the nearest one using
+the same distance and slot order as `/assist raid`. Only when no raid target is available does it check the
+group MA. [Unit Frame Manager](dev-ui.md#unit-frame-manager) can restrict it to the raid, a single raid
+slot or the group. A match or a missing comparison hides the strip. Your own MA assignment counts as
+a match even before the server echoes your new target. You can still follow another MA by choosing
+their specific slot. The strip ignores your own character and corpses and sends no assist request.
+
+The group target belongs to the online group member named by the roster, main assist role or delegation.
+Repeating the assignment keeps the target. A change of MA clears it until a new target arrives.
+EQEmu can resend the former MA's target immediately after removing the role. Hailstone ignores group
+targets without an assigned MA for the indicator, `/assist group`, NPC nameplates and scripts.
+How RoF2 handles this resend is [unconfirmed](unknowns.md#combat-abilities-and-spells).
+
 #### Raid marks
 
 `/rmarknpc 1`, `/rmarknpc 2`, `/rmarknpc 3` or leadership hotkeys; marking the same target again sends the same

@@ -47,6 +47,7 @@
 #include "app/lua_ui_map_overlay.h"
 #include "plugin/lua_keep.h"
 #include "plugin/ui_bridge.h"
+#include "core/ascii_case.h"
 #include "core/character_files.h"
 #include "core/frame_sections.h"
 #include "core/ini_file.h"
@@ -57,6 +58,7 @@
 #include "game/eq_names.h"
 #include "game/hot_button_state.h"
 #include "game/item_sort.h"
+#include "game/leadership.h"
 #include "game/window_notify.h"
 #include "game/merchant.h"
 #include "game/option_commands.h"
@@ -226,6 +228,7 @@ struct UiApi::Impl {
     // Each item slot's CInvSlotWnd cool-down (CButtonWnd +0x21c / +0x220), by where the Lua asked for the item.
     std::map<std::string, game::ButtonCoolDown, std::less<>> slot_cool_downs;
     std::string cool_down_key; // set_item_cool_down's key, kept so formatting it allocates nothing once it has grown
+    std::string assist_name, assist_display; // trim only when the assist target's raw name changes
 
     // CInvSlotWnd_Draw @0x69a080's recast cool-down for the slot `key` holding `item` (game::update_item_cool_down),
     // as the item table's `cooldown`: DrawCooldown's fraction (the shaded part runs from the slot's top + fraction x
@@ -783,6 +786,62 @@ int TargetDistance(lua_State* L) {
     const auto d = h.conn && h.in_game ? h.conn->target_distance() : std::nullopt;
     if (d) lua_pushnumber(L, static_cast<lua_Number>(*d));
     else lua_pushnil(L);
+    return 1;
+}
+
+// hs.AssistMismatch([source[, previousName]]) -> the other target's name, nil on a match or unknown.
+int AssistMismatch(lua_State* L) {
+    auto& m = Impl::of(L);
+    const auto* conn = m.host.conn;
+    if (!m.host.in_game || !conn || !conn->in_zone_before_exit() || conn->zone_change_pending() ||
+        !conn->target() || (!conn->group().active && !conn->raid().active)) {
+        lua_pushnil(L);
+        return 1;
+    }
+    std::size_t length = 0;
+    const char* source = luaL_optlstring(L, 1, "auto", &length);
+    const auto& leadership = conn->leadership();
+    const auto& me = conn->character_name();
+    auto targets = leadership.assist_targets;
+    std::array<bool, 4> local_assist{};
+    if (!conn->group().active) targets[0] = 0;
+    else local_assist[0] = !me.empty() && iequals(me, leadership.group_assist_name);
+    if (!conn->raid().active) std::fill(targets.begin() + 1, targets.end(), 0u);
+    else {
+        for (std::size_t i = 0; i < leadership.raid_assists.size(); ++i) {
+            const auto id = leadership.raid_assists[i];
+            const bool mine = id ? id == conn->world().player_id : !me.empty() && iequals(me, leadership.raid_assist_names[i]);
+            if (!mine) continue;
+            // EQEmu can resend a delegate without a slot on zone-in. Until its slot is known,
+            // only slots explicitly assigned to other players can give a reliable warning.
+            if (leadership.raid_assist_slots_known[i]) {
+                local_assist[i + 1] = true;
+            } else {
+                for (std::size_t j = 0; j < leadership.raid_assists.size(); ++j)
+                    local_assist[j + 1] = !leadership.raid_assist_slots_known[j];
+            }
+            break;
+        }
+    }
+    const auto mismatch = game::assist_mismatch(conn->world(), targets, local_assist, {source, length});
+    if (mismatch.by_distance) {
+        using namespace ui::lua::paint;
+        note(kMotion | kSpawnMotion | kAreaOther, "AssistMismatch");
+    }
+    if (!mismatch.target) {
+        lua_pushnil(L);
+        return 1;
+    }
+    if (m.assist_name != mismatch.target->name) {
+        m.assist_name = mismatch.target->name;
+        m.assist_display = game::display_name(m.assist_name);
+    }
+    // Reuse the caller's last label even for long names, which Lua does not intern.
+    std::size_t previous_size = 0;
+    const char* previous = lua_type(L, 2) == LUA_TSTRING ? lua_tolstring(L, 2, &previous_size) : nullptr;
+    if (m.assist_display.empty()) lua_pushnil(L);
+    else if (previous && m.assist_display == std::string_view(previous, previous_size)) lua_pushvalue(L, 2);
+    else lua_pushlstring(L, m.assist_display.data(), m.assist_display.size());
     return 1;
 }
 
@@ -4349,7 +4408,7 @@ std::optional<ui::lua::paint::Classes> hs_read_classes(std::string_view binding)
         "LayoutProfilesGeneration", "Achievement", "Achievements", "ItemExpTransfer", "PluginConsent", "AddonPolicy",
         "AchievementTracked",
         // The Sell marks (net/sell_items.h): changed only by an hs call that acts, or at the entry into the world.
-        "ItemSellMarked", "SellMarkedItems", "ItemKept", "TargetIdentity",
+        "ItemSellMarked", "SellMarkedItems", "ItemKept", "TargetIdentity", "AssistMismatch",
         "TakeCloseTopWindow", "TakeWindowMenu", "CursorCoin", "Parcels", "ItemPreview", "RewardSelection",
         "CascadeMenus", "GameMenus", "HotBarPaging", "BoxLaunch", "LuaSocialEditRequest",
         // Whether the game has a window up, and its title and page: opened and closed by input, a command, an hs
@@ -4578,6 +4637,7 @@ void UiApi::register_functions(lua_State* L) {
     static const luaL_Reg fns[] = {
         {"InGame", InGame}, {"UiReady", UiReady}, {"GameState", GameState}, {"TargetDistance", TargetDistance}, {"Name", Name}, {"SlotName", SlotName},
         {"ClassName", ClassName}, {"ClassNamesRevision", ClassNamesRevision}, {"TargetIdentity", TargetIdentity},
+        {"AssistMismatch", AssistMismatch},
         {"ClassColor", ClassColor}, {"ClassColorPick", ClassColorPick}, {"ClassColorReset", ClassColorReset},
         {"Item", Item}, {"CanReuseItemRecord", CanReuseItemRecord}, {"ItemIcon", ItemIcon}, {"Money", Money}, {"Label", Label}, {"Gauge", Gauge},
         {"GaugeValues", GaugeValues}, {"PulsingSong", PulsingSong},
@@ -4622,7 +4682,7 @@ void UiApi::register_functions(lua_State* L) {
     // this frame (Impl::list) before it runs. A function missing here costs only a list built again.
     static constexpr std::string_view kReads[] = {
         "InGame", "UiReady", "GameState", "Name", "SlotName", "Item", "CanReuseItemRecord", "ItemIcon", "Money", "Label", "Gauge", "GaugeValues",
-        "PulsingSong", "HasSlot", "TargetDistance", "TargetIdentity", "ClassName", "ClassNamesRevision",
+        "PulsingSong", "HasSlot", "TargetDistance", "TargetIdentity", "AssistMismatch", "ClassName", "ClassNamesRevision",
         "AltCurrencies", "UiTexture", "UiImage", "UiInterfaceImage", "UiInterfaceImageByHash", "UiAnimation", "ReplaceWindow", "WindowShown", "WindowPlaced", "WindowText", "ChildShown",
         "WindowList", "ListRange", "PeekWindowShown", "ChildArt", "GemTint", "GemOverlay", "ButtonCoolDown", "CoolDownColor", "ItemPreviewImage",
         "BuffSlot", "BuffOverlay", "HotButton", "HotButtonFace", "HotButtonChecked", "HotButtonState", "HotButtonInfo", "HotButtonPageInfo",

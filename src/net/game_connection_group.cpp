@@ -55,6 +55,20 @@ std::string base_name(std::string n) {
     return n;
 }
 
+std::string_view group_assist_name(const game::GroupState& group) {
+    for (const auto& m : group.slots)
+        if (m.main_assist && !m.offline) return m.name;
+    return {};
+}
+
+// A roster, GroupRoles and DelegateAbility can confirm the same assignment on either side
+// of a fresh target. Only a change of owner invalidates it.
+void set_group_assist_owner(GameConnection::Leadership& leadership, std::string_view name) {
+    if (iequals(leadership.group_assist_name, name)) return;
+    leadership.group_assist_name = name;
+    leadership.assist_targets[0] = 0;
+}
+
 // CGroupBase's member list and HandleWorldMessage_Group (game/group_rules.h,
 // vector-checked) on GroupState: member handles are slot indices, and 6 is a
 // member HandleWorldMessage_Group just created.
@@ -686,6 +700,13 @@ void GameConnection::handle_group(Op op, const AppPacket& p) {
         if (!grouped) {
             group_.clear();
             reset_group_leadership();
+        } else if (op == Op::GroupRoles && g.role == 2) {
+            const auto role = group_assist_name(group_);
+            if (g.role_on && iequals(role, g.name)) set_group_assist_owner(leadership_, role);
+            if (!g.role_on && iequals(g.name, leadership_.group_assist_name) && !iequals(role, g.name) &&
+                iequals(group_.leader, g.name2)) set_group_assist_owner(leadership_, {});
+        } else if (!leadership_.group_assist_name.empty() && !group_.has_member(leadership_.group_assist_name)) {
+            set_group_assist_owner(leadership_, group_assist_name(group_));
         }
         if (op == Op::GroupUpdate || op == Op::GroupDisbandYou || op == Op::GroupDisbandOther || op == Op::GroupDelete) {
             clear_group_vitals();
@@ -713,6 +734,7 @@ void GameConnection::handle_group(Op op, const AppPacket& p) {
             }
             group_.leader = u->leader;
             group_.active = true;
+            set_group_assist_owner(leadership_, group_assist_name(group_));
             remember_teammates();
             // The group you invited into being: the group finder's posts end (0x5166f0 → 0x678550).
             if (creating_group_) {
@@ -1330,6 +1352,7 @@ void GameConnection::reset_group_leadership() {
     std::fill(leadership_.active_ranks.begin(), leadership_.active_ranks.begin() + game::kFirstRaidAbility, 0u);
     leadership_.group_marker = 0;
     leadership_.group_assist = 0;
+    leadership_.group_assist_name.clear();
     leadership_.group_marks = {};
     leadership_.assist_targets[0] = 0;
 }
@@ -1616,6 +1639,12 @@ void GameConnection::handle_leadership_ability(Op op, const AppPacket& p) {
                 l.group_marker = d->action == 1 ? 0 : d->spawn_id;
                 line(d->action == 1 ? 0x2240 : 0x2246, {d->name});
             } else if (d->ability == 2) { // main assist: 0x2241 / 0x2247
+                if (d->action == 1) {
+                    if (d->name.empty() || iequals(l.group_assist_name, d->name)) set_group_assist_owner(l, {});
+                } else if (const int slot = group_.slot_of(d->name); slot >= 0) {
+                    const auto& member = group_.slots[static_cast<std::size_t>(slot)];
+                    if (!member.offline && !member.merc) set_group_assist_owner(l, member.name);
+                }
                 l.group_assist = d->action == 1 ? 0 : d->spawn_id;
                 line(d->action == 1 ? 0x2241 : 0x2247, {d->name});
             }
@@ -1704,7 +1733,12 @@ void GameConnection::handle_leadership_ability(Op op, const AppPacket& p) {
     case Op::SetGroupTarget:
         // 0x2814 (MarkNPC_Struct): the main assist's target, number 0 the group's (GroupAssistNPC), 1..3 the raid's
         // (the original writes GroupAssistNPC[number] unchecked: 1..3 are RaidAssistNPC[0..2]).
-        if (auto m = decode_mark_npc(p); m && m->number < l.assist_targets.size()) l.assist_targets[m->number] = m->spawn_id;
+        // EQEmu's UnDelegateMainAssist sends GroupRoles off followed by NotifyAssistTarget
+        // with the old ID. Ignore unowned group targets for every reader (RoF2 parity unknown).
+        if (auto m = decode_mark_npc(p); m && m->number < l.assist_targets.size()) {
+            if (m->number == 0 && (!group_.active || l.group_assist_name.empty())) break;
+            l.assist_targets[m->number] = m->spawn_id;
+        }
         break;
     case Op::MarkNPC:
     case Op::MarkRaidNPC:

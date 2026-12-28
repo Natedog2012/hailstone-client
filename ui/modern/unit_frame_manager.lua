@@ -1,5 +1,6 @@
 local API = hs.UI
 local UF = dofile("lib/unit_frames.lua")
+local Assist = dofile("lib/assist_indicator.lua")
 local Cast = dofile("lib/player_cast.lua")
 local T = dofile("lib/theme.lua")
 local style = dofile("lib/style.lua")
@@ -185,6 +186,12 @@ local function frameLabel(id)
   return UF.Label(id) or id
 end
 
+local assistSources = {
+  auto = "Auto (raid then group)", raid = "Any raid MA", group = "Group MA",
+  raid1 = "Raid MA 1", raid2 = "Raid MA 2", raid3 = "Raid MA 3",
+}
+local function assistLabel(id) return assistSources[id] end
+
 local function elementLabel(id)
   return UF.labels[id] or id
 end
@@ -351,7 +358,11 @@ local function field(row, resource, s)
       local options, caption = row.options, nil
       if key == "attach" then options, caption = UF.AttachmentTargets(E.frame), frameLabel end
       if key == "linkColors" then options, caption = UF.ColorTargets(E.frame), frameLabel end
+      if key == "assistSource" then caption = assistLabel end
       value = combo(id, val, options, caption)
+      if key == "assistSource" and ui.IsItemHovered() then
+        ui.SetTooltip("Auto accepts any raid main assist target. If none is available, it uses the group main assist.")
+      end
     elseif row.kind == "color" then
       if view.color ~= val then view.color, view.rgb = val, UF.Color(val) end
       local rgb = view.rgb
@@ -752,6 +763,8 @@ local function previewGroup(frame, c, width, s, stock, castDock, castSample, gro
   end
   group.subgroup = kind == "raid" and c.showSubgroup
   local y = (group.subgroup and 44 or 26) * s
+  group.assistY = frame == "Target" and c.showAssistMismatch and y
+  if group.assistY then y = y + Assist.height * s end
   for row = 1, rowCount do
     for _, card in ipairs(cards) do
       if card.row == row then
@@ -1066,6 +1079,15 @@ local function drawPreviewGroup(group, s, bounds, castDock, originX, originY)
     return
   end
   if group.subgroup then T.Text(x + 5 * s, y + 25 * s, "Group 1", C.muted, T.font.tiny) end
+  if group.assistY and E.sample ~= "Server data unavailable" then
+    local top = y + group.assistY
+    Assist.Draw(x, top, group.width, s, "a frost shaman")
+    if E.mode == "Design" then
+      local clicked, hovered = previewHit(group, nil, "assistMismatch", x, top, group.width, Assist.height * s, bounds)
+      if clicked then choose(frame, "Frame", "Visibility") end
+      if hovered then ui.SetTooltip("Assist mismatch") end
+    end
+  end
   for _, card in ipairs(group.cards) do
     previewCard(group, card, x + card.x, y + card.y, s, bounds, castDock)
   end

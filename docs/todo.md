@@ -1036,6 +1036,8 @@ The lists below name only what is still missing (checked against the registered 
 
 - [x] **Group role controls in both packs.** Right-click member names or the player's own name (Y on a gamepad Group window row); server-confirmed role icons in the Group and Player windows; leader-only Main Tank / Main Assist / Puller changes, mercenaries restricted to tank. Not checked live.
 - [x] **Offscreen group indicators.** Optional per-character arrows for pinned members or the whole group in both packs. Choose edges, shape, size, labels, colours and distance fading. See [Offscreen group indicators](dev-ui.md#offscreen-group-indicators).
+- [x] **Assist mismatch indicator.** Both packs name the server-confirmed assist target when it differs from yours. All Modern presets keep the [Unit Frame Manager](dev-ui.md#unit-frame-manager) source and visibility settings. Checked with simulated data.
+- [ ] Check RoF2's `/assist group` and NPC assist brackets after a [group MA removal and target resend](unknowns.md#combat-abilities-and-spells).
 - [ ] Check RoF2 group targeting after a member dies, including when several of their corpses are in the zone (docs/unknowns.md "UI").
 - [x] **AA names missing from dbstr_us.txt** (a live folder's renumbered titles, gaps in a server's export). The windows show the spell's name, else "Ability <group>" (GameConnection::aa_display_name); plugins and /alternateadv keep the raw title. Seen live.
 - [x] Modern AA window: aligned headers and rows at the dialog's scale, current-frame column bounds, saved column resizing, clipped cells and Reset columns (live acceptance pending).
