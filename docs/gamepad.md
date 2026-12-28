@@ -292,6 +292,8 @@ the map.
 group, the /find path and the player. It follows the player until panned (stick or drag). LB / RB zoom, Y recentres,
 X toggles labels, RT toggles Auto Z (`hs.MapAutoZ`). With Auto Z on, use the D-pad and A to check **Hide outside
 Auto Z range** beside Map Pack. This hides other floors on both maps. Uncheck it to fade them again.
+Use the D-pad and A to turn on **Breadcrumb trail** in the toolbar. Blue dots on the map and minimap show
+where you walked over the last 30 seconds. This starts off for each character.
 Use the D-pad to focus **Map Pack**, A to open it or select a
 pack, and B to dismiss the dropdown.
 Reopening the map keeps its zoom and centre until zoning or logging out. A row under the map (D-pad down) has Mark

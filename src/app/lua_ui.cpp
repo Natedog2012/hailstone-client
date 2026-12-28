@@ -4278,6 +4278,7 @@ std::optional<ui::lua::paint::Classes> hs_read_classes(std::string_view binding)
         // The vanilla maps' switch (/mapfilter, the server's [map]); the game clock in its minutes, 3 s apart, which asks
         // for the next one's redraw itself (GameTime).
         "MapVanilla", "GameTime",
+        "MapBreadcrumbTrail", // The setter notes an Effect when the choice changes.
         "InGame", "UiReady", "GameState", "SlotName", "ClassName", "ClassNamesRevision", "Money", "AltCurrencies",
         "HasSlot", "CanReuseItemRecord", "Item", "SlotItem", "BagSlotItem", "BagInfo", "InventorySpace",
         "ItemsRevision", "ItemIcon", "UiTexture", "UiImage", "UiInterfaceImage", "UiInterfaceImageByHash",
