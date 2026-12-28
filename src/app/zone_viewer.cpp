@@ -309,6 +309,7 @@ int run_portable_viewer(const Options& opts, hailstone::render::RendererChoice& 
         position_camera(camera, *zone, opts);
         if (opts.yaw_deg) camera.yaw = glm::radians(*opts.yaw_deg);
         if (opts.pitch_deg) camera.pitch = glm::radians(*opts.pitch_deg);
+        if (opts.fov_deg) camera.fov_units = viewer_fov_units(*opts.fov_deg);
     }
     struct DrawCrowd : CrowdScene { std::unique_ptr<render::PortableActors> actors; };
     std::unique_ptr<DrawCrowd> crowd;
