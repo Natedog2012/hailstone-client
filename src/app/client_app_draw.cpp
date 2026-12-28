@@ -230,12 +230,12 @@ void ClientApp::draw_nameplates(const render::FrameInfo& frame, const glm::mat4&
         // triggers, #TPTrigger*, are sent with showname set).
         if (!s.show_name || s.has_property(11)) continue;
         glm::vec3 base = s.display_valid ? s.display_position : s.position;
-        // The head is straight above the spawn, so one farther across the ground than the names' range is out of it
-        // whatever its height: passed over before its model is looked up (most of a busy zone, every frame).
-        if (glm::distance(glm::vec2(base), glm::vec2(camera_.position)) > kNameplateRange) continue;
+        const bool target = id == world.target_id;
+        // Reject distant names on the ground plane before looking up their models (most of a busy zone).
+        if (!nameplate_in_range(glm::distance(glm::vec2(base), glm::vec2(camera_.position)), target)) continue;
         const glm::vec3 head = actor_nameplate_head(s, base);
         const float head_distance = glm::distance(head, camera_.position);
-        if (!std::isfinite(head_distance) || head_distance > kNameplateRange) continue;
+        if (!nameplate_in_range(head_distance, target)) continue;
         glm::vec4 clip = view_proj * glm::vec4(head, 1.0f);
         if (!std::isfinite(clip.w) || clip.w <= 0.1f) continue;
         glm::vec2 ndc(clip.x / clip.w, clip.y / clip.w);
@@ -243,7 +243,7 @@ void ClientApp::draw_nameplates(const render::FrameInfo& frame, const glm::mat4&
         // Plates the layer cannot test against the scene's depth (a module without rhi::kDepthTestsPlates) are hidden
         // by their line of sight instead.
         if (!plate_layer_->tests_depth() &&
-            game::plate_hidden_by_scene(id == world.target_id, target_plate_through_walls_) &&
+            game::plate_hidden_by_scene(target, target_plate_through_walls_) &&
             !visible_head(plate_sight_[id % plate_sight_.size()], s, head, sight_time)) continue;
         float px = view_area_.x + (ndc.x * 0.5f + 0.5f) * static_cast<float>(extent.width) * sx;
         float py = view_area_.y + (0.5f - ndc.y * 0.5f) * static_cast<float>(extent.height) * sy;
@@ -295,7 +295,7 @@ void ClientApp::draw_nameplates(const render::FrameInfo& frame, const glm::mat4&
         plate.alpha = 1.0f;
         // Hailstone (option plate_far_scale): a farther name drawn smaller.
         plate.scale = game::plate_distance_factor(head_distance, kNameplateRange, plate_style_.far_scale);
-        plate.target = id == world.target_id;
+        plate.target = target;
         plate.highlight = plate.target && target_plate_highlight_;
         plate.through_walls = !game::plate_hidden_by_scene(plate.target, target_plate_through_walls_);
         // An NPC's owner line ("(Banker)", a pet's "(Soandso`s pet)" with PetOwnerNames), the name sprite's second

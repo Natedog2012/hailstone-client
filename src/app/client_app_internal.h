@@ -272,7 +272,6 @@ using Clock = std::chrono::steady_clock;
 
 // Movement itself is the original's (app/player_movement.h,
 // game/mechanics/movement.h); app/zone_move_world.h is the collision probes around it.
-constexpr float kNameplateRange = 250.0f;
 constexpr float kMaxCameraDistance = 60.0f;
 // Hailstone: the Graphics options' Max Camera Zoom (display.max_camera_distance) has the NMS /fov's range.
 constexpr int kMinCameraZoomSetting = 10;

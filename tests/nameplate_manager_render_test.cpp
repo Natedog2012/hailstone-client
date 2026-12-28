@@ -225,6 +225,38 @@ TEST_CASE("applied through-walls settings reach targeted and untargeted managed 
     check(true, true, false);
 }
 
+TEST_CASE("managed nameplates ignore maximum distance only for the current target") {
+    Nameplates fixture;
+    fixture.add(1, "Scout");
+    fixture.add(2, "Sentry", true);
+    auto& scout = fixture.frame.candidates[0].context;
+    auto& sentry = fixture.frame.candidates[1].context;
+    scout.distance = 60;
+    sentry.distance = 600;
+    REQUIRE(fixture.settings.set("enabled", true));
+    REQUIRE(fixture.settings.set_text("max_distance", "20"));
+    REQUIRE(fixture.settings.set("show_distance", true));
+
+    const auto first = fixture.registry.frame(fixture.frame);
+    REQUIRE(first.size() == 2);
+    CHECK(text_in(first[0].model, "Sentry"));
+    CHECK(text_in(first[0].model, "600u"));
+    CHECK(first[1].model.hide);
+
+    sentry.target = false;
+    scout.target = true;
+    const auto switched = fixture.registry.frame(fixture.frame);
+    REQUIRE(switched.size() == 2);
+    CHECK(text_in(switched[0].model, "Scout"));
+    CHECK(switched[1].model.hide);
+
+    scout.target = false;
+    const auto cleared = fixture.registry.frame(fixture.frame);
+    REQUIRE(cleared.size() == 2);
+    CHECK(cleared[0].model.hide);
+    CHECK(cleared[1].model.hide);
+}
+
 TEST_CASE("managed nameplate renderer respects target exception and independent plate-type visibility") {
     Nameplates fixture;
     fixture.add(1, "Warder");

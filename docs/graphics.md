@@ -5924,6 +5924,10 @@ bubbles cast longest ago first, so in a crowd each keeps its turn while the came
 
 #### Name plates: position
 
+Standard names appear within 250 units of the camera. The Nameplate Manager can set a shorter range for custom
+plates. Your current target's plate ignores both distances while its head is on screen. The usual visibility and
+occlusion rules still apply.
+
 The plate's bottom edge sits 1.5 units above the model's top. A larger name or more lines grow upward.
 The top normally comes from the rest pose. For classic models whose entire body stands above that pose,
 such as Drixies, the client uses the top of the first standing frame (`P01`, falling back to `O01`).
@@ -5947,7 +5951,7 @@ Set the text style in Modern under **EQ → UI Managers → Nameplate Manager �
 | `plate_font_size` | `display.plate_font_size` | 15 | Points at 100 % UI scale, 8 to 48. |
 | `plate_font_bold` | `display.plate_font_bold` | 0 | The face's bold file; a face with none is struck twice, a pixel apart. |
 | `plate_edge` | `display.plate_edge` | 0 | 0 drop shadow one pixel down and right, 1 dark outline all round, 2 none. |
-| `plate_far_scale` | `display.plate_far_scale` | 100 | A name's size at the plates' range (250 units), in %, 25 to 100. |
+| `plate_far_scale` | `display.plate_far_scale` | 100 | A name's size at 250 units and beyond, in %, 25 to 100. |
 | `plate_tag_scale` | `display.plate_tag_scale` | 100 | The lines under the name (a guild, an NPC's owner line) in % of the name's size, 50 to 100. |
 | `plate_full_names` | `display.plate_full_names` | 0 | Widen built-in custom nameplates to display the complete name and its guild or owner line. |
 
