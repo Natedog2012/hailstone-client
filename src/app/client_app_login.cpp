@@ -228,6 +228,12 @@ void ClientApp::login_action(ui::LoginAction action) {
     case ui::LoginAction::BoxAccountNew:
         box_add_account();
         break;
+    case ui::LoginAction::BoxMqPick:
+        box_mq_pick();
+        break;
+    case ui::LoginAction::BoxMqImport:
+        box_mq_import();
+        break;
     case ui::LoginAction::PlayCharacter:
         play_character();
         break;
@@ -312,6 +318,9 @@ void ClientApp::login_action(ui::LoginAction action) {
     case ui::LoginAction::AddonReviewPending:
     case ui::LoginAction::AddonDismissPending:
     case ui::LoginAction::AddonKeep:
+    case ui::LoginAction::AddonCfgAsk:
+    case ui::LoginAction::AddonCfgAdd:
+    case ui::LoginAction::AddonCfgNo:
     case ui::LoginAction::AddonRevoke:
     case ui::LoginAction::AddonAskAgain:
     case ui::LoginAction::AddonSuggestLook:
@@ -757,6 +766,7 @@ void ClientApp::leave_character() {
     // The character's UI settings are saved and let go: the next login's character writes its own, never these.
     if (actions_ui_) {
         actions_ui_->save_character(); // its hot buttons' last changes (ActionsUi::save_if_due)
+        actions_ui_->cancel_diagnostic_capture();
         actions_ui_->discard_hotbar_bindings();
         actions_ui_->hot_buttons().reset_pages();
     }

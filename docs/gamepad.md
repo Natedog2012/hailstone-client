@@ -169,7 +169,9 @@ The Gamepad UI draws its own pre-game screens (`ui/gamepad/login.lua`, `serverse
   answered, a refused password) shows its button under the status.
 - **Box set** (More options): the Set field picks a set from a list, which also makes a new set (named on the keys),
   renames, copies, exports or deletes (asked first) the picked one, and imports one. Export and import go through the
-  clipboard as Modern's do (the set's text, no passwords); an import of something else says so under the set. Its
+  clipboard as Modern's do (the set's text, no passwords); an import of something else says so under the set. *Import from MQ autologin...* takes
+  the Box set page's place while it is open: the file, its master password, the worlds and groups five a page, Import
+  (Start). Its
   accounts show four a page with Previous and Next (a toggle turns each on or off, its note the tag and Minimized;
   its Plays field picks what it plays, then Tag (on the keys), Start minimized, Start as a box, Move up, Move to the top, Move down
   and Take out of the set). A row of four: Add an account (the saved accounts not in the set, all at once first), New
@@ -292,6 +294,8 @@ the map.
 group, the /find path and the player. It follows the player until panned (stick or drag). LB / RB zoom, Y recentres,
 X toggles labels, RT toggles Auto Z (`hs.MapAutoZ`). With Auto Z on, use the D-pad and A to check **Hide outside
 Auto Z range** beside Map Pack. This hides other floors on both maps. Uncheck it to fade them again.
+Use the D-pad and A to turn on **Breadcrumb trail** in the toolbar. Blue dots on the map and minimap show
+where you walked over the last 30 seconds. This starts off for each character.
 Use the D-pad to focus **Map Pack**, A to open it or select a
 pack, and B to dismiss the dropdown.
 Reopening the map keeps its zoom and centre until zoning or logging out. A row under the map (D-pad down) has Mark
@@ -347,7 +351,7 @@ Each tile opens the gamepad window, or the C++ window in cursor mode where
 there is none:
 
 - Inventory, Find Items (the Advanced Inventory), Spells, Buffs, Abilities, AA, Skills, Map, Group, Targets, Pet,
-  Potion Belt, Raid, Guild, Friends, Who, Bazaar, Quests, Mail, Chat, Options;
+  Potion Belt, Raid, Guild, Friends, Recent Teammates, Who, Bazaar, Quests, Mail, Chat, Options;
 - All Windows: every window of the EQ menu;
 - More (`system.lua`), the game's other windows: help, a bug report, the storyline, the NPC journal, adventures,
   expeditions, PvP, the zone guide, alerts, trophies, the display and the user interface, the notes, the Lua
@@ -406,6 +410,17 @@ bar does: it casts whatever spell the gem holds then); elsewhere LB / RB turn th
 - The editor fills a set's twelve slots from the whole book, LB / RB its pages, without memorizing anything.
 - A on a spell then A on a slot, or A on an empty slot then the spell. X empties a slot, Y saves.
 - Testing: `test.book.view=sets|find|edit<n>|editnew`.
+
+**Pet** opens the command window. Under **Options > Interface > Pet layout**, choose **Stock** (the default,
+with the original 14 buttons), **Commands** (Attack and Back off above movement and mode buttons), **Compact**
+(a smaller panel with less-used commands under More) or **Pack view** (adds two targetable companion rows
+when the server supplies them). The HUD still shows the folded pet bar.
+
+In the three dashboard layouts, A on a health bar targets that pet. A on a command issues it and an **ON**
+mark shows an active mode. **More** includes **Leave**, which asks before dismissing the pet. X puts a
+command on a hot bar. If it has no assigned slot yet, X opens the saved button grid first. Y opens that grid
+directly, then Y on a slot chooses its command. Switching layouts preserves those assignments.
+RB opens Pet buffs. B goes back or folds the window.
 
 **Buffs** (`buffs.lua`, the main menu's Buffs tile): the HUD's buff icons take no focus, so this window lists the
 effects with their names, time left, cure counters and hits left. LB / RB turn the pages:
@@ -698,7 +713,13 @@ edit boxes on the on-screen keys, lists as W.list.
   saves and presses it (Stop while running); Hot bar uses the slot picker.
 - **Hailstone's Lua social editor**: the code as lines (A types one with a row of code keys, X adds, Y deletes), or
   the text editor for a real keyboard.
-- Friends and ignore have a Search beside the page tabs; the Lua Scripts window has one over its list.
+- **Friends** has three pages. LB and RB cycle through Friends, Ignore and Recent Teammates.
+  The first two have a Search beside the page tabs. The Lua Scripts window has one over its list.
+- **Recent Teammates** opens directly from the main menu or with `/recent`. Y switches between
+  past groups, individual players and guilds. A expands or folds a group or guild. On a player, A opens
+  the keyboard for a private note. Choose Done to save it, or save an empty note to delete it.
+  X invites one player or opens Regroup on a group heading. In Regroup, A changes who is selected
+  and X sends invitations to the selected players. B cancels the note or the invitations.
 - **The address book and the ignore list** (from the mail windows' Address Book): X adds a name to an open message's
   To.
 - Raid options, the combat abilities list (Make Hotkey goes through the slot picker), group search and its filters,
@@ -749,6 +770,11 @@ A server plugin may bring gamepad windows of its own (its `ui/gamepad/`, documen
 entries join More through `hs.PluginMenu` (docs/plugins.md "Plugin windows").
 
 ### Options page
+
+On **Display**, [Streamer Mode](graphics.md#streamer-mode-vulkan-only) opens a separate Vulkan output for
+window capture. Choose whether to show your vitals and set the stream frame limit and resolution here.
+720p is the default. 1080p adds detail and Native copies the game at full resolution. The **More** page
+at login also has the on/off switch. The controller continues to operate the main game window.
 
 Gamepad rows have no tooltips, so an option that is Hailstone's own rather than the original's (Modern's tooltip for
 it starts "Hailstone:") shows a dim **Hailstone** tag after its label: on the Interface page, the name plate,

@@ -2729,6 +2729,10 @@ public:
 
     // ---- groups and pets (game/group.h; net/game_connection_group.cpp) ----
     const game::GroupState& group() const { return group_; }
+    const game::RecentTeammates& recent_teammates() const { return recent_teammates_; }
+    game::RecentTeammates& recent_teammates() { return recent_teammates_; }
+    // An explicit invite from Recent teammates never accepts an incoming invitation.
+    bool invite_teammate(const std::string& name);
     const game::PetState& pets() const { return pets_; }
     // The exact readings from the optional server encounter expire between refreshes.
     const GroupVital* group_vital(std::uint32_t spawn_id) const;
@@ -4101,6 +4105,8 @@ private:
     void grouproles_command(const std::string& args);
     void groupleader_command();
     void reset_group_for_zone();
+    void remember_teammates();
+    bool send_group_invite(const std::string& name);
     // Everything the old zone leaves behind, at the hand-off (OP_ZoneServerInfo) or an observer's zone change;
     // `hand_off` also ends the world link (OP_WorldComplete) so the zone can be connected.
     void reset_for_zone_change(bool hand_off);
@@ -5561,6 +5567,7 @@ private:
 
     // Groups and pets.
     game::GroupState group_;
+    game::RecentTeammates recent_teammates_;
     GroupVitals group_vitals_;
     bool group_vitals_offered_ = false;
     bool group_vitals_waiting_ = false;

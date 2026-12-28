@@ -19,6 +19,7 @@
 #include "audio/individual_sounds.h"
 #include "core/ascii_case.h"
 #include "core/path_utf8.h"
+#include "core/ui_revision.h"
 #include "core/extensions.h"
 #include "game/appearance.h"
 #include "mq/calc.h"
@@ -64,6 +65,7 @@ platform::DisplayMode parse_resolution(const std::string& s) {
 } // namespace
 
 std::optional<int> ClientApp::video_option(std::string_view name) const {
+    if (name.starts_with("streamer_")) return stream_options_.option(name);
     if (name == "window_mode") return static_cast<int>(window_.mode());
     if (name == "resolution") {
         // The display mode the window is at: the fullscreen mode (the desktop's when none is chosen, as borderless),
@@ -213,6 +215,8 @@ bool ClientApp::set_video_option(std::string_view name, int value) {
     } else if (name == "restart_renderer") {
         // The Options window's restart, after its warning: this client closes, another starts with the new renderer.
         if (value != 0) restart_client();
+    } else if (name.starts_with("streamer_")) {
+        if (!stream_options_.set(config_, name, value)) return true;
     } else if (name == "vsync") {
         int v = std::clamp(value, 0, 2);
         config_.set("display.vsync", kVsyncModes[v]);
@@ -257,7 +261,7 @@ int ClientApp::window_background_rate(bool settling) const {
     std::optional<int> set;
     // A launch's rows survive the last child exiting. box_launching follows queued and running children.
     if (login_view_.box_launching && !box_self_written_.empty() && !box_launcher_.empty())
-        set = box_launcher_.set().background_fps;
+        set = box_launcher_.set_of(box_launcher_.find_account(box_self_written_).value_or(0)).background_fps;
     return background_rate(background_fps_, background_override_, choice_.name() == "metal", opts_.box_child, set,
                            settling);
 }
@@ -291,6 +295,7 @@ void ClientApp::apply_hero_forge_filter() {
 }
 
 void ClientApp::apply_video_options() {
+    stream_options_ = StreamOptions::load(config_, choice_.name(), opts_.box_child);
     int mode = index_of(kWindowModes, 3, config_.get_string("display.window_mode", "windowed"), 0);
     // Screenshot runs stay in a window of the size asked for.
     if (mode != 0 && opts_.screenshot.empty())
@@ -468,6 +473,10 @@ void ClientApp::apply_font_size() {
 }
 
 void ClientApp::apply_accessibility() {
+    const auto& old = game::accessibility();
+    if (old.colour_vision != accessibility_.colour_vision || old.vision_chat != accessibility_.vision_chat ||
+        old.vision_symbols != accessibility_.vision_symbols)
+        core::ui_revision::bump(core::ui_revision::Source::Chat);
     game::set_accessibility(accessibility_);
     ui_.set_min_text_size(static_cast<float>(accessibility_.min_text_size));
 }
@@ -797,7 +806,7 @@ std::optional<int> ClientApp::option_value(std::string_view o) const {
         if (o == "qol_map_target_line") return mq::map_target_line_on(filters) ? 1 : 0;
         if (o == "qol_map_held") return mq::map_filters_held(filters) ? 1 : 0;
     }
-    // Hailstone: colour_vision, con_labels, min_text_size, screen_effects (game/accessibility.h).
+    // Hailstone's shared presentation settings (game/accessibility.h).
     if (auto v = game::accessibility_option(accessibility_, o)) return v;
     if (o == "plate_font_face") {
         if (plate_style_.face.empty()) return 0;

@@ -1289,6 +1289,19 @@ void VkContext::create_swapchain(VkSwapchainKHR old, const VkSurfaceCapabilities
         screenshots_supported_ = false;
         log::warn("swapchain: format {} is not 8-bit RGBA or BGRA; screenshots are off", static_cast<int>(chosen.format));
     }
+#ifndef HAILSTONE_METAL_MODULE
+    stream_filter_.reset();
+    if (screenshots_supported_) {
+        // Nearest is the fallback for a format without linear filtering. Native copies need neither.
+        VkFormatProperties fp{};
+        vkGetPhysicalDeviceFormatProperties(physical_, chosen.format, &fp);
+        constexpr VkFormatFeatureFlags need = VK_FORMAT_FEATURE_BLIT_SRC_BIT | VK_FORMAT_FEATURE_BLIT_DST_BIT |
+                                              VK_FORMAT_FEATURE_TRANSFER_SRC_BIT | VK_FORMAT_FEATURE_TRANSFER_DST_BIT;
+        if ((fp.optimalTilingFeatures & need) == need)
+            stream_filter_ = (fp.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT)
+                                 ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
+    }
+#endif
     info.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
     info.preTransform = caps.currentTransform;
     info.compositeAlpha = surface_alpha(caps.supportedCompositeAlpha);
@@ -1309,7 +1322,8 @@ void VkContext::create_swapchain(VkSwapchainKHR old, const VkSurfaceCapabilities
             info.presentMode = VK_PRESENT_MODE_FIFO_RELAXED_KHR;
         }
     }
-    info.clipped = VK_TRUE;
+    // Both stream copies and screenshots need defined pixels under other windows, including our own output.
+    info.clipped = screenshots_supported_ ? VK_FALSE : VK_TRUE;
     info.oldSwapchain = old; // retired by this call, whether it succeeds or not
     VkSwapchainKHR chain = VK_NULL_HANDLE;
     const VkResult made = vkCreateSwapchainKHR(device_, &info, nullptr, &chain);
@@ -2612,7 +2626,10 @@ void VkContext::release_old_swapchains() {
 void VkContext::destroy_swapchain() {
     // Only at device teardown. A failed or unsubmitted capture has no readable pixels.
     if (!device_lost_) drain_screenshots();
-    for (auto& frame : frames_) finish_readback(frame.readback, false);
+    for (auto& frame : frames_) {
+        finish_readback(frame.readback, false);
+        release_stream(frame.stream);
+    }
     release_old_swapchains();
     for (auto& old : quarantined_swapchains_) release_retired_swapchain(old);
     quarantined_swapchains_.clear();
@@ -2659,6 +2676,8 @@ bool VkContext::recreate_swapchain() {
         retired.older_fences.swap(older_present_fences_);
     }
     VkSwapchainKHR old = std::exchange(swapchain_, VK_NULL_HANDLE);
+    // All slots are idle. Their mapped copies belong to the old swapchain's size and channel order.
+    for (auto& frame : frames_) release_stream(frame.stream);
     destroy_scene_targets();
     destroy_hud_cache();
     for (VkImageView v : views_) vkDestroyImageView(device_, v, nullptr);
@@ -3040,6 +3059,170 @@ MemoryReport VkContext::memory_report() const {
     return report;
 }
 
+// Make a copy's writes available to the host, which reads the buffer after the slot's fence.
+static void readback_barrier(VkCommandBuffer cmd, VkBuffer buffer) {
+    VkBufferMemoryBarrier2 host{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2};
+    host.srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
+    host.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+    host.dstStageMask = VK_PIPELINE_STAGE_2_HOST_BIT;
+    host.dstAccessMask = VK_ACCESS_2_HOST_READ_BIT;
+    host.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    host.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    host.buffer = buffer;
+    host.size = VK_WHOLE_SIZE;
+    VkDependencyInfo dep{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
+    dep.bufferMemoryBarrierCount = 1;
+    dep.pBufferMemoryBarriers = &host;
+    vkCmdPipelineBarrier2(cmd, &dep);
+}
+
+Extent VkContext::stream_output_size(int max_height) const {
+#ifdef HAILSTONE_METAL_MODULE
+    // A Metal drawable must be made readable before acquire. This path is for Vulkan swapchain images only.
+    (void)max_height;
+    return {};
+#else
+    // The frame generator renders the world into a separate image and composites only after the UI.
+    if (device_lost_ || !swapchain_ || !screenshots_supported_ || frame_gen_active()) return {};
+    const Extent source{extent_.width, extent_.height};
+    const Extent size = stream_extent(source, max_height);
+    // Never fall back to a full-size readback when the player asked for a smaller one.
+    if (size != source && !stream_filter_) return {};
+    if (std::uint64_t{size.width} * size.height > SIZE_MAX / 4) return {};
+    return size;
+#endif
+}
+
+bool VkContext::stream_supported(int max_height) const { return stream_output_size(max_height).width != 0; }
+
+void VkContext::release_stream(StreamReadback& stream) {
+    if (stream.scaled) vmaDestroyImage(allocator_, stream.scaled, stream.scaled_allocation);
+    if (stream.buffer) vmaDestroyBuffer(allocator_, stream.buffer, stream.allocation);
+    stream = {};
+}
+
+bool VkContext::stream_frame(const FrameInfo& frame, bool capture, std::uint64_t epoch, const StreamConsumer& consume,
+                             int max_height) {
+    if (!recording_ || frame.frame_slot != frame_index_ || frame.cmd != frames_[frame_index_].cmd) return false;
+    StreamReadback& stream = frames_[frame_index_].stream;
+    if (!stream.slot.open()) return false; // too late or already requested
+    const Extent size = stream_output_size(max_height);
+    const int height = epoch && size.width ? max_height : -1;
+    if (stream_height_ != height) {
+        // A quick switch back can reach a matching old slot even though its picture is no longer current.
+        // Invalidate both now, but resize each slot's allocation only after its own fence.
+        stream_height_ = height;
+        for (auto& f : frames_) f.stream.slot.invalidate();
+    }
+    if (!epoch || !size.width) {
+        release_stream(stream);
+        return !epoch;
+    }
+    if (stream.size != size) {
+        release_stream(stream);
+        stream.size = size;
+        stream.slot.acquired();
+    }
+
+    // begin_frame_commands has waited for this slot's fence. The consumer finishes before the next copy.
+    const std::size_t bytes = std::size_t{size.width} * size.height * 4;
+    if (stream.slot.request(capture, epoch) && consume) {
+        const VkResult result = vmaInvalidateAllocation(allocator_, stream.allocation, 0, VK_WHOLE_SIZE);
+        if (result != VK_SUCCESS) {
+            release_stream(stream);
+            if (result == VK_ERROR_DEVICE_LOST) vk_check(result, "invalidate stream readback");
+            log::warn("stream readback failed to invalidate (VkResult {})", static_cast<int>(result));
+            return false;
+        }
+        const bool bgra = swapchain_format_ == VK_FORMAT_B8G8R8A8_UNORM || swapchain_format_ == VK_FORMAT_B8G8R8A8_SRGB;
+        consume({stream.mapped, bytes}, size.width, size.height, bgra, epoch);
+    }
+    if (!capture || stream.buffer) return true;
+
+    VkBufferCreateInfo bi{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+    bi.size = bytes;
+    bi.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+    VmaAllocationCreateInfo ai{};
+    ai.usage = VMA_MEMORY_USAGE_AUTO;
+    ai.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
+    VmaAllocationInfo out{};
+    const VkResult made = vmaCreateBuffer(allocator_, &bi, &ai, &stream.buffer, &stream.allocation, &out);
+    if (made != VK_SUCCESS) {
+        stream = {};
+        if (made == VK_ERROR_DEVICE_LOST) vk_check(made, "stream readback");
+        log::warn("stream readback could not allocate a buffer (VkResult {})", static_cast<int>(made));
+        return false;
+    }
+    stream.mapped = static_cast<const std::byte*>(out.pMappedData);
+    if (!stream.mapped) {
+        release_stream(stream);
+        return false;
+    }
+    if (size != Extent{extent_.width, extent_.height}) {
+        VkImageCreateInfo ii{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+        ii.imageType = VK_IMAGE_TYPE_2D;
+        ii.format = swapchain_format_;
+        ii.extent = {size.width, size.height, 1};
+        ii.mipLevels = 1;
+        ii.arrayLayers = 1;
+        ii.samples = VK_SAMPLE_COUNT_1_BIT;
+        ii.tiling = VK_IMAGE_TILING_OPTIMAL;
+        ii.usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+        VmaAllocationCreateInfo image_memory{};
+        image_memory.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
+        VkImage image{};
+        VmaAllocation allocation{};
+        const VkResult result = vmaCreateImage(allocator_, &ii, &image_memory, &image, &allocation, nullptr);
+        if (result != VK_SUCCESS) {
+            release_stream(stream);
+            if (result == VK_ERROR_DEVICE_LOST) vk_check(result, "stream downscale");
+            log::warn("stream readback could not allocate a smaller image (VkResult {})", static_cast<int>(result));
+            return false;
+        }
+        stream.scaled = image;
+        stream.scaled_allocation = allocation;
+    }
+    return true;
+}
+
+void VkContext::copy_stream(const FrameInfo& frame, StreamReadback& stream) {
+    const VkImage image = images_[frame.image_index];
+    const VkCommandBuffer cmd = frame.cmd;
+    const auto read_stage = stream.scaled ? VK_PIPELINE_STAGE_2_BLIT_BIT : VK_PIPELINE_STAGE_2_COPY_BIT;
+    vkCmdEndRendering(cmd);
+    image_barrier(cmd, image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                  VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                  VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, read_stage, VK_ACCESS_2_TRANSFER_READ_BIT);
+    if (stream.scaled) {
+        // The slot fence covers the last copy. Discard its image and overwrite every pixel before reading.
+        image_barrier(cmd, stream.scaled, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED,
+                      VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_NONE, 0,
+                      VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+        VkImageBlit blit{};
+        blit.srcSubresource = blit.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+        blit.srcOffsets[1] = {static_cast<std::int32_t>(extent_.width), static_cast<std::int32_t>(extent_.height), 1};
+        blit.dstOffsets[1] = {static_cast<std::int32_t>(stream.size.width),
+                              static_cast<std::int32_t>(stream.size.height), 1};
+        vkCmdBlitImage(cmd, image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, stream.scaled,
+                       VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, *stream_filter_);
+        image_barrier(cmd, stream.scaled, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                      VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                      VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
+    }
+    VkBufferImageCopy region{};
+    region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    region.imageExtent = {stream.size.width, stream.size.height, 1};
+    vkCmdCopyImageToBuffer(cmd, stream.scaled ? stream.scaled : image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                           stream.buffer, 1, &region);
+    readback_barrier(cmd, stream.buffer);
+    image_barrier(cmd, image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                  VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, read_stage, VK_ACCESS_2_TRANSFER_READ_BIT,
+                  VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                  VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+    begin_overlay_rendering(cmd, views_[frame.image_index], VK_ATTACHMENT_LOAD_OP_LOAD, 1.0f);
+    stream.slot.copied();
+}
+
 void VkContext::finish_readback(Readback& shot, bool save) noexcept {
     if (!shot.buffer) return;
     // Called with proof of completion, or to discard an unsubmitted capture or a lost device's buffer.
@@ -3258,6 +3441,7 @@ std::optional<FrameInfo> VkContext::begin_frame_commands_impl() {
     remember_marker("frame start");
     if (recording_) ++abandoned_frames_; // the last frame's commands were never submitted
     recording_ = true;
+    f.stream.slot.acquired();
     pass_label_.reset(); // one left open went with an abandoned frame's commands (its buffer is reset)
     // The passes' GPU time: the slot's last frame is done (its fence above), so its timestamps are read, then the
     // slot starts again.
@@ -3826,6 +4010,8 @@ void VkContext::set_ground_shades(const glm::mat4& view, std::span<const GroundS
 void VkContext::begin_overlay(const FrameInfo& frame) {
     if (!scene_open_) return;
     scene_open_ = false;
+    StreamReadback& stream = frames_[frame.frame_slot].stream;
+    if (stream.slot.open()) release_stream(stream); // no request this frame
     // The next frame's scene says again (set_scene_secondary).
     const bool scene_secondary = std::exchange(scene_secondary_, false);
     // This frame's AO view (set_ao_view), used up here.
@@ -4262,7 +4448,9 @@ void VkContext::begin_overlay(const FrameInfo& frame) {
                   VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, 0,
                   VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
     const bool whole = area.extent.width == extent_.width && area.extent.height == extent_.height;
-    const VkAttachmentLoadOp load = whole ? VK_ATTACHMENT_LOAD_OP_DONT_CARE : VK_ATTACHMENT_LOAD_OP_CLEAR;
+    // A streamed frame must contain no pixels left by a previous UI, even if a post pass is unavailable.
+    const VkAttachmentLoadOp load = whole && !stream.slot.requested() ? VK_ATTACHMENT_LOAD_OP_DONT_CARE
+                                                                     : VK_ATTACHMENT_LOAD_OP_CLEAR;
     begin_overlay_rendering(cmd, views_[frame.image_index], load, 1.0f); // the post pass covers the 3D view
 
     VkViewport vp{static_cast<float>(area.offset.x), static_cast<float>(area.offset.y + static_cast<std::int32_t>(area.extent.height)),
@@ -4284,6 +4472,11 @@ void VkContext::begin_overlay(const FrameInfo& frame) {
         vkCmdDraw(cmd, 3, 1, 0, 0);
     }
     gpu_mark(frame, smaa && !fsr ? "smaa" : "upscale and post");
+    if (stream.slot.requested()) {
+        gpu_pass(frame, "stream readback");
+        copy_stream(frame, stream);
+        gpu_mark(frame, "stream readback");
+    }
     gpu_pass(frame, "UI"); // the UI draws into this rendering, to end_frame's mark
 }
 
@@ -5053,21 +5246,7 @@ void VkContext::end_frame_impl(const FrameInfo& frame, FrameOutcome& outcome) {
             vkCmdCopyImageToBuffer(frame.cmd, shots[i].image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, readback, 1,
                                    &region);
         }
-        // The copy's writes made available to the host, which reads the buffer after the fence.
-        VkBufferMemoryBarrier2 host{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2};
-        host.srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
-        host.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
-        host.dstStageMask = VK_PIPELINE_STAGE_2_HOST_BIT;
-        host.dstAccessMask = VK_ACCESS_2_HOST_READ_BIT;
-        host.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-        host.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-        host.buffer = readback;
-        host.offset = 0;
-        host.size = VK_WHOLE_SIZE;
-        VkDependencyInfo host_dep{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
-        host_dep.bufferMemoryBarrierCount = 1;
-        host_dep.pBufferMemoryBarriers = &host;
-        vkCmdPipelineBarrier2(frame.cmd, &host_dep);
+        readback_barrier(frame.cmd, readback);
         for (const Shot& shot : shots)
             image_barrier(frame.cmd, shot.image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                           VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT,
@@ -5181,6 +5360,7 @@ void VkContext::end_frame_impl(const FrameInfo& frame, FrameOutcome& outcome) {
     }
 
     if (readback) f.readback.submitted = true;
+    f.stream.slot.submitted();
     if (!old_swapchains_.empty()) presentation_.on_submit(frames_begun_, frame.image_index, generated);
     auto present_image = [&](std::uint32_t index, const char* zone_name) {
         VkPresentInfoKHR present{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};

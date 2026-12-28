@@ -118,7 +118,8 @@ hailstone/
     worlds.ini               [<world>] name, listed: the worlds the login server listed last
     characters/<world>/<character>/
                              UI.ini, hotbuttons.ini, BZR.ini, BART.ini (buy lines), btrlog.txt (barter
-                             log), AddressBook.txt, IgnoreList.txt, GuildNotes.txt, chat.ini, options.ini,
+                             log), AddressBook.txt, IgnoreList.txt, GuildNotes.txt, recent_teammates.ini,
+                             chat.ini, options.ini,
                              scripts.ini (the Lua scripts started for this character: the Scripts window's Autorun);
                              chat_history.txt (the chat windows' last lines, each its last 1000, put back at the
                              next entry into the world; the new lines are appended every 10 seconds in the world,
@@ -199,7 +200,8 @@ hailstone/
                              update replaced (until the new version has started) and its journal (docs/updater.md);
                              feed-seen.txt, the newest release each update feed showed (docs/updater.md "A feed
                              that went back")
-  cache/                     safe to delete while no client runs: cache/plugins/ holds the loaded plugins' copies,
+  cache/                     safe to delete while no client runs: cache/plugins/ holds the loaded plugins' copies
+                             (and publish.lock, held while one is written),
                              cache/upscalers/<name>-<key>/ the loaded upscaler's copy of its folder, cache/pipelines.bin
                              the compiled Vulkan pipelines, cache/metal-<key>-<n>.pipelines the compiled Metal ones,
                              cache/navmesh/<server>/<zone>.navmesh the zones'
@@ -371,11 +373,14 @@ Some keys stay in `hailstone.ini` whoever plays (`Config::is_shared_key`):
   jump when a character enters). A box set's other windows (`--box-child`) are the exception: they keep these per
   character (below);
 - the computer's graphics tier: `display.gpu_tier`;
+- [Streamer Mode](graphics.md#streamer-mode-vulkan-only) uses `streamer.enabled` (off), `streamer.vitals` (on),
+  `streamer.fps` (15, 30 or 60, default 30) and `streamer.resolution` (720 by default, 1080 or 0 for Native)
+  across characters.
 - the HUD refresh rate: `ui.refresh_fps`, applied immediately in Options (docs/dev-ui.md "UI refresh rate"), and
   `ui.skip_unchanged_refreshes`;
 - the Font Size: `ui.font_size`, the text's size as a percent (100 when 0 or absent, held to 75 to 200), applied at once
   (docs/dev-ui.md "Font size");
-- the player's accessibility options: `accessibility.*` (colour vision, con labels, minimum text size, screen effects;
+- the player's accessibility options: `accessibility.*` (color vision, chat and ring colors, patterns, symbols, con labels, minimum text size, screen effects;
   docs/dev-ui.md "Accessibility");
 - what is taken only at start: `display.renderer`, `display.msaa`, `display.upscaler`, `display.ray_light`, `ui.name`, `ui.scale`, `ui.cpp_windows`,
   `ui.dev_windows`, `ui.perf_*`, `game.fixed_step`, `audio.enabled`, `audio.soundfont`, `audio.mix_ahead`,
@@ -927,6 +932,21 @@ most 512 entries. No password is ever in the file or in an export: each account'
 keyring. Until the file is first written, the accounts ticked for the old single box set (each account's `box` in `server.ini`) show
 as one set called "Box set".
 
+A MacroQuest AutoLogin database (`config/login.db` in the MacroQuest folder) imports as box sets (`ui/mq_import.h`). It
+is only read; while MacroQuest runs, SQLite may keep its usual `-shm` file beside it.
+
+- A profile group becomes a set, its characters in MacroQuest's order, on or off as there. A set name already taken gets
+  `-imported` after it, and a later import replaces that `-imported` set whole.
+- MacroQuest knows a world by its short name. The one whose long name the login server lists is matched; for any other
+  the player picks the world, or leaves its characters out. MacroQuest does not say which login server an account is
+  on: everything goes to the server picked on the login screen.
+- An account is in a set once: of several characters on one account the first that is on goes in.
+- The accounts' passwords go to the system keyring. With a master password (an Argon2id hash in the file) they are read
+  only once it is typed; it is not kept. An account whose password came from an import has `password_imported=1` in
+  `server.ini`, and only such a password, or a missing one, is replaced by the next import. Typing and saving another
+  password removes the mark.
+- Hotkeys, game folders, client ini files and launch arguments are not imported.
+
 While a set plays, the window that started it and each window it started talk through files in
 `cache/box/<server>/`:
 
@@ -1001,6 +1021,7 @@ files are in `servers/<profile>/characters/<world>/<name>/` (`core/character_fil
 | `AddressBook.txt` | the mail address book |
 | `IgnoreList.txt` | the mail ignore list (the address book's Ignore button), the same format |
 | `GuildNotes.txt` | the guild window's personal notes ("%08X %s %s" lines) |
+| `recent_teammates.ini` | Recent Teammates keeps up to 40 group rosters and private notes for the players still in them. Each character has its own history on each server. |
 | `chat.ini` | chat filters and user colours |
 | `nameplates.txt` | Applied nameplate layout and named profiles. A fresh character has Classic configured with custom plates off. If this file is absent, Hailstone checks the character's Crest settings. |
 | `options.ini` | the game options (Options window, /hidecorpses, /lootnodrop, /trackplayers, /log ...) |

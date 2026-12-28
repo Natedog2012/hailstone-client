@@ -5,6 +5,7 @@
 
 #include "app/lua_ui_menu.h"
 #include "core/frame_sections.h"
+#include "game/accessibility.h"
 #include "platform/window.h"
 #include "ui/text_floor.h"
 #include "ui_pack_session.h"
@@ -2041,12 +2042,15 @@ TEST_CASE("UI packs: Options changes the Find trail style, Tab targeting and res
                 ui.BeginCombo = function(label, ...)
                     local open = combo(label, ...)
                     if label == "##find_trail_style" then record("combo") end
+                    if label == "##streamer_resolution" then record("Stream resolution") end
                     return open
                 end
                 ui.Selectable = function(label, ...)
                     local clicked = selectable(label, ...)
                     local name = label:match("^Rainbow trail##") and "rainbow"
                         or label:match("^Gold line %(default%)##") and "navigation"
+                        or label == "1080p##2" and "1080p"
+                        or label == "Native##3" and "Native"
                         or label:match("^Interface##options%-page$") and "Interface"
                     if name then record(name) end
                     return clicked
@@ -2054,6 +2058,8 @@ TEST_CASE("UI packs: Options changes the Find trail style, Tab targeting and res
                 ui.Checkbox = function(label, ...)
                     local value, changed = checkbox(label, ...)
                     if label == "##show_invis_undead" then record("Bracket Invis vs. Undead")
+                    elseif label == "##streamer_mode" then record("Stream window")
+                    elseif label == "##streamer_vitals" then record("Stream vitals")
                     elseif label == "##tab_target_through_walls" then record("Target through walls and doors")
                     elseif label == "##ray_light" then record("Ray lighting")
                     elseif label == "##tab_target_offscreen" then record("Target off-screen") end
@@ -2069,6 +2075,8 @@ TEST_CASE("UI packs: Options changes the Find trail style, Tab targeting and res
                     end
                     local key = notices[label] or buttons[label]
                     if label == "Ray-traced indirect lighting (Apply)" then key = "Ray lighting" end
+                    if label == "Streamer mode (Vulkan only)" then key = "Stream window" end
+                    if label == "Show vitals on stream" then key = "Stream vitals" end
                     if key or label == "Display" or label == "Interface" or label == "Find trail" or label == "Bracket Invis vs. Undead"
                         or label == "UI Refresh Rate"
                         or label == "Target through walls and doors" or label == "Target off-screen" then
@@ -2248,6 +2256,26 @@ TEST_CASE("UI packs: Options changes the Find trail style, Tab targeting and res
             CHECK(settings.at("ray_light") == 1);
             click(point("Ray lighting"));
             CHECK(changes["ray_light"] == std::vector<int>{1, 0});
+            settings["streamer_supported"] = 1;
+            settings["streamer_mode"] = 0;
+            settings["streamer_vitals"] = 1;
+            settings["streamer_fps"] = 1;
+            settings["streamer_resolution"] = 0;
+            if (modern) REQUIRE(luaL_dostring(L, "optionSearch = 'streamer mode'") == LUA_OK);
+            s.frames(3);
+            click(point("Stream window"));
+            CHECK(settings.at("streamer_mode") == 1);
+            click(point("Stream vitals"));
+            CHECK(settings.at("streamer_vitals") == 0);
+            if (modern) {
+                click(point("Stream resolution"));
+                click(point("1080p"));
+                click(point("Stream resolution"));
+                click(point("Native"));
+                CHECK(changes["streamer_resolution"] == std::vector<int>{1, 2});
+            }
+            click(point("Stream window"));
+            CHECK(changes["streamer_mode"] == std::vector<int>{1, 0});
             CHECK(ImGui::FindWindowByName("UI errors") == nullptr);
         }
     }
@@ -2889,6 +2917,103 @@ return tostring(fillOnRow('BuffWindow', '295fbd', buffRects[2])
     ImGui::DestroyContext(ctx);
 }
 
+TEST_CASE("UI packs (modern): Accessibility opens Color Vision without enabling it") {
+    test::ScratchDir scratch("ui_pack_colour_vision");
+    const auto dir = scratch.path();
+    fs::create_directories(dir / "game");
+    fs::copy(fs::path(__FILE__).parent_path().parent_path() / "ui" / "modern", dir / "modern",
+             fs::copy_options::recursive);
+    std::unique_ptr<ImGuiContext, decltype(&ImGui::DestroyContext)> ctx(ImGui::CreateContext(),
+                                                                      ImGui::DestroyContext);
+    ImGui::GetIO().IniFilename = nullptr;
+    ImGui::GetIO().BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+    using Mode = game::ColourVision;
+    auto options = game::load_accessibility(Config{});
+    int writes = 0;
+    Session s(dir, "modern");
+    s.host.find_option = [&](std::string_view name) { return game::accessibility_option(options, name); };
+    s.host.set_option = [&](std::string_view name, int value) {
+        if (game::set_accessibility_option(options, name, value)) ++writes;
+    };
+    REQUIRE(s.lua.set_setting("options.section", "ColourVision"));
+    auto* L = s.lua.state();
+    auto run = [&](const char* code) {
+        const auto rc = luaL_dostring(L, code);
+        INFO((rc == LUA_OK ? "" : lua_tostring(L, -1)));
+        REQUIRE(rc == LUA_OK);
+    };
+    // Draw the shipped controls, supplying one activation at a time independent of the panel's scroll position.
+    run(R"lua(
+        local button, checkbox, selectable = ui.Button, ui.Checkbox, ui.Selectable
+        local function activate(label)
+            if press and label:gsub("##.*$", "") == press then press = nil return true end
+        end
+        ui.Selectable = function(label, selected, ...)
+            if label == "Accessibility##options-page" then onAccessibility = selected end
+            return selectable(label, selected, ...)
+        end
+        ui.Button = function(label, ...)
+            local clicked = button(label, ...)
+            return activate(label) or clicked
+        end
+        ui.Checkbox = function(label, value, ...)
+            if label:find("Enable Color Vision", 1, true) then enabled = value end
+            if label == "##con_labels" then sawGeneral = true end
+            local current, changed = checkbox(label, value, ...)
+            if activate(label) then return not value, true end
+            return current, changed
+        end
+        hs.ShowWindow("OptionsWindow", true)
+    )lua");
+    auto press = [&](const char* label) {
+        CAPTURE(label);
+        lua_pushstring(L, label);
+        lua_setglobal(L, "press");
+        s.frames(2);
+        run("assert(press == nil)");
+    };
+    s.frames(3);
+    run("assert(onAccessibility and enabled == false and not sawGeneral)");
+    press("General");
+    CHECK(s.lua.setting("options.section") == "Accessibility");
+    run("assert(sawGeneral); enabled = nil");
+    press("Color Vision");
+    CHECK(s.lua.setting("options.section") == "ColourVision");
+    // Comparing the sample and choosing a preset while off must not change any setting.
+    press("Original");
+    press("Grayscale");
+    press("Tritanopia");
+    run("assert(enabled == false)");
+    CHECK(writes == 0);
+    CHECK(options.colour_vision == Mode::Off);
+
+    press("Enable Color Vision");
+    run("assert(enabled)");
+    CHECK(options.colour_vision == Mode::Tritanopia);
+    for (const auto& [label, mode] : {std::pair{"Protanopia", Mode::Protanopia},
+                                      std::pair{"Tritanopia", Mode::Tritanopia},
+                                      std::pair{"High contrast", Mode::HighContrast},
+                                      std::pair{"Deuteranopia", Mode::Deuteranopia}}) {
+        press(label);
+        CHECK(options.colour_vision == mode);
+    }
+    press("Chat colors");
+    CHECK_FALSE(options.vision_chat);
+    CHECK(options.vision_ring);
+    press("Target ring colors");
+    CHECK_FALSE(options.vision_ring);
+    press("Ring and bar patterns");
+    CHECK_FALSE(options.vision_patterns);
+    CHECK(options.vision_symbols);
+    press("Channel and status symbols");
+    CHECK_FALSE(options.vision_symbols);
+    CHECK(options.colour_vision == Mode::Deuteranopia);
+    press("Enable Color Vision");
+    CHECK(options.colour_vision == Mode::Off);
+    run("assert(enabled == false)");
+    CHECK(ImGui::FindWindowByName("UI errors") == nullptr);
+}
+
 TEST_CASE("UI packs (modern): Options global search edits settings and finds native editor rows") {
     test::ScratchDir scratch("ui_pack_options_search");
     const fs::path dir = scratch.path();
@@ -2959,6 +3084,10 @@ TEST_CASE("UI packs (modern): Options global search edits settings and finds nat
         end
         ui.Button = function(label, ...)
             local pressed = button(label, ...)
+            if openDiagnostics and label == "Diagnostics (" .. hs.UI.settings.KeyDiagnosticCount() .. ")" then
+                openDiagnostics = false
+                return true
+            end
             if label:find(" → ", 1, true) then
                 local x0, y0, x1, y1 = ui.GetItemRect()
                 routePoints[(label:gsub("##.*$", ""))] = { (x0 + x1) / 2, (y0 + y1) / 2 }
@@ -3048,7 +3177,13 @@ TEST_CASE("UI packs (modern): Options global search edits settings and finds nat
         assert(keyFilter() == "All")
     )lua");
     CHECK(actions.key_capture() == std::pair{command, 1});
-    actions.cancel_key_capture();
+    run("openDiagnostics = true");
+    search("keybinding diagnostics");
+    CHECK(s.api.shown("KeyDiagnosticsWindow"));
+    CHECK_FALSE(s.api.shown("OptionsWindow"));
+    CHECK(actions.key_capture().first == -1);
+    s.api.show("KeyDiagnosticsWindow", false);
+    s.api.show("OptionsWindow", true);
     search("fixture language filter");
     run(R"lua(assert(labels["Fixture Language Filter"]))lua");
     search("zzqqxx");

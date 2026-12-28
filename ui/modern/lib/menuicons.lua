@@ -430,7 +430,7 @@ local ICONS = {
 local BY_TEXT = {
   ["Compass"] = "compass", ["Find"] = "find", ["Navigation"] = "map",
   ["Group Status"] = "group", ["Guild"] = "guild", ["Raid"] = "raid", ["Friends/Ignore"] = "friends",
-  ["Players"] = "players",
+  ["Players"] = "players", ["Recent Teammates"] = "group",
   ["Combat Abilities"] = "swords", ["Discipline Window"] = "swords", ["Target"] = "target", ["Extended Target"] = "xtarget",
   ["Bandolier"] = "bandolier", ["Actions"] = "bolt",
   ["Alarm"] = "alarm",
@@ -441,7 +441,7 @@ local BY_TEXT = {
   ["Leadership"] = "leadership", ["Skills"] = "skills", ["Blocked Buffs"] = "blocked",
   ["Blocked Pet Buffs"] = "blockedpet", ["Auras"] = "auras", ["Character"] = "character",
   ["Inventory"] = "inventory", ["Advanced Inventory"] = "advinventory", ["Options"] = "options", ["Camp & Quit"] = "camp",
-  ["Layout Profiles"] = "hotkeys",
+  ["Layout Profiles"] = "hotkeys", ["Keybinding Diagnostics"] = "hotkeys", ["Game Help"] = "help",
   ["Network Bar"] = "network",
   ["UI Managers"] = "options", ["Buff & Song Bar Manager"] = "buffs",
   ["Hotbar Manager"] = "hotkeys", ["Nameplate Manager"] = "card", ["Unit Frame Manager"] = "card",

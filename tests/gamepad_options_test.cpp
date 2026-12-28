@@ -308,6 +308,40 @@ TEST_CASE("UI packs (gamepad): Options > Display has the frame caps, resolution,
     CHECK(f.no_errors());
 }
 
+TEST_CASE("Streamer mode: Gamepad changes the frame limit and resolution and opens the output at login") {
+    PackFixture f({{"options.section", "Display"}});
+    f.options = {{"streamer_supported", 1}, {"streamer_mode", 0}, {"streamer_fps", 1},
+                 {"streamer_resolution", 0}, {"window_mode", 0}};
+    auto& s = *f.s;
+    s.api.show("OptionsWindow", true);
+    s.frames(3);
+    f.click_row("setting:streamer_fps");
+    CHECK(f.options["streamer_fps"] == 2);
+    f.click_row("setting:streamer_fps");
+    CHECK(f.options["streamer_fps"] == 0);
+    CHECK(f.drew("720p"));
+    f.click_row("setting:streamer_resolution");
+    CHECK(f.options["streamer_resolution"] == 1);
+    CHECK(f.drew("1080p"));
+    f.click_row("setting:streamer_resolution");
+    CHECK(f.options["streamer_resolution"] == 2);
+    CHECK(f.drew("Native"));
+    f.click_row("setting:streamer_resolution");
+    CHECK(f.options["streamer_resolution"] == 0);
+    s.api.show("OptionsWindow", false);
+    s.host.in_game = s.host.ui_ready = false;
+    f.run("hs.InGame = function() return false end; hs.UI.session.InGame = hs.InGame; ui.SetSetting('test.login', 'more')");
+    ui::LoginView login;
+    login.game_folders = {{"/games/rof2", false, true}};
+    s.host.login = &login;
+    s.frames(3);
+    f.click("##streamer_mode");
+    CHECK(f.options["streamer_mode"] == 0); // Show the capture warning before turning it on.
+    f.click_row("pick:2");
+    CHECK(f.options["streamer_mode"] == 1);
+    CHECK(f.no_errors());
+}
+
 TEST_CASE("UI packs (gamepad): Options > Display says Texture Studio is switched off in Add-ons") {
     PackFixture f({{"options.section", "Display"}});
     f.options = {{"window_mode", 0}, {"resolution", 0}, {"renderer", 0}, {"max_fps", 0}, {"background_fps", 0}, {"fov", 63},
@@ -451,6 +485,19 @@ TEST_CASE("UI packs (gamepad): Options > Controls has the mouse and rebinds keys
     s.frames(3);
     f.click_row("keys-default");
     CHECK(s.host.confirm.has_value());
+    CHECK(f.no_errors());
+}
+
+TEST_CASE("UI packs (gamepad): Controls opens Keybinding Diagnostics with the current issue count") {
+    PackFixture f({{"options.section", "Controls"}});
+    auto& s = *f.s;
+    s.api.show("OptionsWindow", true);
+    s.frames(3);
+    const auto count = f.run("return hs.UI.settings.KeyDiagnosticCount()");
+    REQUIRE(f.drew("Diagnostics (" + count + ")"));
+    f.click_row("keys-diagnostics");
+    CHECK(s.api.shown("KeyDiagnosticsWindow"));
+    CHECK_FALSE(s.api.shown("OptionsWindow"));
     CHECK(f.no_errors());
 }
 

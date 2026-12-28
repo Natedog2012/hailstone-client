@@ -38,6 +38,7 @@
 #include "render/point_shadows.h"
 #include "render/post_settings.h"
 #include "render/readback.h"
+#include "render/stream_readback.h"
 #include "render/retire_queue.h"
 #include "render/rhi.h"
 #include "render/scene_helpers.h"
@@ -575,6 +576,10 @@ public:
     void screenshot_generated(bool on) { screenshot_generated_ = on; }
     // The swapchain's images can be read back (screenshots).
     bool can_screenshot() const { return screenshots_supported_; }
+    // Display::stream_frame. Kept separate from the screenshot path, which includes the HUD.
+    virtual bool stream_supported(int max_height = 720) const;
+    virtual bool stream_frame(const FrameInfo& frame, bool capture, std::uint64_t epoch, const StreamConsumer& consume,
+                              int max_height = 720);
     // The GPU and its driver, for bug reports: "AMD Radeon RX 7900 XTX (radv, Mesa 25.2.1), Vulkan 1.4.321".
     const std::string& gpu_description() const { return gpu_description_; }
     // The GPU's name alone ("AMD Radeon RX 7900 XTX").
@@ -697,8 +702,21 @@ private:
                           std::string comment, FrameSink sink);
     void finish_readback(Readback& shot, bool save) noexcept;
     void drain_screenshots() noexcept;
+    struct StreamReadback {
+        StreamSlot slot;
+        Extent size{};
+        VkBuffer buffer = VK_NULL_HANDLE;
+        VmaAllocation allocation = VK_NULL_HANDLE;
+        const std::byte* mapped = nullptr;
+        VkImage scaled = VK_NULL_HANDLE; // transfer only, made when the swapchain exceeds the output limit
+        VmaAllocation scaled_allocation = VK_NULL_HANDLE;
+    };
+    Extent stream_output_size(int max_height) const;
+    void release_stream(StreamReadback& stream);
+    void copy_stream(const FrameInfo& frame, StreamReadback& stream);
     struct Frame {
         Readback readback;
+        StreamReadback stream;
         SceneSplits splits;
         VkCommandPool pool = VK_NULL_HANDLE;
         VkCommandBuffer cmd = VK_NULL_HANDLE;
@@ -1301,6 +1319,8 @@ private:
     std::array<char, 64> last_marker_{};
     void remember_marker(std::string_view name);
     bool screenshots_supported_ = false; // the swapchain was made with TRANSFER_SRC
+    int stream_height_ = -1;
+    std::optional<VkFilter> stream_filter_; // no blits in this format: only native-sized readbacks
     std::filesystem::path screenshot_path_;
     ScreenshotMode screenshot_mode_ = ScreenshotMode::File;
     std::uint32_t screenshot_max_width_ = 0;

@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <charconv>
 #include <cctype>
+#include <ctime>
 #include <functional>
 #include <limits>
 #include <optional>
@@ -685,8 +686,10 @@ void GameConnection::handle_group(Op op, const AppPacket& p) {
             group_.clear();
             reset_group_leadership();
         }
-        if (op == Op::GroupUpdate || op == Op::GroupDisbandYou || op == Op::GroupDisbandOther || op == Op::GroupDelete)
+        if (op == Op::GroupUpdate || op == Op::GroupDisbandYou || op == Op::GroupDisbandOther || op == Op::GroupDelete) {
             clear_group_vitals();
+            remember_teammates();
+        }
         break;
     }
     case Op::GroupUpdateB:
@@ -709,6 +712,7 @@ void GameConnection::handle_group(Op op, const AppPacket& p) {
             }
             group_.leader = u->leader;
             group_.active = true;
+            remember_teammates();
             // The group you invited into being: the group finder's posts end (0x5166f0 → 0x678550).
             if (creating_group_) {
                 group_search_joined_group();
@@ -812,6 +816,19 @@ void GameConnection::handle_group(Op op, const AppPacket& p) {
 
 // ---------------------------------------------------------------- groups
 
+void GameConnection::remember_teammates() {
+    // Wait for the zone-in's spawns and zone name. A display of a headless
+    // character never keeps a second copy of that character's files.
+    if (!in_zone() || observing_) return;
+    recent_teammates_.observe(group_, world_, guild_, character_, static_cast<std::int64_t>(std::time(nullptr)));
+}
+
+bool GameConnection::invite_teammate(const std::string& name) {
+    if (!in_zone_before_exit() || zone_change_pending_ || observing_ || !group_.inviter.empty() ||
+        !recent_teammates_.contains(name)) return false;
+    return send_group_invite(name);
+}
+
 void GameConnection::group_invite(const std::string& name) {
     if (!in_zone_before_exit()) return;
     // Cmd_invite @0x4e8c10: while invited, /invite accepts.
@@ -819,9 +836,14 @@ void GameConnection::group_invite(const std::string& name) {
         accept_group_invite();
         return;
     }
+    send_group_invite(name);
+}
+
+bool GameConnection::send_group_invite(const std::string& name) {
     // DoGroupInvite @0x524ee0.
     auto say = [&](std::uint32_t id, std::vector<std::string> args = {}) {
         chat(ChatEvent::Kind::System, files_->strings.format(id, args));
+        return false;
     };
     const std::string me = character_;
     if (group_.active && !group_.is_leader(me)) return say(12267); // only your leader may invite
@@ -841,9 +863,11 @@ void GameConnection::group_invite(const std::string& name) {
     GroupInvite inv;
     inv.invitee = who;
     inv.inviter = me;
-    send_zone(encode(inv, group_.active)); // OP_GroupInvite to form a group, OP_GroupInvite2 to add to one
+    // OP_GroupInvite to form a group, OP_GroupInvite2 to add to one.
+    if (!send_zone(encode(inv, group_.active))) return false;
     if (!group_.active) creating_group_ = true; // DoGroupInvite: bIAmCreatingGroup
     say(12273, {who}); // You invite %1 to join your group.
+    return true;
 }
 
 void GameConnection::accept_group_invite() {

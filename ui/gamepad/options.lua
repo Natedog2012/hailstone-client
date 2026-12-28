@@ -13,7 +13,7 @@
 --   Advanced      this computer's: the shared asset cache, the asset folder (read only; the login screen picks another)
 --   Addons        settings from active add-ons, grouped by owner and their chosen section
 --   Controls      the mouse's settings, then the key bindings: A waits for the keyboard's next key for a command, X
---                 for its alternate key; the Show filter and Default Keys
+--                 for its alternate key; the Show filter, Default Keys and Keybinding Diagnostics
 -- Every row is changed with the D-pad left / right (or A); the mouse clicks a row (right click: back).
 local API = hs.UI
 local T = dofile("lib/theme.lua")
@@ -675,6 +675,11 @@ end
 -- to another command too shows red. The rows' texts are read for the rows in view only, as they are drawn.
 local KEYS_LIST, KEYS_FILTER = "OKP_KeyboardAssignmentList", "OKP_KeyboardFilterCombobox"
 local keyRows = { count = nil, filter = nil }
+local diagnosticsRow = { "", "Press A", key = "keys-diagnostics",
+  press = function()
+    API.windows.Show("KeyDiagnosticsWindow", true)
+    API.windows.Show(OW, false)
+  end }
 
 local function fillKeyRow(r)
   local texts = API.windows.ListRow(OW, KEYS_LIST, r.keyRow)
@@ -709,6 +714,11 @@ local function controlRows()
   if count then
     rows[#rows + 1] = { "Default keys", "Press A", key = "keys-default",
       press = function() API.windows.Button(OW, "OKP_DefaultKeysButton") end }
+    local issues = API.settings.KeyDiagnosticCount()
+    if diagnosticsRow.count ~= issues then
+      diagnosticsRow.count, diagnosticsRow[1] = issues, "Diagnostics (" .. issues .. ")"
+    end
+    rows[#rows + 1] = diagnosticsRow
     -- the command rows, made again only when the filter or the number of rows changes (a rebind changes keys alone)
     if keyRows.count ~= count or keyRows.filter ~= selected then
       for r = 0, math.max(count, keyRows.count or 0) - 1 do
@@ -801,10 +811,10 @@ local PAGES = {
     end
     do -- Hailstone's accessibility options (game/accessibility.h; docs/dev-ui.md "Accessibility")
       local modes = API.settings.OptionChoices("colour_vision")
-      local cv = modes and #modes > 0 and optionRow("Colour vision", "colour_vision", modes) or nil
+      local cv = modes and #modes > 0 and optionRow("Color vision", "colour_vision", modes) or nil
       if cv then
         local set = cv[3]
-        cv[3] = function(dir) -- every window's theme lays the mode's colours over the palette (lib/theme.lua T.frame)
+        cv[3] = function(dir) -- every window's theme lays the mode's colors over the palette (lib/theme.lua T.frame)
           set(dir)
           ui_colour_vision_gen = (ui_colour_vision_gen or 0) + 1
         end
@@ -813,6 +823,10 @@ local PAGES = {
       local sizes, names = { 0, 10, 11, 12, 13, 14, 16, 18, 20, 24 }, {}
       for i, v in ipairs(sizes) do names[i] = v == 0 and "Off" or (v .. " pt") end
       local list = table.pack(optionRow("Con labels", "con_labels", "bool"),
+        optionRow("Color vision: chat colors", "vision_chat", "bool"),
+        optionRow("Color vision: ring colors", "vision_ring", "bool"),
+        optionRow("Color vision: patterns", "vision_patterns", "bool"),
+        optionRow("Color vision: symbols", "vision_symbols", "bool"),
         optionRow("Minimum text size", "min_text_size", names, sizes),
         optionRow("Screen effects", "screen_effects", { 0, 100, 10, " %" }))
       for i = 1, list.n do if list[i] then rows[#rows + 1] = list[i] end end
@@ -995,6 +1009,7 @@ local PAGES = {
   end },
   { "Display", function()
     local rows = {}
+    local stream = API.settings.Option("streamer_supported")
     local list = table.pack(
       optionRow("Display mode", "window_mode", { "Windowed", "Borderless", "Fullscreen" }),
       resolutionRow(),
@@ -1004,6 +1019,15 @@ local PAGES = {
       optionRow("Vertical sync", "vsync", { "Off", "On", "Adaptive" }),
       optionRow("Frame rate limit", "max_fps", FPS_NAMES, FPS),
       optionRow("Background frame rate", "background_fps", BG_FPS_NAMES, BG_FPS),
+      stream == 0 and { note = "Streamer mode requires Vulkan in the main client." },
+      optionRow("Streamer mode (Vulkan only)", "streamer_mode", "bool"),
+      stream == 1 and { note = "Use OBS Window Capture for Hailstone Stream Output. Avoid game and desktop capture." },
+      stream == 1 and { note = "On Windows, select “Window title must match”. Turn off Frame Generation." },
+      stream == 1 and { note = "No game UI, chat or nameplates. The output stays black outside the world." },
+      optionRow("Show vitals on stream", "streamer_vitals", "bool"),
+      optionRow("Stream frame limit", "streamer_fps", { "15 FPS", "30 FPS", "60 FPS" }),
+      optionRow("Stream resolution", "streamer_resolution", { "720p", "1080p", "Native" }),
+      stream == 1 and { note = "720p and 1080p never upscale. Native uses game resolution and can slow the game the most." },
       -- below 0 the original's field of view (63 degrees): A puts it back
       fovRow(),
       fontRow(),
