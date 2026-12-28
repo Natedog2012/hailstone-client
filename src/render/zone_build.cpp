@@ -2247,7 +2247,7 @@ bool build_zone(ZoneBuild& prep, const assets::Zone& zone, const ZoneRenderOptio
                 cut.triangles += count;
                 d.box_min = i == 0 ? c.box_min : glm::min(d.box_min, c.box_min);
                 d.box_max = i == 0 ? c.box_max : glm::max(d.box_max, c.box_max);
-                if (model.tree) {
+                if (model.tree || model.land_trees) {
                     // Carry the root as well as the wind-expanded box for the distance test.
                     const auto low = glm::min(c.box_min, glm::vec3(m[3]));
                     const auto high = glm::max(c.box_max, glm::vec3(m[3]));
