@@ -295,7 +295,10 @@ bool StreamWindow::pump() {
     if (!busy_ || !output_->done.load(std::memory_order_acquire)) return true;
     busy_ = false;
     if (!output_->success || !output_->publish(window_)) return false;
-    needs_repaint_ = false;
+    // One resized while its picture was made still shows no picture of that size.
+    int w = 0, h = 0;
+    if (!SDL_GetWindowSizeInPixels(window_, &w, &h)) return false;
+    needs_repaint_ = w != output_->out_width || h != output_->out_height;
     return true;
 }
 
