@@ -373,6 +373,9 @@ Some keys stay in `hailstone.ini` whoever plays (`Config::is_shared_key`):
   jump when a character enters). A box set's other windows (`--box-child`) are the exception: they keep these per
   character (below);
 - the computer's graphics tier: `display.gpu_tier`;
+- [Streamer Mode](graphics.md#streamer-mode-vulkan-only) uses `streamer.enabled` (off), `streamer.vitals` (on),
+  `streamer.fps` (15, 30 or 60, default 30) and `streamer.resolution` (720 by default, 1080 or 0 for Native)
+  across characters.
 - the HUD refresh rate: `ui.refresh_fps`, applied immediately in Options (docs/dev-ui.md "UI refresh rate"), and
   `ui.skip_unchanged_refreshes`;
 - the Font Size: `ui.font_size`, the text's size as a percent (100 when 0 or absent, held to 75 to 200), applied at once

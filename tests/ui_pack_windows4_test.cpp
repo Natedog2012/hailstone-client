@@ -2042,12 +2042,15 @@ TEST_CASE("UI packs: Options changes the Find trail style, Tab targeting and res
                 ui.BeginCombo = function(label, ...)
                     local open = combo(label, ...)
                     if label == "##find_trail_style" then record("combo") end
+                    if label == "##streamer_resolution" then record("Stream resolution") end
                     return open
                 end
                 ui.Selectable = function(label, ...)
                     local clicked = selectable(label, ...)
                     local name = label:match("^Rainbow trail##") and "rainbow"
                         or label:match("^Gold line %(default%)##") and "navigation"
+                        or label == "1080p##2" and "1080p"
+                        or label == "Native##3" and "Native"
                         or label:match("^Interface##options%-page$") and "Interface"
                     if name then record(name) end
                     return clicked
@@ -2055,6 +2058,8 @@ TEST_CASE("UI packs: Options changes the Find trail style, Tab targeting and res
                 ui.Checkbox = function(label, ...)
                     local value, changed = checkbox(label, ...)
                     if label == "##show_invis_undead" then record("Bracket Invis vs. Undead")
+                    elseif label == "##streamer_mode" then record("Stream window")
+                    elseif label == "##streamer_vitals" then record("Stream vitals")
                     elseif label == "##tab_target_through_walls" then record("Target through walls and doors")
                     elseif label == "##ray_light" then record("Ray lighting")
                     elseif label == "##tab_target_offscreen" then record("Target off-screen") end
@@ -2070,6 +2075,8 @@ TEST_CASE("UI packs: Options changes the Find trail style, Tab targeting and res
                     end
                     local key = notices[label] or buttons[label]
                     if label == "Ray-traced indirect lighting (Apply)" then key = "Ray lighting" end
+                    if label == "Streamer mode (Vulkan only)" then key = "Stream window" end
+                    if label == "Show vitals on stream" then key = "Stream vitals" end
                     if key or label == "Display" or label == "Interface" or label == "Find trail" or label == "Bracket Invis vs. Undead"
                         or label == "UI Refresh Rate"
                         or label == "Target through walls and doors" or label == "Target off-screen" then
@@ -2249,6 +2256,26 @@ TEST_CASE("UI packs: Options changes the Find trail style, Tab targeting and res
             CHECK(settings.at("ray_light") == 1);
             click(point("Ray lighting"));
             CHECK(changes["ray_light"] == std::vector<int>{1, 0});
+            settings["streamer_supported"] = 1;
+            settings["streamer_mode"] = 0;
+            settings["streamer_vitals"] = 1;
+            settings["streamer_fps"] = 1;
+            settings["streamer_resolution"] = 0;
+            if (modern) REQUIRE(luaL_dostring(L, "optionSearch = 'streamer mode'") == LUA_OK);
+            s.frames(3);
+            click(point("Stream window"));
+            CHECK(settings.at("streamer_mode") == 1);
+            click(point("Stream vitals"));
+            CHECK(settings.at("streamer_vitals") == 0);
+            if (modern) {
+                click(point("Stream resolution"));
+                click(point("1080p"));
+                click(point("Stream resolution"));
+                click(point("Native"));
+                CHECK(changes["streamer_resolution"] == std::vector<int>{1, 2});
+            }
+            click(point("Stream window"));
+            CHECK(changes["streamer_mode"] == std::vector<int>{1, 0});
             CHECK(ImGui::FindWindowByName("UI errors") == nullptr);
         }
     }

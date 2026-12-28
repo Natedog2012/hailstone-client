@@ -1158,6 +1158,17 @@ local function settingsCard(view, s, bh)
         P.Faint("Restart Hailstone to apply")
       end)
     end
+    local stream = API.settings.Option("streamer_mode")
+    if stream ~= nil then
+      detail("Streamer mode", s, function()
+        local on, changed = ui.Checkbox("Vulkan only##streamer_mode", stream ~= 0)
+        if changed then API.settings.SetOption("streamer_mode", on and 1 or 0) end
+        ui.PushTextWrapPos(0)
+        P.Faint("Use OBS Window Capture for “Hailstone Stream Output” only. On Windows, select “Window title must match”. "
+          .. "Turn off Frame Generation. The output stays black outside the world.")
+        ui.PopTextWrapPos()
+      end)
+    end
     if view.gameFolders[1] then
       detail("Game files", s, function()
         local current = view.gameFolders[1]

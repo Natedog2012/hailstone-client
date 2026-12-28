@@ -788,6 +788,7 @@ int ClientApp::run() {
             }
         }
         const bool pre_game = pre_game_scene();
+        if (stream_options_.enabled || stream_window_.is_open()) update_stream_output(in_world, pre_game, minimized);
         lap.mark("pre-game", "sky hour, environment");
         const float world_hour = pre_game ? pre_game_hour_ : sky_clock_.hour(t);
         float sky_hour = world_hour;
@@ -988,6 +989,7 @@ int ClientApp::run() {
             lap.restart();
         };
         const auto scene = [&](render::FrameTarget& target) {
+            if (stream_session_.epoch()) record_stream_output(target, tick);
             if (target.draws) draw_portable(scene_frame, target, lap);
             else record_scene(scene_frame, *target.recording, lap);
         };
@@ -1250,6 +1252,7 @@ void ClientApp::poll_debug_anipack() {
 }
 
 void ClientApp::retire_world_geometry() {
+    blank_stream_output();
     if (automation_) automation_->world_placement_cancel();
     world_anchors_.clear();
     clear_chat_bubbles();

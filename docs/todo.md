@@ -993,6 +993,8 @@ The lists below name only what is still missing (checked against the registered 
 
 - [x] **Keybinding Diagnostics** in both packs. Remap shared shortcuts and repair broken hotbuttons from Options, Help or `/keydiagnostics`.
 
+- [ ] Verify [Vulkan Streamer Mode](graphics.md#streamer-mode-vulkan-only) in OBS across login, zoning, resize,
+  GPU recovery and closing the output. See docs/unknowns.md "Experimental rendering".
 - [ ] Chat tab switch: the switch frame's scroll (docs/unknowns.md "Chat output"). Measure it on a built client before choosing a scroll model.
 - [ ] The C++ spell windows' icons (`ui/spell_windows.cpp` `SpellIconCache`) read stock RoF2's 7 `spells01..07.tga`
   from `uifiles/default` only; the Lua packs' (`UiTextures::spell_icon`) take as many sheets as the UI's

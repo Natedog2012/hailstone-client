@@ -136,8 +136,11 @@ bool remove_profile(std::string_view id, const std::filesystem::path& servers = 
 // leading dot).
 std::filesystem::path deleted_profiles_dir(const std::filesystem::path& servers = platform::servers_dir());
 
+// Reserved across all clients so a capture tool matching this title cannot pick a game window instead.
+inline constexpr char kStreamWindowTitle[] = "Hailstone Stream Output";
+
 // The OS window's title: the server's name, "Hailstone" before one is picked; in the world "<server> - <character>"
-// (`character` with its classes when it has several, "Name [War/Clr]").
+// (`character` with its classes when it has several, "Name [War/Clr]"). A match for the stream title gets " (game)".
 std::string client_window_title(std::string_view server, std::string_view character = {});
 
 // The saved account with this username (case-insensitively), or nullptr.

@@ -2044,6 +2044,28 @@ local function graphicsPage()
   rememberGraphicsStart()
   graphicsPreset()
   drawSections(displayTab, WINDOW_SECTIONS)
+  local stream = API.settings.Option("streamer_supported")
+  if stream ~= nil then
+    section("Streamer Mode (Vulkan only)", function()
+      if stream == 0 then
+        row("Stream output", "Streamer Mode requires Vulkan.", function()
+          ui.TextWrapped("Available in the main client running Vulkan.")
+        end)
+        return
+      end
+      check("streamer_mode", "Open Stream Output",
+        "Privacy for streaming or recording. The separate window omits the game UI, chat, tells and nameplates. "
+        .. "It stays black outside the world. Your own screen stays unchanged. Turn off Frame Generation first.")
+      note("Use OBS Window Capture for “Hailstone Stream Output”. On Windows, select “Window title must match”. "
+        .. "Capturing the game or desktop can reveal private details.")
+      check("streamer_vitals", "Show Vitals on Stream", "Show health, mana and endurance bars without your name.")
+      combo("streamer_fps", "Stream Frame Limit", { "15 FPS", "30 FPS", "60 FPS" },
+        "The most frames per second copied to the stream window. Lower this to reduce the work of copying frames.")
+      combo("streamer_resolution", "Stream Resolution", { "720p", "1080p", "Native" },
+        "Fit the whole image within 1280 × 720 or 1920 × 1080 without enlarging it, or use the game's native resolution.")
+      note("720p and 1080p are maximum sizes. Native uses the game's full resolution and can slow the game the most.")
+    end)
+  end
   if search ~= "" or ui.CollapsingHeader("Advanced rendering") then
     graphicsTab()
     drawSections(displayTab, RENDER_SECTIONS)

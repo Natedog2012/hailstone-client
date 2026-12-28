@@ -1009,6 +1009,7 @@ local PAGES = {
   end },
   { "Display", function()
     local rows = {}
+    local stream = API.settings.Option("streamer_supported")
     local list = table.pack(
       optionRow("Display mode", "window_mode", { "Windowed", "Borderless", "Fullscreen" }),
       resolutionRow(),
@@ -1018,6 +1019,15 @@ local PAGES = {
       optionRow("Vertical sync", "vsync", { "Off", "On", "Adaptive" }),
       optionRow("Frame rate limit", "max_fps", FPS_NAMES, FPS),
       optionRow("Background frame rate", "background_fps", BG_FPS_NAMES, BG_FPS),
+      stream == 0 and { note = "Streamer mode requires Vulkan in the main client." },
+      optionRow("Streamer mode (Vulkan only)", "streamer_mode", "bool"),
+      stream == 1 and { note = "Use OBS Window Capture for Hailstone Stream Output. Avoid game and desktop capture." },
+      stream == 1 and { note = "On Windows, select “Window title must match”. Turn off Frame Generation." },
+      stream == 1 and { note = "No game UI, chat or nameplates. The output stays black outside the world." },
+      optionRow("Show vitals on stream", "streamer_vitals", "bool"),
+      optionRow("Stream frame limit", "streamer_fps", { "15 FPS", "30 FPS", "60 FPS" }),
+      optionRow("Stream resolution", "streamer_resolution", { "720p", "1080p", "Native" }),
+      stream == 1 and { note = "720p and 1080p never upscale. Native uses game resolution and can slow the game the most." },
       -- below 0 the original's field of view (63 degrees): A puts it back
       fovRow(),
       fontRow(),

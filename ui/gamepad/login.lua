@@ -2032,15 +2032,30 @@ local function morePage(v, x0, y, x1, w)
   if mode ~= nil then
     local MODES = { "Windowed", "Borderless", "Fullscreen" }
     local SUBS = { "A normal window", "The whole screen at the desktop's resolution", "Exclusive, at the resolution below" }
+    local stream = API.settings.Option("streamer_mode")
+    local modeW = stream ~= nil and (w - gap) / 2 or w
     P.at(x0, y)
-    if P.field(F, "##windowmode", "Display mode", MODES[mode + 1] or "", w, px(76),
-          { chevron = true, note = SUBS[mode + 1], disabled = busy }) then
+    if P.field(F, "##windowmode", "Display mode", MODES[mode + 1] or "", modeW, px(76),
+          { labelW = stream ~= nil and 160 or nil, chevron = true, note = SUBS[mode + 1], disabled = busy }) then
       local items = {}
       for i, name in ipairs(MODES) do
         items[#items + 1] = { label = name, sub = SUBS[i], current = i == mode + 1,
           fn = function() if i ~= mode + 1 then API.settings.SetOption("window_mode", i - 1) end end }
       end
       openPick("Display mode", items, "##windowmode", "Chosen")
+    end
+    if stream ~= nil then
+      ui.SameLine(0, gap)
+      if P.field(F, "##streamer_mode", "Streamer mode", stream ~= 0 and "On" or "Off", modeW, px(76),
+            { labelW = 176, chevron = true, disabled = busy, note = "Vulkan only" }) then
+        openPick("Streamer mode (Vulkan only)", {
+          { label = "Off", current = stream == 0, fn = function() API.settings.SetOption("streamer_mode", 0) end },
+          { label = "On", current = stream ~= 0, sub = "Use OBS Window Capture for Hailstone Stream Output only.",
+            fn = function() API.settings.SetOption("streamer_mode", 1) end },
+        }, "##streamer_mode")
+        st.pick.notice = { text = "On Windows, select “Window title must match”. Turn off Frame Generation. "
+          .. "The output stays black outside the world." }
+      end
     end
     y = y + px(76) + gap
     local res = API.settings.Option("resolution")
