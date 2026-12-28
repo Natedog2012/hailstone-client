@@ -5,6 +5,7 @@
 #include <utility>
 
 #include "core/file_writer.h"
+#include "core/ini_file.h"
 #include "game/group.h"
 #include "game/social.h"
 #include "game/world_state.h"
@@ -158,6 +159,14 @@ TEST_CASE("recent teammates: notes follow a name through groups and a reload on 
     history.load(file);
     CHECK(history.note("Friend").empty());
     CHECK(core::file_writer().flush(file));
+    // a damaged newest group leaves the one after it
+    IniFile damaged;
+    REQUIRE(damaged.load(file));
+    damaged.set("Group0", "When", "");
+    REQUIRE(damaged.save(file));
+    history.load(file);
+    REQUIRE(history.groups().size() == 1);
+    CHECK(history.groups().front().when == 4102444800LL);
 }
 
 TEST_CASE("recent teammates: bounded history drops a note only when its last group leaves") {

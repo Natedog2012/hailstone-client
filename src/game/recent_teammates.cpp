@@ -174,7 +174,7 @@ void RecentTeammates::load(const std::filesystem::path& path) {
     for (int i = 0; i < kMaxGroups; ++i) {
         const std::string section = "Group" + std::to_string(i);
         const auto when = ini.get_string(section, "When");
-        if (when.empty()) break;
+        if (when.empty()) continue; // (none, or a damaged one: the groups after it still count)
         RecentGroup group;
         const auto result = std::from_chars(when.data(), when.data() + when.size(), group.when);
         if (result.ec != std::errc{} || result.ptr != when.data() + when.size() || group.when < 0) continue;
