@@ -1696,6 +1696,12 @@ when they arrive. The player can type a name while waiting. Create requires 4 to
     minimized), *Several at once* for the selection, *Copy settings* as a page, and the set list's Export and Import
     (docs/gamepad.md).
 
+    *Import from MQ autologin...* (More, or beside Import while there is no set; the Gamepad pack's set list) makes
+    sets from the profile groups of a MacroQuest `login.db` (`ui/mq_import.h`, `core/mq_login_db.h`; `view.boxMq`,
+    `hs.LoginDo("boxMq...")`): the system's file picker (or the path typed when it cannot open), the master password
+    when the file has one (or go on without the passwords), then the choice of groups and of the world each of
+    MacroQuest's servers is here. What is kept and replaced: docs/layout.md "Box sets".
+
     A password missing from the keyring is named under Play, with one field that saves the same password for several
     accounts. A connection that fails while a started window logs in is tried again up to 8 times, waiting 5 seconds
     and doubling to a minute; a refused password is not.
@@ -1707,10 +1713,11 @@ when they arrive. The player can type a name while waiting. Create requires 4 to
     first while there is one, and **Start characters**, the sets below; Start moves to the first.
   - **Starting from the world** (`hs.BoxSets`, `hs.BoxSetsDo`): BoxLaunchWnd also lists the server's box sets. Pick
     one (it opens on the set holding this window's account) and tick its characters, then Start launches the ticked
-    ones, each in a window of its own, with the set's pacing, grid, background frame rate and relaunch. The ticks
+    ones, each in a window of its own or, with its *Box* ticked (RT on the Gamepad interface), as a headless box, with the set's pacing, grid, background frame rate and relaunch. Both ticks
     start from the set's own, as the login screen loaded them, and last until the client quits: nothing in the world
     writes `boxsets.ini`. A character whose window already runs (its account's lock held, from any window) or that this
-    window plays is greyed out and unticked. The started windows join this window's launch (`BoxLauncher::add`), so
+    window plays is greyed out and unticked. The started windows join this window's launch (`BoxLauncher::add`), whichever
+    set they are from and whatever still runs, each going by its own set's options, so
     the launch's table and buttons work on them; this window is never moved by the grid. A box window can start
     characters too, and is then the one that relaunches them after a crash. The status files are read every 3 seconds
     while the window is shown, not when it is hidden. A login with no saved server (`--host`) has no sets.

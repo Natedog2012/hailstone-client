@@ -228,6 +228,12 @@ void ClientApp::login_action(ui::LoginAction action) {
     case ui::LoginAction::BoxAccountNew:
         box_add_account();
         break;
+    case ui::LoginAction::BoxMqPick:
+        box_mq_pick();
+        break;
+    case ui::LoginAction::BoxMqImport:
+        box_mq_import();
+        break;
     case ui::LoginAction::PlayCharacter:
         play_character();
         break;
@@ -312,6 +318,9 @@ void ClientApp::login_action(ui::LoginAction action) {
     case ui::LoginAction::AddonReviewPending:
     case ui::LoginAction::AddonDismissPending:
     case ui::LoginAction::AddonKeep:
+    case ui::LoginAction::AddonCfgAsk:
+    case ui::LoginAction::AddonCfgAdd:
+    case ui::LoginAction::AddonCfgNo:
     case ui::LoginAction::AddonRevoke:
     case ui::LoginAction::AddonAskAgain:
     case ui::LoginAction::AddonSuggestLook:

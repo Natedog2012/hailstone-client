@@ -127,6 +127,9 @@ Server-dependent systems stock EQEmu never sends keep their live checks open pas
 - [ ] **Letting a required add-on run above `player_caps`** (asked for in PR #93).
   - Needs a load-time check that its files are the ones a signed manifest named.
   - The client keeps neither the signed manifest nor per-file signed hashes, so naming a repository grants no capabilities for now.
+- [x] An add-on can ask for `InGame.cfg` lines, with the player's yes and choice of place (docs/addons.md "InGame.cfg lines").
+  - [x] Live on Windows (MSVC, 2026-12-27): E3 installed, the login screen asked where its line goes, and adding it for every character and for one character both worked. E3 started in HSMono at world entry, from a server's own `InGame.cfg` that ran instead.
+  - [ ] Not tried live: E3 seen starting from a line added this way, a line for one server, an update that changes the line, and Remove taking it out.
 - [x] Minimum versions on required add-ons (`required = owner/repo:1.0.0-preview.4`, SemVer order, highest minimum wins, malformed = invalid policy). From fryguy503's PR #93.
 - [x] **Decided at the zone-in by its own rules.**
   - The cached copy only informs the login screen.
@@ -814,6 +817,7 @@ Fog, weather, sky, EQG surfaces, lighting and spell particles are a look-and-fee
 - [ ] Windows: a power cut between moving the running `hailstone.exe` into `previous/` and moving the new one in leaves no program (docs/updater.md "Limits and open points"). Linux and macOS keep the old file until the new one replaces it in one rename (hard link into `previous/`); Windows cannot replace a running program's file, so an order without that moment is still to find (a launcher stub, or a staged name the next start swaps in).
 - [x] The box set's other windows (`--box-child`) have no updater and fetch no add-ons: only the first window downloads and installs (tests/updater_test.cpp).
 - [x] **Box set New account** (both packs): an account and its character added to a set without a login (`ui::box_add_account`, `hs.LoginDo("boxAccountNew")`); the character unchecked until a character select lists it. Unit and Lua bridge tests; the login screens' card and page are not driven by a test. Not tried live.
+- [x] **Box sets imported from MacroQuest's AutoLogin** (both packs; `ui/mq_import.h`, docs/layout.md "Box sets"): login.db's profile groups, accounts and passwords. Unit, Lua bridge and Gamepad pack tests on made-up files; an import of a real login.db on Windows (MSVC), and a login with an account from it.
 - [x] **Box sets started from the world** (both packs): BoxLaunchWnd lists the server's sets, ticks for this run only, characters already online greyed out, and Start adds the ticked ones to this window's launch (`hs.BoxSets`, `BoxLauncher::add`). The window that started a set writes its own status file while it plays in it. Unit, Lua bridge and UI pack tests. Open: not built or run yet; not tried live (a solo login starting a set, a box window starting the rest, the grid in game).
 - [ ] **Headless boxes with one display** (docs/research/headless-boxes.md): box processes with no window, GPU or render assets stream their packets to one display client, which keeps a read-only copy of each box's state, attaches to any of them and sends the box commands. Built: the box (`hailstone_box`, steps 1a and 1b) and the forwarding table (1c); the stream, the display's copies and attaching are not.
   - [ ] What a box window reads and the box does not set (`gap` rows of `tools/data/box_ui_host.txt`): the forced modifier keys of a

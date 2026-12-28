@@ -928,6 +928,21 @@ most 512 entries. No password is ever in the file or in an export: each account'
 keyring. Until the file is first written, the accounts ticked for the old single box set (each account's `box` in `server.ini`) show
 as one set called "Box set".
 
+A MacroQuest AutoLogin database (`config/login.db` in the MacroQuest folder) imports as box sets (`ui/mq_import.h`). It
+is only read; while MacroQuest runs, SQLite may keep its usual `-shm` file beside it.
+
+- A profile group becomes a set, its characters in MacroQuest's order, on or off as there. A set name already taken gets
+  `-imported` after it, and a later import replaces that `-imported` set whole.
+- MacroQuest knows a world by its short name. The one whose long name the login server lists is matched; for any other
+  the player picks the world, or leaves its characters out. MacroQuest does not say which login server an account is
+  on: everything goes to the server picked on the login screen.
+- An account is in a set once: of several characters on one account the first that is on goes in.
+- The accounts' passwords go to the system keyring. With a master password (an Argon2id hash in the file) they are read
+  only once it is typed; it is not kept. An account whose password came from an import has `password_imported=1` in
+  `server.ini`, and only such a password, or a missing one, is replaced by the next import. Typing and saving another
+  password removes the mark.
+- Hotkeys, game folders, client ini files and launch arguments are not imported.
+
 While a set plays, the window that started it and each window it started talk through files in
 `cache/box/<server>/`:
 

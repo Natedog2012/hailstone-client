@@ -252,6 +252,8 @@
 #include "app/navigator.h"
 #include "app/navigator_env.h"
 #include "ui/asset_picker.h"
+#include "core/mq_login_db.h"
+#include "platform/file_dialog.h"
 #include "core/asset_folder_choice.h"
 #include "mq/chat_text_filter.h"
 #include "mq/popup.h"
@@ -1680,6 +1682,11 @@ private:
     void box_copy_undo();
     void box_save_passwords();
     void box_add_account(); // the box set screen's New account (ui::box_add_account), then saved
+    // The box set screen's import of a MacroQuest login.db (ui/mq_import.h): the picker (or the path typed), and the
+    // import once the player chose; update_mq_import takes the picker's answer and the file, read on the reader thread.
+    void box_mq_pick();
+    void box_mq_import();
+    void update_mq_import();
     // Once a frame: the launch's windows (their processes, their status files), the next start, the panel's view
     // and its buttons; on the login screen, which accounts' windows run.
     void update_box_launch();
@@ -1803,6 +1810,8 @@ private:
     void addons_login_action(ui::LoginAction action);
     // Deletes a hand-placed add-on the player asked to remove (app/client_app_addons.cpp).
     void remove_manual_row(const ui::AddonRowView& row);
+    void update_addon_cfg_ask(const std::vector<InstalledAddon>& installed, const std::string& profile);
+    void answer_addon_cfg(const std::string* place); // the place's key; null: the lines stay out
     // Find servers (app/client_app_server_index.cpp, docs/server-index.md): the view, from the add-on manager's
     // status as update_addons() has it, and its buttons.
     void update_server_index_view(const AddonsStatus& st);
@@ -2738,6 +2747,7 @@ private:
     std::string box_pick_set_; // the set the in-game window shows ("" not picked yet)
     // The in-game window's ticks that differ from the set's own, by "<set>\n<account>" (lower case); this run only.
     std::map<std::string, bool> box_picks_;
+    std::map<std::string, bool> box_pick_headless_; // the same for its Box ticks (BoxEntry::headless)
     Clock::time_point box_pick_at_{};
     // update_box_self_status: the status file written (its folder and account; empty: none), what it said, and the
     // account's lock, held while this window plays it.
@@ -2752,6 +2762,8 @@ private:
     BoxStatus box_child_written_;
     platform::HeldLock box_child_lock_;
     bool box_child_lock_tried_ = false;
+    platform::FileDialog mq_dialog_;
+    std::future<MqLoginRead> mq_read_;
     Clock::time_point box_child_cmd_at_{};
     std::future<std::optional<std::string>> box_child_cmd_;
     std::optional<Clock::time_point> box_retry_at_;
@@ -2777,6 +2789,11 @@ private:
     bool addons_view_built_ = false;
     std::uint32_t addons_changes_ = 0;
     std::string addons_view_key_;
+    // The InGame.cfg question (app/addon_cfg.h): the add-on whose row's button asked for it ("" the one waiting, if
+    // any), and what the one shown was built for (its places are read from the disk only when that changes).
+    // addon_cfg_asked_: the add-on and lines the serial stands for, so one put away for later stays away.
+    std::string addon_cfg_wanted_, addon_cfg_key_, addon_cfg_profile_, addon_cfg_asked_;
+    std::uint32_t addon_cfg_serial_ = 0;
     std::set<std::string> addons_pending_notices_;
     std::set<std::string> addons_dismissed_notices_;
     std::vector<ServerAddon> server_addons_;
