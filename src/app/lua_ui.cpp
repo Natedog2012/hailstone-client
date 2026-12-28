@@ -477,6 +477,7 @@ struct UiApi::Impl {
             .chat_window_manager = replaces("ChatWindowManagerWindow"),
             .nameplate_manager = host.trusted_ui && replaces("NameplateManagerWindow"),
             .key_diagnostics = host.trusted_ui && replaces("KeyDiagnosticsWindow"),
+            .recent_teammates = replaces("FriendsWindow"),
         };
         cascade.load(*host.game, expansions, host.conn ? host.conn->pvp_rules() : 0, offered, menu_windows);
     }
@@ -3334,6 +3335,9 @@ int CascadeClick(lua_State* L) {
         open("UnitFrameManagerWindow");
     } else if (cmd && *cmd == kMenuChatWindowManager) {
         open("ChatWindowManagerWindow");
+    } else if (cmd && *cmd == kMenuRecentTeammates) {
+        if (StockWindow* w = m.window("FriendsWindow")) w->set_tab_page(m.host, "Subwindows", 2);
+        open("FriendsWindow");
     } else if (cmd && *cmd == kMenuNameplateManager) {
         if (m.host.trusted_ui) open("NameplateManagerWindow");
     } else if (cmd && *cmd == kMenuKeyDiagnostics) {
@@ -4286,7 +4290,8 @@ std::optional<ui::lua::paint::Classes> hs_read_classes(std::string_view binding)
         "MapBreadcrumbTrail", // The setter notes an Effect when the choice changes.
         "InGame", "UiReady", "GameState", "SlotName", "ClassName", "ClassNamesRevision", "Money", "AltCurrencies",
         "HasSlot", "CanReuseItemRecord", "Item", "SlotItem", "BagSlotItem", "BagInfo", "InventorySpace",
-        "ItemsRevision", "ItemIcon", "UiTexture", "UiImage", "UiInterfaceImage", "UiInterfaceImageByHash",
+        // UiAnimation reads a named first frame, including the static race portraits in Friends.
+        "ItemsRevision", "ItemIcon", "UiTexture", "UiImage", "UiAnimation", "UiInterfaceImage", "UiInterfaceImageByHash",
         "SpellIcon", "Option", "OptionChoices", "UiIni", "ClassColor", "TasksRevision", "HotBarSettingsRevision",
         "LayoutProfilesGeneration", "Achievement", "Achievements", "ItemExpTransfer", "PluginConsent", "AddonPolicy",
         "AchievementTracked",
