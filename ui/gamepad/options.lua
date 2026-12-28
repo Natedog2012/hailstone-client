@@ -705,12 +705,12 @@ end
 
 local pingSettings = {
   { "Enable Beacon pings", "ping_enabled", "bool" },
-  { "Send to", "ping_audience", { "Local", "Group", "Raid" } },
+  { "Send to", "ping_audience", { "Automatic", "Group", "Raid" } },
   { "Mute ping sounds", "ping_mute", "bool" },
   { "Hide quick controls", "ping_hide_bar", "bool" },
   { "Wheel radius", "ping_radius", { 64, 120, 1, " px" } },
 }
-local pingHelp = { note = "Tap G for Alert or hold, flick and release. Group and Raid post a [PING] chat line and use a UCS slot if the zone has no relay." }
+local pingHelp = { note = "Tap G for Alert or hold, flick and release. Automatic uses your raid first, then your group. Without a zone relay only the [PING] chat line goes out." }
 local function pingRows()
   local rows = {}
   for _, entry in ipairs(pingSettings) do

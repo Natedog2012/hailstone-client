@@ -1721,13 +1721,13 @@ local function keyBindings(pings)
   end
 end
 
-local pingAudiences = { "Local", "Group", "Raid" }
+local pingAudiences = { "Automatic", "Group", "Raid" }
 local function pingRadius(v) return v .. " px" end
 local function pingSettings()
   check("ping_enabled", "Enable pings", "Enable built-in Beacon pings for this character.")
-  combo("ping_audience", "Send to", pingAudiences, "Local keeps pings on your screen. Group and Raid post a visible [PING] chat line. Marker data uses the zone relay where available, otherwise a UCS channel slot.")
+  combo("ping_audience", "Send to", pingAudiences, "Automatic sends to your raid when raided, otherwise your group. Choose Group to prefer your subgroup. Servers without a ping relay receive only the [PING] chat line.")
   check("ping_mute", "Mute ping sounds", "Keep the visual markers without playing a sound.")
-  check("ping_hide_bar", "Hide quick controls", "Drag the grip to move the bar. Shortcuts also work while it is hidden.")
+  check("ping_hide_bar", "Hide quick controls", "The bar only appears in a group or raid. Drag the grip to move it. Shortcuts still work when hidden.")
   slider("ping_radius", "Wheel radius", 64, 120, pingRadius, "Size of the ping wheel in pixels. The default is 82.")
 end
 

@@ -13,7 +13,7 @@ Hailstone works on any EQEmu server as is. A server can add the following featur
 - **zone connections for the map's zone finder**: every zone point the server's expansion and content flags allow,
   so the World view can route between zones the player has not visited (below);
 - **exact group and pet vitals** show current and maximum values for members and pets in the same zone (off by default).
-- **Beacon pings** relay same-zone group and raid markers between players who have opted into sharing.
+- **Beacon pings** relay same-zone markers between group and raid members with pings enabled.
 
 This folder uses a Lua quest script: no C++ changes, rebuild or opcode edits. It runs next to the
 server's own quests (Perl or Lua) without replacing any. Tested on EQEmu 23.10.3 with the PEQ quests.
@@ -195,7 +195,7 @@ after `#reloadquest`.
 | `server_management_history` | 0 | number of recognized backup pairs to keep (0: keep all) |
 | `group_declines` | 1 | tell the inviter when a RoF2 client declines a group invitation |
 | `group_vitals` | 0 | send exact group and pet vitals in the same zone (set to 1 to enable) |
-| `pings` | 1 | offer the same-zone Beacon relay (set to 0 to leave clients on the UCS fallback) |
+| `pings` | 1 | offer the same-zone Beacon relay (set to 0 for readable chat calls only) |
 | `files_rescan` | 300 | seconds the `client_files/` list is kept before a player's request looks at the folder again (never under 30) |
 | `files_chunks_per_second` | 768 | file pieces (32 KB each) one player is sent in a second; more wait their turn (0: no limit) |
 | `files_chunks_per_second_zone` | 1024 | file pieces all of the zone's players together are sent in a second; more wait their turn (0: no limit) |
@@ -448,12 +448,12 @@ takes its policy, settings and data as the rest of this page describes.
 
 The encounter offers the relay by default. Set `pings = 0` or the `hailstone:pings` data bucket to `0`
 to stop offering it. Clients learn about support at zone-in. The relay needs no EQEmu core changes.
-Only clients that select Group or Raid in **Options → Pings** subscribe. Local mode sends nothing.
+Clients with Beacon enabled subscribe automatically when grouped or raided and unsubscribe when solo.
 
 The encounter checks sender identity and membership and relays a marker only to other subscribed players
 in the same zone instance. Group pings within a raid stay in the sender's subgroup. Readable `[PING]`
-lines still travel in ordinary group or raid chat. On zones without a relay the client can use a quiet
-UCS channel. See the [packet format and fallback](../docs/protocol/session.md#beacon-group-and-raid-pings).
+lines still travel in ordinary group or raid chat. On zones without a relay only those lines are sent.
+See the [packet format](../docs/protocol/session.md#beacon-group-and-raid-pings).
 
 ## Group and pet vitals
 

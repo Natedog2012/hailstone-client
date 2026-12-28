@@ -191,9 +191,10 @@ They are kept as `ChannelMap0..108` in the character's UI ini and `User_1..153` 
 ## Beacon pings
 
 In Modern and Gamepad, **Options → Pings** (or `/ping settings`) controls the character's pings. The defaults
-enable markers and sound, hide the quick bar and set the wheel radius to 82 pixels (range 64–120).
-**Local** is the default even in a group or raid. It joins no channel and posts nothing to chat.
-Selecting **Group** or **Raid** shares markers and posts a readable `[PING]` line to that audience.
+enable markers, sound and the movable quick bar in a group or raid. The wheel radius starts at 82 pixels
+(range 64–120). Pings and the bar are inactive while solo. **Automatic** sends to the raid when raided
+and otherwise to the group. Choose **Group** to prefer your subgroup in a raid. When only one audience
+is available, the client uses it. Each call posts a readable `[PING]` line to that audience.
 Settings Profiles keeps the audience choice per character. It groups the other four preferences under Alerts
 and keeps the seven shortcuts local. A saved key takes precedence over a conflicting new default.
 
@@ -205,16 +206,16 @@ and keeps the seven shortcuts local. A saved key takes precedence over a conflic
 - Clockwise from the top, **Ctrl+Shift+1** through **6** send Alert, Assist, Moving here, Low mana, Regroup
   and Camp. Low mana defaults to yourself. The initial pick stays locked during a flick. The current target is
   only a fallback when a world pick misses. Pinging never changes the combat target.
-- To use the quick bar, uncheck **Hide quick controls**. Drag its grip to move it.
+- Drag the quick bar's grip to move it. Click the audience to switch between group and raid when both
+  are available. **Hide quick controls** leaves the keyboard shortcuts available.
   Click **Ping** to choose a call and then click its destination. The centre switches aiming modes.
   `/ping`, `/pings` and `/beacon` open the wheel. Follow the command with `alert`, `assist`, `move`, `mana`,
   `regroup` or `camp` and optionally `target`, `self`, `cursor` or `ground`. For example, `/ping assist target`
-  uses your selection. Switch audiences with `/ping local`, `/ping group` or `/ping raid`.
-  Outside the selected audience a ping stays local.
+  uses your selection. Switch audiences with `/ping auto`, `/ping group` or `/ping raid`.
 - Calls last seven seconds. A camp stays put until replaced, cleared by its sender with `/ping clear`, or lost
   on leaving the audience or zone. Ignoring a sender also retires their active markers and banner.
   Three calls are allowed in eight seconds per sender. Marker data uses the [zone relay](protocol/session.md)
-  where offered. Elsewhere the UCS fallback can use a channel slot and its separate send allowance.
+  where offered. Without the relay, only the readable group or raid chat line goes out.
 
 The live world pass positions markers with nameplates and draws ground rings in spare slots after target,
 assist and movement indicators. The controls ask the cached HUD to refresh during a gesture and when a charge

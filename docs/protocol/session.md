@@ -227,15 +227,16 @@ Checked: `CEverQuest::ChatServerGiveTime` @0x5382d0.
 
 #### Beacon group and raid pings
 
-The default Local mode uses no channel or chat. After the player chooses Group or Raid, a call produces a
-readable `[PING]` line on channel 2 or 15. Marker data takes one of two routes. Switching routes drops
-queued markers from the old route. A failed send is never repeated on the other one.
+Beacon is active by default while grouped or raided. Automatic uses the raid when present and otherwise
+the group. Each call produces a readable `[PING]` line on channel 2 or 15. The marker itself travels only
+on the zone relay. Without an offer the chat call still goes out. Solo players send neither.
 
 **Zone relay.** Bit 4 (`0x10`) in the current zone's `OP_HailstoneSettings` or `OP_HailstoneSession`
 offers `OP_HailstonePing` (`0x1447`). This is a zone extension. It needs no world handshake change or
 RoF2 opcode map entry. The [Lua encounter](../../server/README.md) advertises the feature when enabled.
-An offer lasts until withdrawn or the client changes zones. Only a client sharing with an available
-audience subscribes. The next zone must make its own offer.
+With pings enabled, membership in a group or raid automatically subscribes the client. Leaving both
+or disabling pings unsubscribes it. A withdrawal or zone change drops the subscription and its pending
+messages. The next zone must make its own offer.
 
 The little-endian header is the four bytes `HSPG`, version 1 (u16) and action (u16). Actions 1 and 2
 subscribe and unsubscribe with no body. Action 3 sends a NUL-terminated Beacon v1 body (1–180 printable
@@ -245,20 +246,10 @@ instance and payload, then forwards to subscribed members in the same zone insta
 sender. Group scope in a raid is limited to the sender's subgroup. Each sender gets three calls in
 eight seconds, including malformed attempts. The client still checks the roster and ignores.
 
-**Quiet UCS fallback.** Without an offer, the client interoperates with Beacon 0.2.3. It sends
-`[HS1:beacon.ping]` on `BeaconG<group leader>` or, while raided, `BeaconR<raid leader>`. These are
-ordinary UCS channels and offer no privacy guarantee. A UCS-only peer on a relay-enabled server
-still sees the readable chat call. There is no bridge between the two marker transports.
-An existing listener on the same channel shares its slot. A different room, such as the default
-`HSAddons`, uses a separate slot. A zone change pauses delivery and drops old messages while retaining
-the room until the new roster is available. The per-server Add-on UCS setting, shared send allowance,
-channel slots and server chat policy apply.
-If UCS is disabled, full, unavailable or throttled, only the readable call goes out. Nothing retries it.
-
 The v1 body uses space-separated ASCII fields in this order. Version 1, scope (0 group or 1 raid), zone ID,
 instance ID, sender spawn ID, actor ID (0 for a point), NPC tag (0 for players and points), kind (0 through
 5 clockwise from Alert, 6 clears a camp), Y, X and Z. Coordinates have two decimal places. The receiver
-matches the relay or UCS sender to an in-zone player on the chosen roster, checks the zone and instance, and rejects
+matches the relay sender to an in-zone player on the chosen roster, checks the zone and instance, and rejects
 self echoes, ignored senders, invalid targets and malformed data. Actor marks follow the local spawn until
 despawn or identity change. An unresolved NPC initially shows its last known position. Its ID and tag (raw
 name, race and class) must match before it can be followed. A local incarnation never travels over the wire.

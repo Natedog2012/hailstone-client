@@ -848,8 +848,8 @@ Fog, weather, sky, EQG surfaces, lighting and spell particles are a look-and-fee
 - [x] **A feed that went back:** a signed manifest older than the newest one the feed showed before (`update/feed-seen.txt`) is reported, not called up to date (tests/updater_test.cpp). A feed frozen on one manifest is not detected, by choice: no re-signing schedule (docs/updater.md "A feed that went back").
 
 ### Group and raid pings
-- [x] Built-in Beacon wheel, bindings, per-character options, ignore handling and compatible UCS delivery.
-- [x] Offer OP_HailstonePing in the Lua encounter and test same-zone delivery and quiet UCS fallback.
+- [x] Built-in Beacon wheel, automatic group and raid audiences, bindings, per-character options and ignore handling.
+- [x] Use OP_HailstonePing for same-zone markers and keep readable chat calls on servers without the Lua relay.
 
 ### Add-ons (docs/addons.md)
 - [x] Per-server add-on UCS controls in Modern and Gamepad. A server extension can suggest a shared default of up to 1,000 sends per rolling minute. Off, fixed limits and the player's override lock take priority.

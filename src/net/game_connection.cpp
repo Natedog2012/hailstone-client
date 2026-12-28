@@ -487,8 +487,7 @@ void GameConnection::start(const WorldTicket& ticket) {
         handle_chat_server_event(event);
     }
     chat_server_.reset();
-    ping_relay_offered_ = ping_subscribed_ = false;
-    set_ping_sharing(false);
+    reset_ping_relay();
     addon_ucs_ = {};
     addon_ucs_sends_ = {};
     chat_server_info_.reset();
@@ -4453,8 +4452,7 @@ void GameConnection::disconnect() {
     pending_armor_dye_.reset();
     group_vitals_offered_ = false;
     clear_group_vitals();
-    ping_relay_offered_ = ping_subscribed_ = false;
-    set_ping_sharing(false);
+    reset_ping_relay();
     close_evolving_transfer();
     reset_fellowship();
     capture_bank();

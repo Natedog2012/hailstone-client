@@ -19,17 +19,17 @@ struct WorldState;
 
 namespace pings {
 
-// Beacon v1 uses these values on UCS. The first six kinds also give the wheel's clockwise order.
+// Beacon v1 wire values. The first six kinds also give the wheel's clockwise order.
 enum class Kind { Danger, Assist, Move, Mana, Regroup, Camp, Clear };
-enum class Scope { Group, Raid, Local }; // Local never goes on the wire.
+enum class Scope { Group = 0, Raid = 1 };
 inline constexpr std::array names{"Alert", "Assist", "Moving here", "Low mana", "Regroup", "Camp", "Clear camp"};
 constexpr const char* label(Kind k) { return names[static_cast<std::size_t>(k)]; }
-constexpr const char* channel(Scope s) { return s == Scope::Raid ? "Raid" : s == Scope::Group ? "Group" : "Local"; }
-// The saved option begins with Local. Keep the two older UCS wire values unchanged.
-constexpr Scope audience(int choice, bool grouped, bool raided) {
-    if (choice == 1 && grouped) return Scope::Group;
-    if (choice == 2 && raided) return Scope::Raid;
-    return Scope::Local;
+constexpr const char* channel(Scope s) { return s == Scope::Raid ? "Raid" : "Group"; }
+// The saved preference (0 Auto, 1 Group, 2 Raid) only matters when both rosters are active.
+constexpr std::optional<Scope> audience(int choice, bool grouped, bool raided) {
+    if (grouped && (!raided || choice == 1)) return Scope::Group;
+    if (raided) return Scope::Raid;
+    return std::nullopt;
 }
 
 using Point = glm::vec3; // Zone-file coordinates.
@@ -48,9 +48,8 @@ bool matches(const Ping& ping, const Spawn& spawn);
 bool ignored(std::string_view sender, const SocialState& social);
 std::string displayName(const Spawn& spawn);
 std::string callout(const Ping& ping, const Spawn* actor, std::uint32_t self);
-std::string teamChannel(const GroupState& group, const RaidState& raid);
 
-// The UCS envelope supplies the name, the body supplies the spawn ID. A channel alone proves no membership.
+// The relay supplies the name. Check it against the spawn ID in the body and the current roster.
 std::string encode(const Ping& ping, std::uint32_t sender);
 std::optional<Ping> decode(std::string_view sender, std::string_view payload, std::uint32_t zone,
                            std::uint32_t instance, const WorldState& world, const GroupState& group,
@@ -88,7 +87,7 @@ struct State {
         Budget limit;
     };
     std::array<Peer, 80> peers{};
-    std::array<Mark, 6> marks{}; // Three transient calls and one camp per audience.
+    std::array<Mark, 5> marks{}; // Three transient calls and one camp per audience.
     Time nextSound{};
 
     bool allowRemote(std::string_view sender, Time now);

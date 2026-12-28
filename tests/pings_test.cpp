@@ -40,9 +40,7 @@ struct Party {
         peer.name = "Lyra";
         group.add("Kael", 50, false, "");
         group.add("Lyra", 50, false, "");
-        group.leader = "Kael";
         raid.active = true;
-        raid.leader = "Lyra";
         game::RaidMember member;
         member.name = "Lyra";
         raid.add(member);
@@ -68,45 +66,20 @@ game::Spawn guard() {
 
 } // namespace
 
-TEST_CASE("pings stay local until the player selects an available audience") {
-    CHECK(audience(0, true, true) == Scope::Local);
-    CHECK(audience(1, false, true) == Scope::Local);
-    CHECK(audience(2, true, false) == Scope::Local);
-    CHECK(audience(3, true, true) == Scope::Local);
+TEST_CASE("pings use the available roster and default to raid when both are active") {
+    for (int choice : {0, 1, 2}) {
+        CAPTURE(choice);
+        CHECK_FALSE(audience(choice, false, false));
+        CHECK(audience(choice, true, false) == Scope::Group);
+        CHECK(audience(choice, false, true) == Scope::Raid);
+    }
+    CHECK(audience(0, true, true) == Scope::Raid);
     CHECK(audience(1, true, true) == Scope::Group);
     CHECK(audience(2, true, true) == Scope::Raid);
-
-    Ping camp{Kind::Camp, Scope::Local, 5, 9, 0, {1, 2, 3}, "Kael"};
-    CHECK(encode(camp, 12).empty());
-    CHECK_FALSE(Party{}.receive("1 2 5 9 88 0 0 5 2.00 1.00 3.00"));
-    State state;
-    REQUIRE(state.apply(camp, 0, 1));
-    state.leave(Scope::Group);
-    state.leave(Scope::Raid);
-    CHECK(state.camp(Scope::Local).present(2));
-    camp.kind = Kind::Clear;
-    CHECK(state.apply(camp, 0, 3));
-    CHECK_FALSE(state.camp(Scope::Local).present(4));
 }
 
-TEST_CASE("pings use the raid leader channel for both audiences while raided") {
+TEST_CASE("pings use the relay's numeric Beacon v1 body in loc order") {
     Party p;
-    CHECK(teamChannel(p.group, p.raid) == "BeaconRLyra");
-    p.raid.leader = "Other";
-    CHECK(teamChannel(p.group, p.raid) == "BeaconROther");
-    for (const auto* leader : {"", "NULL", "bad name", "bad,room", "123", "abcdefghijklmnopqr"}) {
-        p.raid.leader = leader;
-        CHECK(teamChannel(p.group, p.raid).empty());
-    }
-    p.raid.active = false;
-    CHECK(teamChannel(p.group, p.raid) == "BeaconGKael");
-    p.group.active = false;
-    CHECK(teamChannel(p.group, p.raid).empty());
-}
-
-TEST_CASE("pings interoperate with Beacon v1 and carry only numbers in loc order") {
-    Party p;
-    CHECK(net::kPingTopic == "beacon.ping");
     CHECK(net::from_wire(net::kOpHailstonePing) == net::Op::Unknown);
     Ping ping{Kind::Danger, Scope::Group, 5, 9, 0, {-10.25f, 20.5f, 3}, "never on the wire"};
     CHECK(encode(ping, 88) == ground);
@@ -133,7 +106,7 @@ TEST_CASE("pings interoperate with Beacon v1 and carry only numbers in loc order
     }
 }
 
-TEST_CASE("pings reject malformed and out of instance UCS messages") {
+TEST_CASE("pings reject malformed relay messages and calls from another instance") {
     Party p;
     for (std::size_t length = 0; length < attack.size(); ++length)
         CHECK_FALSE(p.receive(attack.substr(0, length)));
@@ -164,7 +137,7 @@ TEST_CASE("pings reject malformed and out of instance UCS messages") {
     }
 }
 
-TEST_CASE("pings bind the UCS sender to a current player in the requested audience") {
+TEST_CASE("pings bind the relay sender to a current player in the requested audience") {
     Party p;
     auto& peer = p.world.spawns.at(88);
     CHECK_FALSE(p.receive(ground, "Kael"));

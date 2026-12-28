@@ -2477,7 +2477,7 @@ local pings = (function()
 		local header = size >= 8 and packet:ReadInt32(0) == MAGIC and packet:ReadInt16(4) == VERSION
 		local action = header and packet:ReadInt16(6)
 		if size == 8 and (action == SUBSCRIBE or action == UNSUBSCRIBE) then
-			-- A switch back to Local must always take effect, even after rapid changes.
+			-- Leaving a group or disabling pings must always take effect, even after rapid changes.
 			-- Controls touch one entity variable, never walk a roster or send a reply.
 			local active = action == SUBSCRIBE and setting("enabled") ~= 0 and setting("pings") == 1
 			if (client:GetEntityVariable(SUBSCRIBED) == "1") ~= active then

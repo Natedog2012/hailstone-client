@@ -10,6 +10,27 @@
 using namespace hailstone;
 using game::pings::Kind;
 
+TEST_CASE("ping controls follow the roster and never appear solo") {
+    app::PingControl p;
+    CHECK_FALSE(p.show_bar(false));
+    p.set_roster(true, false);
+    CHECK(p.show_bar(false));
+    CHECK_FALSE(p.show_bar(true));
+    p.gesture = app::PingGesture{{100, 200}, 120};
+    p.set_roster(true, false);
+    CHECK(p.active());
+    p.set_roster(true, true);
+    CHECK_FALSE(p.active());
+    CHECK(p.show_bar(false));
+    p.set_roster(false, true);
+    CHECK(p.show_bar(false));
+    CHECK_FALSE(p.show_bar(true));
+    p.placing = Kind::Camp;
+    p.set_roster(false, false);
+    CHECK_FALSE(p.active());
+    CHECK_FALSE(p.show_bar(false));
+}
+
 TEST_CASE("ping wheel keeps the press target and defaults Low mana to self") {
     using app::PingAim;
     using app::PingControl;

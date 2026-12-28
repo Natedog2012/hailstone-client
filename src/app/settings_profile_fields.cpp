@@ -171,7 +171,7 @@ Group option_group(View section, View key, View value) {
         O::ShowBuffLimitUse, O::ShowSongTimer, O::ShowSongCounters, O::ShowSongLimitUse, O::LookSpring,
         O::MouseLook, O::MouseTurnZoom, O::MouseRightHanded, O::NewMailNotify, O::NewMailSound,
         O::TrackPets, O::TrackMercs, O::TrackAutoUpdate, O::InvWinLabels, O::ShowExtendedSpellData,
-        O::PingEnabled, O::PingMute, O::PingHideBar, O::PingRadius, // Only the player opts into sharing on this character.
+        O::PingEnabled, O::PingMute, O::PingHideBar, O::PingRadius, // Keep the preferred audience per character.
     };
     for (O id : allowed) {
         const auto& option = game::client_option_info(id);

@@ -34,7 +34,7 @@ inline auto fuzz_legacy_crest_profile(std::string_view text) {
     return app::nameplates::decode_legacy_crest_lua(text);
 }
 
-// The transport has already identified the UCS sender. Only the message body is untrusted here.
+// The zone relay supplies the sender. Exercise the untrusted marker body independently.
 inline auto fuzz_ping(std::string_view text) {
     struct Party {
         WorldState world;

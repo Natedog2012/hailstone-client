@@ -80,7 +80,7 @@ TEST_CASE("Settings profiles: Beacon preferences travel as alerts, ping bindings
     CHECK(has(fields, {G::Alerts, "Hailstone", "PingRadius", "93"}));
     CHECK(has(fields, {G::Keys, "", "KEYMAPPING_PING_WHEEL_1", "34"}));
     CHECK_FALSE(valid_profile_field({G::Alerts, "Hailstone", "PingRadius", "121"}, false));
-    // Importing another character's settings must never opt this one into sharing.
+    // Keep this character's preferred audience when importing another character's settings.
     CHECK_FALSE(valid_profile_field({G::Alerts, "Hailstone", "PingAudience", "1"}, false));
     CHECK_FALSE(valid_profile_field({G::Alerts, "Hailstone", "PingAudience", "1"}, true));
 }

@@ -3407,13 +3407,12 @@ public:
     std::string_view ucs_status(std::string_view channel = {}, bool joined_only = false) const;
     std::string_view ucs_send(std::string_view topic, std::string_view payload,
                               std::string_view channel = {}, bool joined_only = false); // empty on success
-    // Hailstone extension. A zone offer selects the relay. Only the UCS fallback needs a leader name.
+    // Hailstone extension. Subscribe only when the current zone offers a ping relay.
     struct PingMessage {
         std::string sender, payload;
     };
     // Select again after zoning, even for the same team.
-    void set_ping_sharing(bool enabled, std::string_view ucs_channel = {});
-    bool using_ping_relay() const { return ping_relay_offered_ && ping_sharing_ && !ping_paused_; }
+    void set_ping_sharing(bool enabled);
     std::string_view ping_status() const;
     std::string_view send_ping(std::string_view payload); // empty on success, never retries a rejected send
     std::optional<PingMessage> poll_ping();
@@ -4297,16 +4296,15 @@ private:
     void numbered_channel(int n, const std::string& text);
     void update_chat_server();
     void update_addon_ucs();
-    void offer_ping_relay(bool offered);
-    void sync_ping_subscription();
-    void handle_ping_relay(const AppPacket& p);
-    void queue_ping(std::string_view sender, std::string_view payload);
     bool receive_addon_ucs(const struct ChatServerEvent& e);
     bool addon_ucs_joined(std::string_view channel) const;
     bool addon_ucs_selected(std::string_view channel, bool automatic = false) const;
     void addon_ucs_list(std::string_view list);
     void handle_chat_server_event(const struct ChatServerEvent& e);
     void reset_social_for_zone();
+    void reset_ping_relay();
+    void offer_ping_relay(bool offered);
+    void handle_ping_relay(const AppPacket& p);
     std::string target_name_or(const std::string& args) const;
     // PvP rule set 4 and PlayerZoneClient::NotOnSameDeity(local player, spawn, no spell): the guild (12244), raid
     // (395) and group (12271) invitations refuse the other deity team.
@@ -5042,11 +5040,6 @@ private:
     std::unique_ptr<ChatServer> chat_server_;
     std::optional<ChatServerInfo> chat_server_info_; // OP_SetChatServer2, until the zone is up
     bool chat_server_refresh_requested_ = false;
-    // A UCS reconnect must not discard a relay message or its zone subscription.
-    std::deque<PingMessage> ping_inbox_;
-    std::string ping_channel_;
-    bool ping_sharing_ = false, ping_relay_offered_ = false, ping_subscribed_ = false;
-    bool ping_paused_ = false; // retain membership until the new zone's roster confirms the audience
     struct AddonUcs {
         struct Room {
             enum class State { Joining, Managed, Leaving, Unavailable };
@@ -5062,7 +5055,7 @@ private:
         int received = 0;
     } addon_ucs_;
     AddonUcsSettings addon_ucs_settings_;
-    // Keep named and numbered sends together across UCS reconnects. Only add-ons and native pings
+    // Keep named and numbered sends together across UCS reconnects. Only add-ons
     // are throttled. At limit N, the Nth newest send must be at least a minute old.
     struct AddonUcsSends {
         std::array<std::int64_t, kMaxAddonUcsPerMinute> expiries{};
@@ -5588,6 +5581,8 @@ private:
     game::GroupState group_;
     game::RecentTeammates recent_teammates_;
     GroupVitals group_vitals_;
+    std::deque<PingMessage> ping_inbox_;
+    bool ping_sharing_ = false, ping_relay_offered_ = false, ping_subscribed_ = false;
     bool group_vitals_offered_ = false;
     bool group_vitals_waiting_ = false;
     std::optional<std::int64_t> group_vitals_requested_ms_, group_vitals_received_ms_;

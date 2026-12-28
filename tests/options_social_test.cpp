@@ -453,7 +453,7 @@ TEST_CASE("mock server: Beacon settings start enabled and persist only for their
         const auto& prefs = rig.conn.client_options();
         CHECK(prefs.get(O::PingEnabled) == 1);
         CHECK(prefs.get(O::PingMute) == 0);
-        CHECK(prefs.get(O::PingHideBar) == 1);
+        CHECK(prefs.get(O::PingHideBar) == 0);
         CHECK(prefs.get(O::PingAudience) == 0);
         CHECK(prefs.get(O::PingRadius) == 82);
         rig.conn.change_client_option(O::PingRadius, 0);
@@ -461,7 +461,7 @@ TEST_CASE("mock server: Beacon settings start enabled and persist only for their
         rig.conn.change_client_option(O::PingRadius, 121);
         rig.conn.change_client_option(O::PingEnabled, 0);
         rig.conn.change_client_option(O::PingMute, 1);
-        rig.conn.change_client_option(O::PingHideBar, 0);
+        rig.conn.change_client_option(O::PingHideBar, 1);
         rig.conn.change_client_option(O::PingAudience, 2);
     }
     {
@@ -478,7 +478,7 @@ TEST_CASE("mock server: Beacon settings start enabled and persist only for their
         REQUIRE(rig.to_zone());
         CHECK_FALSE(rig.conn.client_option(O::PingEnabled));
         CHECK(rig.conn.client_option(O::PingMute));
-        CHECK_FALSE(rig.conn.client_option(O::PingHideBar));
+        CHECK(rig.conn.client_option(O::PingHideBar));
         CHECK(rig.conn.client_options().get(O::PingAudience) == 2);
         CHECK(rig.conn.client_options().get(O::PingRadius) == 120);
     }

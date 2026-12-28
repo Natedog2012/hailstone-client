@@ -116,15 +116,7 @@ std::string callout(const Ping& ping, const Spawn* actor, std::uint32_t self) {
     return line + std::format(" @ {:.2f}, {:.2f}, {:.2f}", ping.point.y, ping.point.x, ping.point.z);
 }
 
-std::string teamChannel(const GroupState& group, const RaidState& raid) {
-    // All parties in a raid share the transport. The scope on each call still selects its own roster.
-    if (!raid.active && !group.active) return {};
-    const auto& name = raid.active ? raid.leader : group.leader;
-    if (name.empty() || name.size() > 17 || name == "NULL" || !std::all_of(name.begin(), name.end(), letter)) return {};
-    return std::string(raid.active ? "BeaconR" : "BeaconG") + name;
-}
-
-// UCS v1: version scope zone instance sender actor npcTag kind Y X Z. Never encode a name or local incarnation.
+// Beacon v1: version scope zone instance sender actor npcTag kind Y X Z. Never encode a name or local incarnation.
 std::string encode(const Ping& ping, std::uint32_t sender) {
     if (!sender || !validPing(ping)) return {};
     return std::format("1 {} {} {} {} {} {} {} {:.2f} {:.2f} {:.2f}", static_cast<int>(ping.scope), ping.zone,

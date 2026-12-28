@@ -41,8 +41,8 @@ struct PingGesture {
 struct PingControl {
     game::pings::State state;
     std::uint32_t epoch{}, player{};
-    bool grouped{}, raided{}, sharing{};
-    std::string leader, feed, sender, notice;
+    bool grouped{}, raided{};
+    std::string feed, sender, notice;
     game::pings::Time feed_until{}, notice_until{};
     game::pings::Kind color{};
     game::pings::Scope feed_scope{};
@@ -55,6 +55,17 @@ struct PingControl {
     std::optional<glm::vec3> preview;
 
     bool active() const { return wheel || placing.has_value() || gesture.has_value(); }
+    bool show_bar(bool hidden) const { return !hidden && (grouped || raided); }
+    // Never redirect a held gesture to a new audience when joining or leaving a raid.
+    void set_roster(bool group, bool raid) {
+        if (grouped == group && raided == raid) return;
+        cancel();
+        grouped = group;
+        raided = raid;
+        if (!group) state.leave(game::pings::Scope::Group);
+        if (!raid) state.leave(game::pings::Scope::Raid);
+        if (feed_scope == game::pings::Scope::Raid ? !raid : !group) feed_until = 0;
+    }
     // A slash command can finish a wheel opened before the current selection changed.
     PingTarget selection(PingTarget current) const { return wheel ? target : current; }
     static PingAim resolve(PingAim mode, game::pings::Kind kind, bool selected) {

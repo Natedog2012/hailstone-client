@@ -2159,7 +2159,7 @@ private:
     PingTarget ping_at_cursor(bool ground_only, bool fallback);
     void choose_ping(game::pings::Kind kind, PingAim aim);
     void send_ping(game::pings::Kind kind, PingTarget target);
-    void show_ping(const game::pings::Ping& ping, std::string_view delivery = {});
+    void show_ping(const game::pings::Ping& ping);
     void draw_ping_controls();
     void draw_ping_markers(const glm::mat4& view_proj);
     void add_ping_rings(render::TargetRingBatch& batch) const;
