@@ -45,11 +45,11 @@ void ClientApp::update_gamepad(float dt) {
     // Menu mode lasts while a window that asked for the pad is open (the last gamepad window closing ends it). A mouse
     // click elsewhere takes ImGui's focus away from it but not the pad: its next button gives it the focus back.
     if (active && gp.mode() == PadMode::Menu) {
-        const bool open = ui_.pad_window_open();
+        const bool open = camp_prompt_.open() || ui_.pad_window_open();
         pad_menu_idle_ = open || ui_.window_focus_pending() ? 0 : pad_menu_idle_ + 1;
         if (pad_menu_idle_ > 2) gp.set_mode(PadMode::Game);
         // A client-owned confirmation above the pack (Empty Trash) needs the next pad press itself.
-        else if (open && !ui_host_.client_confirm && !ui_.pad_window_focused() &&
+        else if (open && !ui_host_.client_confirm && !camp_prompt_.open() && !ui_.pad_window_focused() &&
                  std::any_of(pad.pressed.begin(), pad.pressed.end(), [](bool b) { return b; }))
             ui_.refocus_pad_window();
     } else {
@@ -63,7 +63,10 @@ void ClientApp::update_gamepad(float dt) {
     if (in_world && conn_->interface_locked() && gp.mode() != PadMode::Game &&
         !(gp.mode() == PadMode::Menu && pad_chat_window(ui_.pad_focus_window())))
         gp.set_mode(PadMode::Game);
-    if (in_world && active && !conn_->interface_locked() && conn_->placement().active() &&
+    if (in_world && active && !conn_->interface_locked() && camp_prompt_.open()) {
+        // A hotkey can open the question without a menu. The pack must also leave B to the question.
+        gp.set_mode(PadMode::Menu);
+    } else if (in_world && active && !conn_->interface_locked() && conn_->placement().active() &&
         !pad.is_down(PadButton::A) &&
         (gp.mode() == PadMode::Menu || (gp.mode() == PadMode::Game && pad.was_released(PadButton::A)))) {
         // Release the A that chose Place before it becomes the placement cursor's click.

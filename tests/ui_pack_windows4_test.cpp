@@ -3034,11 +3034,14 @@ TEST_CASE("UI packs (modern): Options global search edits settings and finds nat
     Session s(dir, "modern");
     s.host.actions = &actions;
     std::vector<int> volume_writes;
+    int temporary_item_warning = 1;
     s.host.find_option = [&](std::string_view name) -> std::optional<int> {
+        if (name == "temporary_item_warning") return temporary_item_warning;
         return name == "master" && !volume_writes.empty() ? volume_writes.back() : 0;
     };
     s.host.set_option = [&](std::string_view name, int value) {
         if (name == "master") volume_writes.push_back(value);
+        if (name == "temporary_item_warning") temporary_item_warning = value;
     };
     REQUIRE(s.lua.set_setting("options.section", "Graphics"));
     lua_State* L = s.lua.state();
@@ -3095,6 +3098,10 @@ TEST_CASE("UI packs (modern): Options global search edits settings and finds nat
             return pressed
         end
         ui.Checkbox = function(label, ...)
+            if toggleWarning and label == "##temporary_item_warning" then
+                toggleWarning = false
+                return not check(label, ...), true
+            end
             if label == "##show_invis_undead" or label == "##show_buff_timer" or label == "##use_tell_windows"
                 or label == "Hide chat lines by text##textfilters" then oldControls[label] = true end
             return check(label, ...)
@@ -3147,6 +3154,13 @@ TEST_CASE("UI packs (modern): Options global search edits settings and finds nat
         assert(not labels["Field of View"])
     )lua");
     CHECK(volume_writes == std::vector<int>{53});
+    run("toggleWarning = true");
+    search("temporary item warning");
+    run(R"lua(assert(headings["Items"] and labels["Temporary Item Warning"]))lua");
+    CHECK(temporary_item_warning == 0);
+    run("toggleWarning = true");
+    s.frames(2);
+    CHECK(temporary_item_warning == 1);
     search("wood elf");
     run(R"lua(assert(labels["Wood Elf Male"] and labels["Wood Elf Female"]))lua");
     search("new models");

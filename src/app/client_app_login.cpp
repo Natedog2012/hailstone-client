@@ -1029,6 +1029,10 @@ void ClientApp::start_game(const net::WorldTicket& ticket) {
     conn_ = std::make_unique<net::GameConnection>(game_, copts);
     conn_->set_addon_ucs_settings(server_profile_.addon_ucs);
     ui_host_.conn = conn_.get(); // the last connection is gone
+    // --bench ends unattended. Headless boxes also keep the ordinary connection path.
+    if (!opts_.bench_frames) conn_->set_camp_warning_handler([this](std::uint32_t kind) {
+        return camp_prompt_.request(conn_->inventory(), kind, config_.get_bool("game.temporary_item_warning", true));
+    });
     conn_->set_trader_stall_probe([this] {
         if (screen_ != Screen::InGame || !player_ready_ || !collision_ || !world_objects_ ||
             conn_->eye_id() || local_body_movement_ || riding_id_ || movement_.standing_on()) return false;
@@ -1154,8 +1158,10 @@ void ClientApp::window_close_request() {
     }
     if (screen_ == Screen::InGame && conn_ && !link_death_since_) {
         log::info("window close request in game: /camp desktop");
+        if (camp_prompt_.open()) return; // leave an earlier request's destination alone
         conn_->camp_command("desktop");
-        close_camp_.camped(); // a zone change that ends this camp camps again (app/close_camp.h)
+        if (camp_prompt_.open()) camp_prompt_.mark_window_close();
+        else close_camp_.camped(); // a zone change that ends this camp camps again (app/close_camp.h)
         return;
     }
     if ((screen_ == Screen::Characters || screen_ == Screen::Create) && conn_) conn_->quit_character_select();

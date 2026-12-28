@@ -933,10 +933,11 @@ local PAGES = {
   end },
   { "Game", function()
     local rows = {}
-    -- A third field true marks a Hailstone extension (Modern's tooltip for it starts "Hailstone:"): the tag after its
-    -- label.
+    -- The third field marks a Hailstone extension. The optional fourth is a tooltip.
     for _, o in ipairs({ { "Anonymous", "anonymous" }, { "Roleplaying", "roleplaying" }, { "Show my helm", "show_helm" },
         { "Autosplit coin", "loot_autosplit" }, { "Guild invites", "guild_invites" }, { "Confirm Loot All", "loot_all_confirm" },
+        { "Temporary item warning", "temporary_item_warning", true,
+          "Hailstone: when you camp, show the temporary items you carry that may disappear while you're offline." },
         { "Fast item destroy", "fast_item_destroy" }, { "Pet window pops up", "pet_window_popup" },
         { "Auto-duck", "allow_auto_duck" }, { "Auto-stand", "allow_auto_stand" },
         { "Ride while illusioned", "illusion_mounts", true },
@@ -961,7 +962,7 @@ local PAGES = {
         x[2], x[3], x.disabled = "Disabled on this server", nil, true
       end
       if x then
-        x.ext = o[3] == true
+        x.ext, x.tip = o[3] == true, o[4]
         rows[#rows + 1] = x
     end
     end

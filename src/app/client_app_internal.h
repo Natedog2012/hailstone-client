@@ -53,6 +53,7 @@
 #include "app/client_app.h"
 #include "app/chat_bubble_feed.h"
 #include "app/chat_bubble_renderer.h"
+#include "app/camp_prompt.h"
 #include "app/close_camp.h"
 #include "app/login_token_session.h"
 #include "app/input_script.h"
@@ -2646,6 +2647,7 @@ private:
     bool quit_ = false;
     bool close_pending_ = false; // a window close request held through a loading screen
     CloseCamp close_camp_;       // a window close request's camp, made again when a zone change ended it
+    CampPrompt camp_prompt_;
 
     Screen screen_ = Screen::Login;
     // Where the player is, on a profiler's timeline: told at each frame's start, so that a section begins with a frame.

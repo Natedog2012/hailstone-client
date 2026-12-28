@@ -1802,6 +1802,18 @@ Tests: `tests/hover_respawn_test.cpp`, `tests/player_placement_test.cpp`; protoc
 
 #### Camp
 
+Hailstone adds an optional warning before a player camps, including a camp to the server list or desktop.
+It is on by default for each character (`game.temporary_item_warning` in hailstone.ini). A windowed client
+checks equipment, general slots, bag contents, socketed augments and the cursor for the server's
+Temporary flag (`no_rent == 0`). Each flagged item gets its own row, even in a permanent bag or
+socketed in a permanent item. Bank storage is excluded. The server decides whether and when anything expires.
+
+With a match, the client waits before sitting, saving or sending OP_Camp. **Stay in game**, Escape or closing
+the question abandons the request. **Camp anyway** checks eligibility again and keeps the original destination.
+This works with Fast Camp too. With no matches or the warning off, camping starts as usual. Closing a game
+window, including through the launcher, can also ask the question. Headless boxes and automatic benchmark exits
+have no question.
+
 /camp sits, sends OP_Camp and prints 12293, then 12684 every 5 s. It ignores an open trade.
 
 - A second /camp or a position change (Stand, the sit key, moving forward while sitting) cancels it (12290). Any

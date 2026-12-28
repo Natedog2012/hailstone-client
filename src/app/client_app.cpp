@@ -439,8 +439,11 @@ int ClientApp::run() {
         // Presentation hiding is local to play. Loading and pregame screens remain usable, and returning to
         // character selection/login starts with the interface visible again.
         if (screen_ != Screen::InGame && screen_ != Screen::Loading) ui_hidden_ = false;
+        if (camp_prompt_.open() && (!conn_ || screen_ != Screen::InGame || conn_->state() != net::ConnectionState::InZone ||
+                                    conn_->zone_change_pending() || conn_->player_status().dead || conn_->link_death()))
+            camp_prompt_.dismiss();
         ui_.set_visible(ui_shown(ui_hidden_, screen_ == Screen::InGame, zone_settling(),
-                                 ui_hidden_ && automation_ && automation_->plugin_consent().has_value()));
+                                 camp_prompt_.open() || (ui_hidden_ && automation_ && automation_->plugin_consent().has_value())));
         // The gamepad before the UI frame: its mode decides what ImGui gets from it (docs/gamepad.md).
         update_gamepad(dt);
         // /safelock: the windows get no mouse while the interface is locked (__ProcessMouseEvents).
@@ -460,7 +463,7 @@ int ClientApp::run() {
         cache_in.in_game = screen_ == Screen::InGame && player_ready_;
         cache_in.settling = zone_settling();
         // The capture must be renewed by its window every frame, even with a capped HUD refresh rate.
-        cache_in.modal = ui_host_.client_confirm || (automation_ && automation_->plugin_consent().has_value()) ||
+        cache_in.modal = camp_prompt_.open() || ui_host_.client_confirm || (automation_ && automation_->plugin_consent().has_value()) ||
                          (actions_ui_ && actions_ui_->diagnostic_capture_active());
         cache_in.cache_supported = display_.hud_cache_supported();
         const bool cached_hud = hud_cache_used(cache_in);
@@ -706,6 +709,16 @@ int ClientApp::run() {
         if (draw_hud && automation_ && ui_.visible()) automation_->imgui(game_view_.dev_windows);
         lap.mark("plugins and scripts imgui", "client questions, input script");
         if (draw_hud && ui_.visible()) addon_policy_window();
+        if (draw_hud && camp_prompt_.open() && conn_ && !ui_host_.client_confirm && !zone_settling()) {
+            const bool enabled = config_.get_bool("game.temporary_item_warning", true);
+            bool choice = enabled;
+            const auto answer = camp_prompt_.draw(conn_->inventory(), ui_textures_.get(), choice);
+            if (enabled != choice) set_option_value("temporary_item_warning", choice);
+            if (answer) {
+                conn_->confirm_camp(answer->kind);
+                if (answer->window_close && conn_->state() == net::ConnectionState::Camping) close_camp_.camped();
+            }
+        }
         // A permanent action asked under an interface Hailstone does not ship: the client's own question, drawn
         // whether or not the interface draws ConfirmationDialogBox (UiHost::client_confirm).
         if (draw_hud) draw_client_confirm(ui_host_);

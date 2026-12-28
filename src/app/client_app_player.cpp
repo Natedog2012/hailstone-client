@@ -59,7 +59,7 @@ void ClientApp::update_mouse_look() {
         if (right_pressed) world_placement_right_held_ = in.right_button;
         if (!world_placement_input_allowed()) {
             automation_->world_placement_cancel();
-        } else if ((in.was_pressed(platform::Key::Escape) && !actions_ui_->diagnostic_capture_active()) ||
+        } else if ((in.was_pressed(platform::Key::Escape) && !camp_prompt_.open() && !actions_ui_->diagnostic_capture_active()) ||
                    (right_pressed && !ui_.wants_mouse())) {
             automation_->world_placement_player_cancel();
         } else {
@@ -572,8 +572,9 @@ void ClientApp::update_player(float dt) {
     // Behind the loading screen (zone_settle_) the keys and the pad do not reach the world.
     bool keys = !ui_.wants_keyboard() && !zone_settling();
     const auto& in = window_.input();
-    const bool placement_escape = in.was_pressed(platform::Key::Escape) && !actions_ui_->diagnostic_capture_active() && automation_ &&
-                                  automation_->world_placement_aiming();
+    // Escape answers the camp question before it can cancel placement or reach the world keys.
+    const bool consume_escape = in.was_pressed(platform::Key::Escape) && (camp_prompt_.open() ||
+        (!actions_ui_->diagnostic_capture_active() && automation_ && automation_->world_placement_aiming()));
     update_mouse_look();
 
     // The original's movement commands (default keys: CMD_FORWARD W, CMD_BACK
@@ -588,7 +589,7 @@ void ClientApp::update_player(float dt) {
     drive_pick_test(mk);
     // The key map's commands (KeypressHandler::HandleKeyDown / HandleKeyUp): movement is held while its key is
     // down; the rest acts once (key_command).
-    if (placement_escape) {
+    if (consume_escape) {
         auto input = in;
         std::erase_if(input.key_events, [](const auto& event) { return event.down && event.code == 0x01; });
         key_events_ = actions_ui_->process_keys(input, keys);

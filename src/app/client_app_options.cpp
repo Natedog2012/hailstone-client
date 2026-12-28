@@ -840,6 +840,7 @@ std::optional<int> ClientApp::option_value(std::string_view o) const {
     // player to the target as the original does (net::GameConnection::set_face_on_attack).
     if (o == "face_on_attack") return config_.get_bool("combat.face_on_attack", true) ? 1 : 0;
     if (o == "red_con_attack_guard") return config_.get_bool("combat.red_con_attack_guard", false) ? 1 : 0;
+    if (o == "temporary_item_warning") return config_.get_bool("game.temporary_item_warning", true) ? 1 : 0;
     // Hailstone: a camp logs out at once unless the server blocks it (app/fast_camp_option.h), off by default.
     if (auto v = app::fast_camp_option(config_, conn_.get(), o)) return v;
     if (o == "clip_plane") return opts_.clip_plane;
@@ -1017,6 +1018,11 @@ void ClientApp::set_option_value(std::string_view o, int v) {
     }
     if (o == "red_con_attack_guard") {
         config_.set_bool("combat.red_con_attack_guard", v != 0);
+        save_config_soon();
+        return;
+    }
+    if (o == "temporary_item_warning") {
+        config_.set_bool("game.temporary_item_warning", v != 0);
         save_config_soon();
         return;
     }

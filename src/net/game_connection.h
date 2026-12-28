@@ -3449,6 +3449,12 @@ public:
     // Cmd_camp @0x4e8b80: CanUseCommandNow, then the kind from the argument's first four letters, case ignored:
     // eqstr 13258 "desk" 1 (the desktop), 13259 "server" 2 (the server list), else 0 (character select).
     void camp_command(const std::string& args);
+    // Hailstone: the UI can defer a camp before sitting or saving by returning true. It owns the pending
+    // destination until it dismisses the warning or calls confirm_camp in the same zone.
+    void set_camp_warning_handler(std::function<bool(std::uint32_t)> handler) {
+        camp_warning_handler_ = std::move(handler);
+    }
+    void confirm_camp(std::uint32_t kind);
     // Hailstone (option fast_camp, off by default; docs/mechanics.md): the camp's OP_Logout goes at once instead of
     // after the 30 s. A stock EQEmu zone ends the camp properly only when its own 29 s timer has run (or for a GM);
     // a logout before that leaves the character link dead in the zone for Zone:ClientLinkdeadMS (90 s by default).
@@ -4337,6 +4343,7 @@ private:
     void handle_death(const Death& d);
     void handle_zone_to_bind(const AppPacket& p);
     bool riding_in_motion() const;
+    void request_camp(std::uint32_t kind, bool confirmed);
     void cancel_camp(std::uint32_t eqstr);
     // Save @0x52ae60 (OP_Save, `kind` its third argument) and SavePCForce @0x51d4d0 with argument 0
     // (OP_SaveOnZoneReq): the PC's position, armour, actors, minutes played and air supply (SaveRequest).
@@ -5583,6 +5590,7 @@ private:
     // RefreshPetState's has-pet test after PetID changes: when a pet comes, ReissueToggledPetCommands.
     void update_pet_presence();
 
+    std::function<bool(std::uint32_t)> camp_warning_handler_;
     std::chrono::steady_clock::time_point camp_started_{};
     bool camp_client_fast_camp_blocked_ = false;
     int camp_notices_ = 0;          // 12684 lines shown (one per 5 s)
