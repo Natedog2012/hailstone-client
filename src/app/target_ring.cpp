@@ -68,7 +68,7 @@ void ClientApp::add_target_rings(render::TargetRingBatch& batch, double seconds)
                 game::con_level(spawn, conn_->player_status().level, conn_->pvp_rules()))) {
             auto ring = ring_at(spawn);
             const auto style = game::apply_ring_colors(target_indicator().styles[static_cast<std::size_t>(*section)],
-                                                       *section, ring_colors_);
+                                                       *section, ring_colors_, game::accessibility());
             if (spawn.id != ring_target_) {
                 ring_target_ = spawn.id;
                 ring_target_since_ = seconds;
@@ -79,6 +79,7 @@ void ClientApp::add_target_rings(render::TargetRingBatch& batch, double seconds)
             const auto look = game::target_ring_look(ring.radius, seconds, seconds - ring_target_since_, attacking,
                                                      ring_cues_);
             ring.color = glm::vec4(style.red, style.green, style.blue, style.alpha) / 255.0f;
+            ring.pattern = style.pattern;
             ring.width = look.width;
             ring.spin = ring_spin_;
             ring.pulse = look.pulse;

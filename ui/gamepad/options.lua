@@ -811,10 +811,10 @@ local PAGES = {
     end
     do -- Hailstone's accessibility options (game/accessibility.h; docs/dev-ui.md "Accessibility")
       local modes = API.settings.OptionChoices("colour_vision")
-      local cv = modes and #modes > 0 and optionRow("Colour vision", "colour_vision", modes) or nil
+      local cv = modes and #modes > 0 and optionRow("Color vision", "colour_vision", modes) or nil
       if cv then
         local set = cv[3]
-        cv[3] = function(dir) -- every window's theme lays the mode's colours over the palette (lib/theme.lua T.frame)
+        cv[3] = function(dir) -- every window's theme lays the mode's colors over the palette (lib/theme.lua T.frame)
           set(dir)
           ui_colour_vision_gen = (ui_colour_vision_gen or 0) + 1
         end
@@ -823,6 +823,10 @@ local PAGES = {
       local sizes, names = { 0, 10, 11, 12, 13, 14, 16, 18, 20, 24 }, {}
       for i, v in ipairs(sizes) do names[i] = v == 0 and "Off" or (v .. " pt") end
       local list = table.pack(optionRow("Con labels", "con_labels", "bool"),
+        optionRow("Color vision: chat colors", "vision_chat", "bool"),
+        optionRow("Color vision: ring colors", "vision_ring", "bool"),
+        optionRow("Color vision: patterns", "vision_patterns", "bool"),
+        optionRow("Color vision: symbols", "vision_symbols", "bool"),
         optionRow("Minimum text size", "min_text_size", names, sizes),
         optionRow("Screen effects", "screen_effects", { 0, 100, 10, " %" }))
       for i = 1, list.n do if list[i] then rows[#rows + 1] = list[i] end end

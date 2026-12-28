@@ -1010,8 +1010,8 @@ The lists below name only what is still missing (checked against the registered 
   - [x] A minimum text size: the UI and plate fonts, the Lua bridge's font calls and `ui.DrawText`.
   - [x] Screen Effects: the lightning flash, OP_CameraEffect's shake, the drunken field-of-view warp.
   - [x] Apply minimum text size to map labels and their on-screen measurements.
-  - [ ] Chat channel colours: they are the player's user colours (Options > Colors); a colour-blind-safe preset for
-    them, and the target ring's con colours (its own colour pickers).
+  - [x] Opt-in color presets for raid, group, tells, guild and the target ring. The player's own colors survive.
+    Ring and meter patterns, status symbols and chat channel tags can be switched separately from the colors.
   - [x] Con Labels on nameplates and extended target rows in both packs.
   - [ ] The drunkenness first-person switch and the knockout overhead view under Screen Effects (left as the game has
     them: camera changes, not flashes).

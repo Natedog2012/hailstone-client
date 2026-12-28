@@ -139,7 +139,7 @@ TEST_CASE("Accessibility: the options load, store, clamp, and default to the old
     CHECK(game::set_accessibility_option(a, "colour_vision", 2));
     CHECK(game::accessibility_option(a, "colour_vision") == 2);
     CHECK(game::set_accessibility_option(a, "colour_vision", 9));
-    CHECK(game::accessibility_option(a, "colour_vision") == 3);
+    CHECK(game::accessibility_option(a, "colour_vision") == 4);
     CHECK(game::set_accessibility_option(a, "min_text_size", 0));
     CHECK(game::accessibility_option(a, "min_text_size") == 0);
     CHECK(game::set_accessibility_option(a, "min_text_size", 40));
@@ -153,7 +153,7 @@ TEST_CASE("Accessibility: the options load, store, clamp, and default to the old
 
     Config out;
     game::store_accessibility(a, out);
-    CHECK(out.get_string("accessibility.colour_vision") == "tritanopia");
+    CHECK(out.get_string("accessibility.colour_vision") == "high_contrast");
     const game::Accessibility back = game::load_accessibility(out);
     CHECK(back.colour_vision == a.colour_vision);
     CHECK(back.min_text_size == a.min_text_size);
@@ -163,6 +163,33 @@ TEST_CASE("Accessibility: the options load, store, clamp, and default to the old
     // The player's, so every character shares them (docs/layout.md "Shared keys").
     CHECK(Config::is_shared_key("accessibility.colour_vision"));
     CHECK(Config::is_shared_key("accessibility.min_text_size"));
+}
+
+TEST_CASE("Accessibility: new vision aids are gated by the preset and respect existing palettes") {
+    Config config;
+    game::Accessibility options = game::load_accessibility(config);
+    CHECK(options.colour_vision == game::ColourVision::Off);
+    config.set("accessibility.colour_vision", "deuteranopia");
+    const auto legacy = game::load_accessibility(config);
+    CHECK(legacy.colour_vision == game::ColourVision::Deuteranopia);
+    for (const auto key : {"vision_chat", "vision_ring", "vision_patterns", "vision_symbols"}) {
+        CHECK(game::accessibility_option(legacy, key) == 0);
+        CHECK(game::accessibility_option(options, key) == 1);
+        REQUIRE(game::set_accessibility_option(options, key, 0));
+        CHECK(options.colour_vision == game::ColourVision::Off);
+        game::store_accessibility(options, config);
+        CHECK(game::accessibility_option(game::load_accessibility(config), key) == 0);
+        CHECK(Config::is_shared_key(std::string("accessibility.") + key));
+        REQUIRE(game::set_accessibility_option(options, key, 1));
+    }
+    REQUIRE(game::set_accessibility_option(options, "colour_vision", 4));
+    game::store_accessibility(options, config);
+    const auto active = game::load_accessibility(config);
+    CHECK(active.colour_vision == game::ColourVision::HighContrast);
+    CHECK(active.vision_chat);
+    CHECK(active.vision_ring);
+    CHECK(active.vision_patterns);
+    CHECK(active.vision_symbols);
 }
 
 TEST_CASE("Accessibility: Screen Effects scales the shake, the flash and the warp") {
