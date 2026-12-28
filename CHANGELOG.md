@@ -2,6 +2,7 @@
 
 ## Unreleased
 - Choose **Commands**, **Compact** or **Pack view** under **Options > Interface > Pet layout** in Modern and Gamepad. **Stock** remains the default. The new layouts keep your pet button assignments and ask before dismissing a pet.
+- Modern's three pet dashboards now use a smaller header by default. Choose **Show banner** from the pet window's **...** menu to restore the larger illustrated version.
 - Save and share selected character settings with `/settingsprofiles`. Compare another character's settings, copy individual values or groups, preview a share code, and undo the last apply. Optional triggers can ask on login or group and raid changes, or apply approved audio and visual settings automatically.
 - Zooming the camera behind your character with the mouse wheel is smooth instead of jumping at each notch, and the steps are finer up close.
 - Flags on poles ripple in the wind (modern lighting): the Plane of Knowledge's rooftop flags and those of some other zones, harder and faster in a storm. Banners and flags that hang from a bar sway from their top edge, as far as the wall behind them allows; indoors they barely stir. Many that the game's files hold still move too, such as Karnor's Castle's flags, the Halls of Honor's banners and most banners of the newer zones (Dranik, Erillion, the rebuilt East Freeport). Flag Movement, Flag Speed, Banner Movement and Banner Speed (Options, Advanced rendering) set how far and how fast, 0 to 200 %.

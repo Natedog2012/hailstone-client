@@ -1608,6 +1608,35 @@ TEST_CASE("Modern Pet: dashboard layouts share the pet and keep the stock window
     const auto stock = draw("");
     CHECK(stock.x == doctest::Approx(240));
     CHECK(r.run("return hits['##Pet0_Button'] and not hits['##PetCommand_attack']") == "true");
+    REQUIRE(r.run(R"lua(
+      local picker = dofile('lib/pet_layout.lua')
+      function toggleBanner()
+        local item = ui.MenuItem
+        ui.MenuItem = function(label) return label == 'Show banner' end
+        picker.BannerMenu()
+        ui.MenuItem = item
+        return ui.GetSetting('pet.dashboard.portrait')
+      end
+      return true
+    )lua") == "true");
+    for (std::string_view layout : {"Commands", "Compact", "Pack"}) {
+        INFO(layout);
+        const auto small = draw(layout);
+        CHECK(r.run(R"lua(
+          return hits['##pethp'] and hits['##petfold'] and hits['##petMoreButton']
+            and hits['##PetCommand_attack'] and hits['##PetCommand_back']
+            and labels['Fixture Pet'] and labels['80%'] and labels['Fixture Target'] and labels['36%']
+        )lua") == "true");
+        REQUIRE(r.run("return toggleBanner()") == "1");
+        const auto banner = draw("");
+        CHECK(banner.y >= small.y + 30);
+        CHECK(banner.x > small.x);
+        REQUIRE(r.run("return toggleBanner()") == "0");
+        const auto restored = draw("");
+        CHECK(restored.x == small.x);
+        CHECK(restored.y == small.y);
+    }
+    CHECK(draw("Stock").y == stock.y);
     // Pick the new layout through the same combo that Options uses, without closing the HUD.
     REQUIRE(r.run(R"lua(
       local picker = dofile('lib/pet_layout.lua')

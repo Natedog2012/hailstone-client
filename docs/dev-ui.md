@@ -845,8 +845,11 @@ Each entry names the window and what is particular to it; the `hs.*` calls behin
   - On Modern the arrow folds the commands down to Attack and Back off. **...** includes the remaining
     commands and asks before dismissing a pet. Unavailable commands are dimmed. A command already assigned
     to a Stock button can be dragged onto a hotbar. Switch to Stock to change the assignments.
-    Right-click the frame to choose the dashboard HP readout (both values and percentage by default), hide
-    the decorative wolf emblem or hide the icon timers. The dashboard pages through up to 97 effects.
+    The three Modern dashboards default to a smaller window with the pet's name and HP on one line.
+    To restore the larger illustrated header, choose **Show banner** from the right-click or **...** menu,
+    or enable **Options > Interface > Show pet banner**. All three dashboards share the setting.
+    Right-click the frame to choose the dashboard HP readout (both values and percentage by default)
+    or hide the icon timers. The dashboard pages through up to 97 effects.
     Click an effect for spell information or right-click for the usual pet buff menu.
   - Gamepad adapts the layouts to the controller dialog. See [Gamepad](gamepad.md) for button assignments.
   Exact values appear when the server [supplies them](../server/README.md#group-and-pet-vitals). A percentage-only server still shows percentages in Percentage and Both. An unavailable value leaves its text blank. Choices are saved separately in each UI pack's settings.

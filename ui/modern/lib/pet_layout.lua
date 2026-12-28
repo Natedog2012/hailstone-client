@@ -1,11 +1,26 @@
 -- A separate choice from Unit Frame Manager's saved design. Stock resumes that design.
 local M = {}
+local bannerKey = "pet.dashboard.portrait"
 local choices = { "Stock", "Commands", "Compact", "Pack" }
 local labels = { Stock = "Stock", Commands = "Commands", Compact = "Compact", Pack = "Pack view" }
 
 function M.Current()
   local selected = ui.GetSetting("pet.layout")
   return labels[selected] and selected or "Stock"
+end
+
+function M.ShowBanner()
+  return ui.GetSetting(bannerKey) == "1"
+end
+
+function M.BannerMenu()
+  local shown = M.ShowBanner()
+  if ui.MenuItem("Show banner", shown) then ui.SetSetting(bannerKey, not shown) end
+end
+
+function M.BannerCheckbox()
+  local shown, changed = ui.Checkbox("##pet_banner", M.ShowBanner())
+  if changed then ui.SetSetting(bannerKey, shown) end
 end
 
 local function choose(combo)

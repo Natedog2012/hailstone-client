@@ -1,24 +1,22 @@
 -- Optional Modern Pet presentations. Use the same gauges, buff slots, HUD placement and
 -- plugin extension as Stock. The named commands leave the player's saved buttons alone.
 local API = hs.UI
-local art = dofile("lib/pet_art.lua")
+local art
 local WINDOW = "PetInfoWindow"
 local HP = "pet.dashboard.hp"
 local FOLD = "pet.dashboard.folded"
 local LIST = "pet.dashboard.list"
 local TIMERS = "pet.dashboard.timers"
-local PORTRAIT = "pet.dashboard.portrait"
 local title = { 0.95, 0.98, 1, 1 }
 local green = { 0.52, 0.94, 0.68, 1 }
 local dim = { 0.76, 0.83, 0.92, 1 }
 local bar = { radius = 3 }
 local panel = { opaque = true, radius = 7 }
 local plain = { 0, 0, 0, 0 }
-local navy = { 0.05, 0.10, 0.17, 1 }
 local layouts = {
-  Commands = { width = 386, pad = 15, head = 102, target = 50, orders = 144, icon = 42 },
-  Compact = { width = 298, pad = 11, head = 82, target = 40, orders = 79, icon = 34 },
-  Pack = { width = 482, pad = 15, head = 92, target = 46, orders = 133, icon = 42 },
+  Commands = { width = 360, bannerWidth = 386, pad = 15, head = 102, target = 50, orders = 144, icon = 42 },
+  Compact = { width = 280, bannerWidth = 298, pad = 11, head = 82, target = 40, orders = 79, icon = 34 },
+  Pack = { width = 390, bannerWidth = 482, pad = 15, head = 92, target = 46, orders = 133, icon = 42 },
 }
 local command = {}
 local function button(key, label, shape)
@@ -100,7 +98,7 @@ end
 return function(hud, UF, vitals, layout, main, target, others, buffs)
   local T, C = hud.T, hud.T.color
   local D = {}
-  local spec, compact, pack, folded, list, timers, portrait
+  local spec, compact, pack, folded, list, timers, banner, headHeight, iconSize
   local count, companions, pages, pageText, effectHeight, orderHeight, heading, foldKey, pluginFold
   local page, perPage = 1, 7
   local selectedPet, lastName, lastStyle
@@ -111,7 +109,7 @@ return function(hud, UF, vitals, layout, main, target, others, buffs)
 
   function D.menu()
     vitals.Menu("Dashboard HP", HP, "both")
-    if ui.MenuItem("Wolf emblem", portrait) then ui.SetSetting(PORTRAIT, not portrait) end
+    layout.BannerMenu()
     if ui.MenuItem("Effect timers", timers) then ui.SetSetting(TIMERS, not timers) end
     ui.TextDisabled("Exact HP requires server support.")
   end
@@ -121,13 +119,14 @@ return function(hud, UF, vitals, layout, main, target, others, buffs)
     foldKey, pluginFold = opts.fold or FOLD, opts.fold ~= nil
     -- A plugin's fold key stores open, the built-in key stores folded.
     folded = (T.Setting(foldKey) == "1") ~= pluginFold
-    portrait, timers = T.Setting(PORTRAIT) ~= "0", T.Setting(TIMERS) ~= "0"
+    banner, timers = layout.ShowBanner(), T.Setting(TIMERS) ~= "0"
+    headHeight = banner and spec.head or (compact and 42 or 46)
     local detailed = style == "Commands" and not folded and T.Setting(LIST) == "1"
     if lastStyle ~= style or lastName ~= main.name or detailed ~= list then page = 1 end
     lastStyle, lastName, list = style, main.name, detailed
     companions = nOthers
     orderHeight = folded and 52 or spec.orders
-    local h = spec.head + spec.target + orderHeight + (nOthers > 0 and 18 + 26 * nOthers or 0)
+    local h = headHeight + spec.target + orderHeight + (nOthers > 0 and 18 + 26 * nOthers or 0)
     if opts.extra then h = h + opts.extra.height(1) end
     perPage = (list or folded) and 7 or 14
     pages = math.max(1, math.ceil(nBuffs / perPage))
@@ -136,10 +135,11 @@ return function(hud, UF, vitals, layout, main, target, others, buffs)
     heading = (not compact and not pack and not folded) or pages > 1
     if count > 0 then
       local n = math.min(perPage, count - (page - 1) * perPage)
-      effectHeight = list and 30 or (folded and 30 or spec.icon) + (timers and 20 or 5)
+      iconSize = list and 26 or folded and 30 or (compact and not banner) and 32 or spec.icon
+      effectHeight = list and 30 or iconSize + (timers and 20 or 5)
       h = h + (heading and 36 or 0) + (list and n or math.ceil(n / 7)) * effectHeight + 9
     end
-    return math.max(opts.width or 0, spec.width), h
+    return math.max(opts.width or 0, banner and spec.bannerWidth or spec.width), h
   end
 
   local function more()
@@ -156,6 +156,7 @@ return function(hud, UF, vitals, layout, main, target, others, buffs)
       for _, b in ipairs(extras) do menuItem(b) end
       ui.Separator()
       layout.Menu()
+      layout.BannerMenu()
       local enabled, _, pet = available(command.leave)
       if ui.MenuItem("Leave...", false, enabled) and enabled then confirm = pet end
       ui.EndPopup()
@@ -187,42 +188,58 @@ return function(hud, UF, vitals, layout, main, target, others, buffs)
     return click
   end
 
-  local function selectPet(pet, x, y, w, h)
+  local function selectPet(pet, x, y, w, h, fullValue)
     if T.Hit(pet.hit, x, y, x+w, y+h, false) and not hud.DragItem() and not ui.GetIO().alt then
       API.windows.ClickChild(WINDOW, pet.child, "left")
     end
-    if ui.IsItemHovered() then ui.SetTooltip(pet.name) end
+    if ui.IsItemHovered() then ui.SetTooltip(fullValue and (pet.name .. "\n" .. fullValue) or pet.name) end
   end
 
   local function header(x, y, w, s)
-    local h, right = spec.head*s, x + w - spec.pad*s
+    local h, right = headHeight*s, x + w - spec.pad*s
     local start = x + spec.pad*s
-    if portrait then start = x + art.Draw(x, y, w, h, s)
-    else fill(x, y, w, h, navy, 1, 6*s) end
-    local top = y + (compact and 7 or 12)*s
-    local font = compact and T.font.normal or T.font.large
+    local hp = main.present and main.fraction or nil
+    local low = hp and hp < 0.30
+    local top = y + (banner and (compact and 7 or 12) or (compact and 2 or 4))*s
+    local font = banner and not compact and T.font.large or T.font.normal
+    local nameEnd = right - 55*s
+    local value, pct = main.hpText.text, main.hpText.right
+    if banner then
+      art = art or dofile("lib/pet_art.lua")
+      start = x + art.Draw(x, y, w, h, s)
+      local ty = y + h/2 + (compact and 12 or 17)*s
+      local label = value or (pct and "Health")
+      if label then
+        T.Text(start, ty + s, UF.Fit(main, "petValue", label, right-start-45*s, T.font.small, s), dim, T.font.small)
+      end
+      T.Text(right, ty, pct, low and C.hpLow or green, T.font.normal, "right")
+    else
+      -- Lay out the readouts from the right so a missing exact value gives the name more room.
+      if pct then
+        local tw = T.Text(nameEnd, top+5*s, pct, low and C.hpLow or green, T.font.normal, "right")
+        nameEnd = nameEnd - tw - 10*s
+      end
+      if value then
+        local fitted = UF.Fit(main, "petValue", value, nameEnd-start-80*s, T.font.small, s)
+        local tw = T.Text(nameEnd, top+6*s, fitted, dim, T.font.small, "right")
+        nameEnd = nameEnd - tw - 10*s
+      end
+    end
     local name = main.present and main.name or "No pet"
-    local fitted = UF.Fit(main, "petTitle", name, right - start - 55*s, font, s)
+    local fitted = UF.Fit(main, "petTitle", name, nameEnd - start, font, s)
     local selected = main.present and select(2, API.windows.ChildState(WINDOW, main.child))
-    T.Text(start, top + 3*s, fitted, selected and green or title, font)
+    T.Text(start, top + (banner and 3 or 5)*s, fitted, selected and green or title, font)
     if control("##petfold", right-50*s, top, s, folded and "Show all commands" or "Fold commands") then
       ui.SetSetting(foldKey, folded == pluginFold)
     end
     strokes(folded and down or up, right-37*s, top+13*s, s, dim)
     if control("##petMoreButton", right-22*s, top, s, "More pet commands") then ui.OpenPopup("##petMore") end
     for i = -1, 1 do dot(right + (i*5 - 9)*s, top + 13*s, 1.6*s, dim) end
-    local by = y + h*0.50
-    local hp = main.present and main.fraction or nil
-    local low = hp and hp < 0.30
-    T.Bar("dashboard.hp", start, by, right, by + (compact and 8 or 11)*s, s, hp, low and C.hpLow or C.pet, bar)
-    local label = main.hpText.text or (main.hpText.right and "Health")
-    local ty = by + (compact and 12 or 17)*s
-    if label then
-      T.Text(start, ty + s, UF.Fit(main, "petValue", label, right-start-45*s, T.font.small, s), dim, T.font.small)
-    end
-    T.Text(right, ty, main.hpText.right, low and C.hpLow or green, T.font.normal, "right")
+    local by = banner and y + h/2 or y + h - 16*s
+    local thickness = banner and not compact and 11 or 8
+    T.Bar("dashboard.hp", start, by, right, by + thickness*s, s, hp, low and C.hpLow or C.pet, bar)
     if main.present then
-      selectPet(main, x, y, right-52*s-x, h)
+      selectPet(main, x, y, right-52*s-x, h, value)
       if selected then accent(x, y, w, h, green, 0.9, 6*s) end
     end
     return y + h
@@ -366,7 +383,7 @@ return function(hud, UF, vitals, layout, main, target, others, buffs)
       y = y + 36*s
     end
     local first = (page-1)*perPage+1
-    local icon = (list and 26 or folded and 30 or spec.icon)*s
+    local icon = iconSize*s
     local step = (right-left-icon)/6
     for i = first, math.min(first+perPage-1, count) do
       local b = buffs[i]

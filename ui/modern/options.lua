@@ -625,6 +625,9 @@ local function displayTab()
     end
     row("Pet layout", "Stock uses your Unit Frame Manager design. Pack view shows additional pets when available.",
       petLayout.Combo)
+    if petLayout.Current() ~= "Stock" then
+      row("Show pet banner", "Use the larger illustrated header on all three pet dashboards.", petLayout.BannerCheckbox)
+    end
     -- The original's General page font button and list (the system's faces; /fontface).
     local fonts = API.settings.OptionChoices("font_face")
     if fonts and #fonts > 0 then
