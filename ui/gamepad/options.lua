@@ -131,7 +131,11 @@ local function optionRow(label, name, choices, values)
       option = name }
   elseif type(choices) == "table" and type(choices[1]) ~= "number" then -- names (a range starts with a number)
     local idx = 1
-    for i = 1, #choices do if (values and values[i] or (i - 1)) == v then idx = i end end
+    if values then
+      for i = 1, #choices do if (values[i] or (i - 1)) == v then idx = i end end
+    elseif v >= 0 and v < #choices then
+      idx = v + 1
+    end
     return { label, choices[idx] or tostring(v), function(dir)
       local n = (idx - 1 + dir) % #choices + 1
       API.settings.SetOption(name, values and values[n] or (n - 1))
@@ -774,10 +778,15 @@ local function speechRows(rows)
       end }
     end
   end
-  local voices = API.settings.OptionChoices("speech_voice")
-  local voice = API.settings.Option("speech_voice") or -1
-  if voice >= 0 and voices and #voices > 0 then
-    rows[#rows + 1] = optionRow("Voice", "speech_voice", voices)
+  -- The first request starts discovery. Only the index changes once the worker publishes its list.
+  if not speech.voices then speech.voices = API.settings.OptionChoices("speech_voice") end
+  local voice
+  if #speech.voices == 0 then
+    voice = API.settings.Option("speech_voice") or -1
+    if voice >= 0 then speech.voices = API.settings.OptionChoices("speech_voice") end
+  end
+  if #speech.voices > 0 then
+    rows[#rows + 1] = optionRow("Voice", "speech_voice", speech.voices)
     rows[#rows + 1] = { "Test voice", "Play", option = "speech_test", valueColor = C.accent,
       press = function() API.settings.SetOption("speech_test", 1) end }
   else

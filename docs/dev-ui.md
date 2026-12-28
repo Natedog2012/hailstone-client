@@ -1309,12 +1309,14 @@ changes, not flashes), and the packs' small pulses (a trade's accept, a new tell
 
 Open **Options > Accessibility > Chat text-to-speech** in Modern or **Options > Interface > Chat text-to-speech**
 in Gamepad. **Read chat aloud** starts off. **Test voice** speaks a sample without enabling automatic reading.
-**Stop** interrupts the current line and clears the queue. Disabling speech also stops playback.
+**Stop**, turning speech off or setting its volume to zero interrupts the current line and clears the queue.
+Other edits apply to new messages and let queued lines finish.
 
 Choose **Tells only**, **Raid focus**, **Group play** or **Social**. Raid focus reads tells from friends, raid
 messages from the raid leader or a main assist, and messages containing “cure” or “heal” in the Healers channel.
 Changing a rule copies the current preset to **Custom**. **Save as** keeps up to eight named presets.
 Saving with the same name replaces that copy. Selecting a preset leaves the switch and voice settings alone.
+Deleting a saved preset returns to **Custom** with its rules intact.
 
 Set each channel to Off, Everyone, Friends only, Raid leader or main assist, or Named players. Separate player
 names, joined channel names and phrases with commas. Names match whole names. A required phrase can occur
@@ -1324,6 +1326,7 @@ channel for 30 seconds, keeping up to 128 recent lines.
 
 The game checks incoming player messages once after ignores, filters and chat hooks, before distributing
 them to tabs. Local echoes, chat history, plugin lines and mirrored box chat do not enter the speech queue.
+Nearby NPC dialogue stays silent even when several NPCs share the display name sent for Say or Shout.
 The voice can announce the sender and channel before the text. Item links are read by name. Audio can
 include private tells even when a stream hides the chat window.
 

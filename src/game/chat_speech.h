@@ -5,6 +5,7 @@
 #include <array>
 #include <chrono>
 #include <deque>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -20,7 +21,7 @@ public:
     using Time = std::chrono::steady_clock::time_point;
     ChatSpeech();
     void load(const Config& config);
-    void store(Config& config) const;
+    void store(Config& config);
 
     bool enabled = false;
     int speed = 100, volume = 75;
@@ -44,7 +45,7 @@ private:
         std::string names, include, exclude;
     };
     struct Profile {
-        std::string name;
+        std::string name, id;
         std::array<Rule, Count> rules;
         std::string channels;
     };
@@ -56,6 +57,9 @@ private:
     static constexpr std::array<std::string_view, Count> labels = {
         "Tell", "Raid", "Group", "Guild", "Say", "Shout", "OOC", "Auction", "Custom"};
     std::vector<Profile> profiles_;
+    using Settings = std::map<std::string, std::string>;
+    Settings settings() const;
+    Settings previous_;
     int active_ = 1;
     bool sender_ = true, channel_ = false, dedupe_ = true;
     struct Recent {

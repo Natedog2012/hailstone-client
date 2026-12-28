@@ -2,6 +2,7 @@
 // frame settings (window mode, resolution, vertical sync, frame caps, field of view, UI scale).
 
 #include "app/client_app_internal.h"
+#include "app/chat_speech_routing.h"
 #include "ui/text_floor.h"
 #include <algorithm>
 #include <limits>
@@ -904,9 +905,6 @@ std::optional<int> ClientApp::option_value(std::string_view o) const {
 }
 
 void ClientApp::save_chat_speech() {
-    // Nothing selected by the old rules may play after a change, particularly after switching speech off.
-    speech_output_.stop();
-    if (chat_speech_.enabled) speech_output_.start();
     chat_speech_.store(config_);
     save_config_soon();
 }
@@ -923,12 +921,7 @@ void ClientApp::set_option_value(std::string_view o, int v) {
             if (o == "speech_test" && v) speak_chat("Chat text-to-speech is ready.");
             return;
         }
-        if (o == "speech_voice") {
-            const auto& voices = speech_output_.voices();
-            if (v < 0 || v >= static_cast<int>(voices.size())) return;
-            chat_speech_.voice = voices[static_cast<std::size_t>(v)];
-        } else if (!chat_speech_.set(o, v)) return;
-        save_chat_speech();
+        if (set_chat_speech_option(chat_speech_, speech_output_, o, v)) save_chat_speech();
         return;
     }
     if (o == "box_attachable") {

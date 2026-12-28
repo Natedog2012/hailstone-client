@@ -1,7 +1,10 @@
 #include <doctest/doctest.h>
 
+#include "app/chat_speech_routing.h"
+#include "game/chat_speech.h"
 #include "platform/chat_speech.h"
 
+#include <array>
 #include <chrono>
 #include <future>
 #include <string>
@@ -73,6 +76,73 @@ TEST_CASE("Chat speech: silent until requested, interrupt both playback and wait
     CHECK(trace.lines[1].voice == 0);
     CHECK(trace.lines[1].speed == 200);
     CHECK(trace.lines[1].volume == 100);
+}
+
+TEST_CASE("Chat speech: ordinary edits preserve playback and the queue, disabling and muting silence both") {
+    for (const std::string_view action : {"edit", "disable", "mute"}) {
+        CAPTURE(action);
+        SpeechTrace trace;
+        hailstone::game::ChatSpeech settings;
+        {
+            ChatSpeech speech([&] { return std::make_unique<SilentDriver>(trace); });
+            auto set = [&](std::string_view key, int value) {
+                return hailstone::app::set_chat_speech_option(settings, speech, key, value);
+            };
+            REQUIRE(set("speech_enabled", 1));
+            speech.speak("hold", 0, 100, 75);
+            REQUIRE(trace.entered.get_future().wait_for(5s) == std::future_status::ready);
+            speech.speak("waiting", 0, 100, 75);
+            REQUIRE(settings.set_text("speech_tell_include", "heal"));
+            REQUIRE(set("speech_voice", 1));
+            REQUIRE(set("speech_speed", 115));
+            REQUIRE(set("speech_volume", 60));
+            if (action == "disable") REQUIRE(set("speech_enabled", 0));
+            if (action == "mute") REQUIRE(set("speech_volume", 0));
+            speech.speak("last", 0, 100, 75);
+            trace.resume.set_value();
+            REQUIRE(trace.finished.get_future().wait_for(5s) == std::future_status::ready);
+        }
+        CHECK(trace.interrupted == (action != "edit"));
+        CHECK(trace.lines.size() == (action == "edit" ? 3 : 2));
+    }
+}
+
+TEST_CASE("Chat speech: Stop and shutdown cancel a deferred start without a completion callback") {
+    struct Line {
+        std::atomic<bool> finished{false};
+        std::promise<void> queued;
+        std::promise<bool> stopped;
+    };
+    using Lines = std::array<Line, 3>;
+    struct DeferredDriver final : ChatSpeech::Driver {
+        Lines& lines;
+        explicit DeferredDriver(Lines& l) : lines(l) {}
+        std::vector<std::string> voices() override { return {"First", "Second", "Third"}; }
+        void play(const std::string&, int voice, int, int, const std::atomic<bool>& cancelled) override {
+            auto& line = lines[static_cast<std::size_t>(voice)];
+            line.queued.set_value();
+            line.stopped.set_value(wait_for_finish(line.finished, cancelled));
+        }
+    };
+    Lines lines;
+    {
+        ChatSpeech speech([&] { return std::make_unique<DeferredDriver>(lines); });
+        speech.speak("first", 0, 100, 100);
+        REQUIRE(lines[0].queued.get_future().wait_for(5s) == std::future_status::ready);
+        speech.stop();
+        speech.speak("second", 1, 100, 100);
+        REQUIRE(lines[1].queued.get_future().wait_for(5s) == std::future_status::ready);
+        CHECK(lines[0].finished.load()); // a delayed start must skip this line
+        CHECK(lines[0].stopped.get_future().get());
+        lines[0].finished = true; // a late callback belongs only to the first line
+        CHECK_FALSE(lines[1].finished.load());
+        lines[1].finished = true;
+        speech.speak("third", 2, 100, 100);
+        REQUIRE(lines[2].queued.get_future().wait_for(5s) == std::future_status::ready);
+        CHECK_FALSE(lines[1].stopped.get_future().get());
+    }
+    CHECK(lines[2].finished.load());
+    CHECK(lines[2].stopped.get_future().get());
 }
 
 TEST_CASE("Chat speech: bound the backlog, reject markup and preserve UTF-8 at the length limit") {

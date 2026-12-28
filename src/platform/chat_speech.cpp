@@ -21,6 +21,24 @@
 #include <wrl/client.h>
 #elif defined(__APPLE__)
 #import <AVFoundation/AVFoundation.h>
+#include <dispatch/dispatch.h>
+
+// One delegate per utterance. The speech worker observes the flag, the delegate may run on another thread.
+@interface HailstoneChatSpeechLine : NSObject <AVSpeechSynthesizerDelegate> {
+@public
+    std::atomic<bool> finished;
+}
+@end
+
+@implementation HailstoneChatSpeechLine
+- (void)speechSynthesizer:(AVSpeechSynthesizer*)speaker didFinishSpeechUtterance:(AVSpeechUtterance*)utterance {
+    finished = true;
+}
+- (void)speechSynthesizer:(AVSpeechSynthesizer*)speaker didCancelSpeechUtterance:(AVSpeechUtterance*)utterance {
+    finished = true;
+}
+@end
+
 #elif defined(__EMSCRIPTEN__)
 #include <cstdlib>
 #include <sstream>
@@ -99,12 +117,10 @@ struct LocalSpeech final : ChatSpeech::Driver {
 #elif defined(__APPLE__)
 
 struct LocalSpeech final : ChatSpeech::Driver {
-    AVSpeechSynthesizer* speaker = nil;
     NSArray<AVSpeechSynthesisVoice*>* installed = nil;
 
     std::vector<std::string> voices() override {
         @autoreleasepool {
-            speaker = [[AVSpeechSynthesizer alloc] init];
             installed = [AVSpeechSynthesisVoice speechVoices];
             std::vector<std::string> labels;
             for (AVSpeechSynthesisVoice* voice in installed)
@@ -122,9 +138,24 @@ struct LocalSpeech final : ChatSpeech::Driver {
             phrase.rate = std::clamp(AVSpeechUtteranceDefaultSpeechRate * static_cast<float>(speed) / 100.f,
                                      AVSpeechUtteranceMinimumSpeechRate, AVSpeechUtteranceMaximumSpeechRate);
             phrase.volume = static_cast<float>(volume) / 100.f;
-            [speaker speakUtterance:phrase];
-            while (!cancelled && speaker.isSpeaking) std::this_thread::sleep_for(20ms);
-            if (cancelled) [speaker stopSpeakingAtBoundary:AVSpeechBoundaryImmediate];
+            // isSpeaking can still be false after enqueue. Give each line its own synthesizer so a delayed
+            // callback from a stopped line cannot complete its successor. AVFoundation holds its delegate weakly.
+            AVSpeechSynthesizer* speaker = [[AVSpeechSynthesizer alloc] init];
+            if (!speaker || cancelled) return;
+            HailstoneChatSpeechLine* state = [[HailstoneChatSpeechLine alloc] init];
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (state->finished) return; // Stop may have arrived before this block ran.
+                speaker.delegate = state;
+                [speaker speakUtterance:phrase];
+            });
+            // Unspoken lines receive no didCancel. Never wait for the main thread here: it joins this worker
+            // at shutdown. The blocks own their objects and run in order, including before the next start.
+            const bool stop = wait_for_finish(state->finished, cancelled);
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (speaker.delegate != state) return;
+                speaker.delegate = nil;
+                if (stop) [speaker stopSpeakingAtBoundary:AVSpeechBoundaryImmediate];
+            });
         }
     }
 };
@@ -240,6 +271,11 @@ struct LocalSpeech final : ChatSpeech::Driver {
 #endif
 
 } // namespace
+
+bool ChatSpeech::Driver::wait_for_finish(std::atomic<bool>& finished, const std::atomic<bool>& cancelled) {
+    while (!finished && !cancelled) std::this_thread::sleep_for(20ms);
+    return !finished.exchange(true);
+}
 
 struct ChatSpeech::Impl {
     struct Line {

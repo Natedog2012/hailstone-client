@@ -383,7 +383,10 @@ Some keys stay in `hailstone.ini` whoever plays (`Config::is_shared_key`):
 - the player's accessibility options: `accessibility.*` (color vision, chat and ring colors, patterns, symbols, con labels, minimum text size, screen effects;
   docs/dev-ui.md "Accessibility"). Chat speech uses `accessibility.speech_*` for the off-by-default switch,
   voice, rate, volume, announcements, repeat suppression and active preset. `accessibility.speech.4.*` holds
-  the custom rules and slots 5 through 12 hold the named presets, including any player and channel names.
+  the custom rules. Up to eight named presets, including player and channel names, use
+  `accessibility.speech.saved.<name>.*`. The name in the key uses the hex bytes of the ASCII-folded preset
+  name so two clients adding different presets can share the file. The reader also accepts numbered
+  presets in slots 5 through 12. Each client saves only the speech settings it changed.
   Incoming messages and the repeat history are never saved by the speech reader.
 - what is taken only at start: `display.renderer`, `display.msaa`, `display.upscaler`, `display.ray_light`, `ui.name`, `ui.scale`, `ui.cpp_windows`,
   `ui.dev_windows`, `ui.perf_*`, `game.fixed_step`, `audio.enabled`, `audio.soundfont`, `audio.mix_ahead`,

@@ -2221,14 +2221,20 @@ end
 
 local voiceHelp = "Choose a local voice for chat and the test message."
 local testHelp = "Test the voice even when automatic speech is off, or stop all queued speech."
+local speechVoices
 local function speechPlayback()
   -- Requesting the voice list starts asynchronous discovery. Unrelated Options searches should not start it.
   if matches("Voice", voiceHelp) or matches("Preview", testHelp) then
-    local voices = API.settings.OptionChoices("speech_voice")
-    local voice = API.settings.Option("speech_voice") or -1
-    local available = voice >= 0 and #voices > 0
+    -- The worker publishes its list once. Until then poll only the index, including for late browser voices.
+    if not speechVoices then speechVoices = API.settings.OptionChoices("speech_voice") end
+    local voice
+    if #speechVoices == 0 then
+      voice = API.settings.Option("speech_voice") or -1
+      if voice >= 0 then speechVoices = API.settings.OptionChoices("speech_voice") end
+    end
+    local available = #speechVoices > 0
     if available then
-      combo("speech_voice", "Voice", voices, voiceHelp)
+      combo("speech_voice", "Voice", speechVoices, voiceHelp)
     else
       if voice ~= -1 then ui.RedrawIn(0.25) end
       row("Voice", voiceHelp, function()

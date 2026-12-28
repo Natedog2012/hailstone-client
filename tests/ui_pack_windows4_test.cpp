@@ -3134,7 +3134,7 @@ TEST_CASE("UI packs (modern): Accessibility edits speech rules and tests a voice
 }
 
 TEST_CASE("UI packs: chat speech Options costs on the closed HUD and in the editor") {
-    if (!std::getenv("HAILSTONE_CHAT_SPEECH_BENCH")) return;
+    const bool benchmark = std::getenv("HAILSTONE_CHAT_SPEECH_BENCH") != nullptr;
     namespace sections = core::frame_sections;
     for (const std::string pack : {"modern", "gamepad"}) {
         CAPTURE(pack);
@@ -3148,46 +3148,32 @@ TEST_CASE("UI packs: chat speech Options costs on the closed HUD and in the edit
         ImGui::GetIO().IniFilename = nullptr;
         ImGui::GetIO().BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
         game::ChatSpeech rules;
-        int voice_reads = 0;
-        Session s(dir, pack);
-        s.host.find_option = [&](std::string_view key) -> std::optional<int> {
-            if (key == "speech_voice") return 0;
-            return rules.option(key);
+        int voice_reads = 0, index_reads = 0;
+        std::vector<std::string> voices;
+        const auto load = [&](Session& page) {
+            page.host.find_option = [&](std::string_view key) -> std::optional<int> {
+                if (key != "speech_voice") return rules.option(key);
+                ++index_reads;
+                return voices.empty() ? -2 : rules.voice_index(voices);
+            };
+            page.host.option_choices = [&](std::string_view key) {
+                if (key != "speech_voice") return rules.choices(key);
+                ++voice_reads;
+                return voices;
+            };
+            page.host.speech_text = [&](std::string_view key) { return rules.text(key); };
+            REQUIRE(page.lua.set_setting("options.section", pack == "modern" ? "ChatSpeech" : "Interface"));
+            page.lua.set_entry_scripts({"options.lua"});
+            page.api.show("OptionsWindow", false);
+            page.frames(3);
+            REQUIRE(voice_reads == 0);
+            REQUIRE(index_reads == 0);
         };
-        s.host.option_choices = [&](std::string_view key) {
-            if (key != "speech_voice") return rules.choices(key);
-            ++voice_reads;
-            return std::vector<std::string>{"Voice A", "Voice B"};
-        };
-        s.host.speech_text = [&](std::string_view key) { return rules.text(key); };
-        REQUIRE(s.lua.set_setting("options.section", pack == "modern" ? "ChatSpeech" : "Interface"));
-        s.lua.set_entry_scripts({"options.lua"});
-        const auto measure = [&](const std::string& label, bool editing) {
-            constexpr int frames = 60;
-            constexpr std::string_view name = "Lua window Options";
-            s.frames(30);
-            sections::take();
-            sections::take_bytes();
-            voice_reads = 0;
-            for (int i = 0; i < frames; ++i) {
-                if (editing) rules.set("speech_preset", i % 2);
-                s.frames(1);
-            }
-            double ms = 0;
-            std::size_t bytes = 0;
-            for (const auto& [key, cost] : sections::take()) if (key == name) ms += cost;
-            for (const auto& [key, cost] : sections::take_bytes()) if (key == name) bytes += cost;
-            REQUIRE(s.lua.load_status().errors.empty());
-            REQUIRE(voice_reads == (s.api.shown("OptionsWindow") ? frames : 0));
-            MESSAGE(pack << " Options " << label << " " << bytes / frames << " B/frame, " << ms * 1000 / frames
-                         << " us/frame");
-        };
-        s.api.show("OptionsWindow", false);
-        measure("closed", false);
-        s.api.show("OptionsWindow", true);
-        if (pack == "gamepad") {
+        const auto open = [&](Session& page) {
+            page.api.show("OptionsWindow", true);
+            if (pack != "gamepad") return;
             // Expand the real settings row once. Restore the uninstrumented controls before warm-up.
-            REQUIRE(luaL_dostring(s.lua.state(), R"lua(
+            REQUIRE(luaL_dostring(page.lua.state(), R"lua(
                 local push, button, target = ui.PushID, ui.InvisibleButton
                 ui.PushID = function(id, ...)
                     target = id == "speech-settings"
@@ -3202,7 +3188,56 @@ TEST_CASE("UI packs: chat speech Options costs on the closed HUD and in the edit
                     return hit
                 end
             )lua") == LUA_OK);
+        };
+        {
+            Session first(dir, pack);
+            load(first);
+            open(first);
+            first.frames(6);
+            REQUIRE(voice_reads == 1); // Start discovery only once, even while it takes several frames.
+            for (int i = 0; i < 256; ++i) voices.push_back("Local voice " + std::to_string(i));
+            rules.voice = voices.back();
+            first.frames(6);
+            REQUIRE(voice_reads == 2); // Copy the published list only on the transition to ready.
+            first.api.show("OptionsWindow", false);
+            first.frames(2);
+            first.api.show("OptionsWindow", true);
+            first.frames(3);
+            REQUIRE(voice_reads == 2);
+            REQUIRE(first.lua.load_status().errors.empty());
         }
+        // A replacement pack gets a fresh Lua state. Its worker already has all the voices.
+        voice_reads = index_reads = 0;
+        Session s(dir, pack);
+        load(s);
+        const auto measure = [&](const std::string& label, bool editing) {
+            if (!benchmark) return;
+            constexpr int frames = 60;
+            constexpr std::string_view name = "Lua window Options";
+            s.frames(30);
+            sections::take();
+            sections::take_bytes();
+            voice_reads = index_reads = 0;
+            for (int i = 0; i < frames; ++i) {
+                if (editing) rules.set("speech_preset", i % 2);
+                s.frames(1);
+            }
+            double ms = 0;
+            std::size_t bytes = 0;
+            for (const auto& [key, cost] : sections::take()) if (key == name) ms += cost;
+            for (const auto& [key, cost] : sections::take_bytes()) if (key == name) bytes += cost;
+            REQUIRE(s.lua.load_status().errors.empty());
+            REQUIRE(voice_reads == 0);
+            REQUIRE(index_reads == (s.api.shown("OptionsWindow") ? frames : 0));
+            MESSAGE(pack << " Options " << label << " " << bytes / frames << " B/frame, " << ms * 1000 / frames
+                         << " us/frame");
+        };
+        measure("closed", false);
+        open(s);
+        s.frames(5);
+        REQUIRE(voice_reads == 1);
+        REQUIRE(index_reads > 1);
+        REQUIRE(s.lua.load_status().errors.empty());
         measure("Raid focus", false);
         measure("changing presets", true);
     }

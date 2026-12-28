@@ -5,8 +5,10 @@
 #include <string_view>
 
 #include "core/ascii_case.h"
+#include "game/chat_speech.h"
 #include "game/item_links.h"
 #include "net/game_connection.h"
+#include "platform/chat_speech.h"
 
 namespace hailstone::app {
 namespace {
@@ -30,6 +32,21 @@ bool clean_text(std::string& text, bool identity) {
 }
 
 } // namespace
+
+bool set_chat_speech_option(game::ChatSpeech& settings, platform::ChatSpeech& output, std::string_view key, int value) {
+    if (key == "speech_voice") {
+        const auto& voices = output.voices();
+        if (value < 0 || value >= static_cast<int>(voices.size())) return false;
+        settings.voice = voices[static_cast<std::size_t>(value)];
+    } else if (!settings.set(key, value)) return false;
+
+    // Edits apply to subsequent lines. Only an explicit disable or mute interrupts a tell.
+    if (key == "speech_enabled") {
+        if (settings.enabled) output.start();
+        else output.stop();
+    } else if (key == "speech_volume" && !settings.volume) output.stop();
+    return true;
+}
 
 std::optional<game::SpeechMessage> incoming_chat_speech(const net::ChatEvent& event, const net::GameConnection& conn) {
     if (!event.speech.incoming || event.from_code || !event.group.empty()) return {};

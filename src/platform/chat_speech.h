@@ -20,6 +20,11 @@ public:
         virtual std::vector<std::string> voices() = 0;
         virtual void play(const std::string& text, int voice, int speed, int volume,
                           const std::atomic<bool>& cancelled) = 0;
+
+    protected:
+        // Callback drivers give each line its own finished flag, also checked by a deferred start.
+        // Returns true when the caller must stop that line without waiting for another callback.
+        static bool wait_for_finish(std::atomic<bool>& finished, const std::atomic<bool>& cancelled);
     };
     using Factory = std::function<std::unique_ptr<Driver>()>;
 

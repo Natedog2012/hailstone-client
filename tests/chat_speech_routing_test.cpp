@@ -80,6 +80,44 @@ TEST_CASE("Chat speech: only incoming structured lines survive filters, echoes a
     CHECK(messages[3].text == "Hold fast");
 }
 
+TEST_CASE("Chat speech: an NPC that speaks under its display name is not read aloud") {
+    test::Rig rig;
+    REQUIRE(rig.to_zone());
+    rig.chat();
+    receive(rig, 8, "Guard Bob", "Hail, traveller"); // Guard_Bob in the mock zone
+    CHECK(drain_speech(rig).empty());
+}
+
+TEST_CASE("Chat speech: local NPC names stay silent without hiding players or changing bubbles") {
+    test::Rig rig;
+    auto& spawns = rig.server.config.zones.at(2).spawns;
+    spawns.push_back(test::make_spawn("Scout001", 203, 1, 1, -285, -148, 3.5f));
+    spawns.push_back(test::make_spawn("#Scout002", 204, 1, 1, -285, -149, 3.5f));
+    spawns.push_back(test::make_spawn("Mira001", 205, 1, 1, -285, -150, 3.5f));
+    spawns.push_back(test::make_spawn("Mira", 206, 0, 1, -285, -151, 3.5f));
+    REQUIRE(rig.to_zone());
+    rig.chat();
+    for (bool bubbles : {false, true}) {
+        rig.conn.set_chat_speech_enabled(bubbles);
+        receive(rig, 8, "Guard Bob", "Hail, traveller");
+        receive(rig, 8, "sCoUt", "Who goes there?");
+        receive(rig, 3, "Scout", "Intruder!");
+        receive(rig, 8, "Mira", "At camp");
+        receive(rig, 7, "Scout", "In another zone");
+        const auto lines = rig.chat();
+        REQUIRE(lines.size() == 5);
+        CHECK(lines[0].presentation.body == "Hail, traveller");
+        CHECK(lines[0].speech.speaker == (bubbles ? 102u : 0u));
+        CHECK(lines[1].speech.speaker == 0);
+        CHECK_FALSE(app::incoming_chat_speech(lines[0], rig.conn));
+        CHECK_FALSE(app::incoming_chat_speech(lines[1], rig.conn));
+        CHECK_FALSE(app::incoming_chat_speech(lines[2], rig.conn));
+        CHECK(lines[3].speech.speaker == (bubbles ? 206u : 0u));
+        CHECK(app::incoming_chat_speech(lines[3], rig.conn));
+        CHECK(app::incoming_chat_speech(lines[4], rig.conn));
+    }
+}
+
 TEST_CASE("Chat speech: raid focus accepts the current leader and main assists without a visible spawn") {
     test::Rig rig;
     REQUIRE(rig.to_zone());

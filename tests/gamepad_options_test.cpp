@@ -430,10 +430,10 @@ TEST_CASE("UI packs (gamepad): Options > Interface toggles full nameplates") {
 
 TEST_CASE("UI packs (gamepad): Interface configures chat speech and uses the pad keyboard for presets") {
     PackFixture f({{"options.section", "Interface"}});
-    f.options = {{"speech_enabled", 0}, {"speech_preset", 0}, {"speech_voice", 0}, {"speech_test", 0},
+    f.options = {{"speech_enabled", 0}, {"speech_preset", 0}, {"speech_voice", 255}, {"speech_test", 0},
                  {"speech_stop", 0}, {"speech_speed", 100}, {"speech_volume", 75}};
     f.choices["speech_preset"] = {"Tells only", "Raid focus", "Group play", "Social", "Custom"};
-    f.choices["speech_voice"] = {"First voice", "Second voice"};
+    for (int i = 0; i < 256; ++i) f.choices["speech_voice"].push_back("Voice " + std::to_string(i));
     std::string saved;
     f.s->host.set_speech_text = [&](std::string_view key, std::string_view text) {
         if (key != "speech_save") return;
@@ -452,6 +452,10 @@ TEST_CASE("UI packs (gamepad): Interface configures chat speech and uses the pad
     CHECK(f.options["speech_preset"] == 1);
     f.wheel(-1); // W.list draws only the visible rows. Bring the voice and playback controls into view.
     REQUIRE(f.drew("Stop speech"));
+    REQUIRE(f.drew("Voice 255"));
+    f.click_row("setting:speech_voice");
+    CHECK(f.options["speech_voice"] == 0);
+    CHECK(f.drew("Voice 0"));
     f.click_row("setting:speech_voice");
     CHECK(f.options["speech_voice"] == 1);
     f.click_row("setting:speech_test");

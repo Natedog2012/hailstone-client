@@ -131,15 +131,119 @@ TEST_CASE("Chat speech: named presets and edits survive a settings file restart 
     REQUIRE(restored.set_text("speech_save", "calls"));
     CHECK(restored.choices("speech_preset").size() == 6);
     CHECK_FALSE(restored.read(msg, {}));
+    const auto prefix = "accessibility.speech." + restart.get_string("accessibility.speech_preset") + ".";
+    REQUIRE(restart.get(prefix + "name"));
+    REQUIRE(restart.get(prefix + "custom_names"));
     REQUIRE(restored.set("speech_delete", 1));
     CHECK_FALSE(restored.set("speech_delete", 1));
     restored.store(restart);
-    CHECK_FALSE(restart.get("accessibility.speech.5.name"));
-    CHECK_FALSE(restart.get("accessibility.speech.5.custom_names"));
+    CHECK_FALSE(restart.get(prefix + "name"));
+    CHECK_FALSE(restart.get(prefix + "custom_names"));
     restored.load(restart);
     CHECK(restored.choices("speech_preset").size() == 5);
     REQUIRE(restored.set("speech_preset", 0));
     CHECK(restored.option("speech_custom") == 0);
+}
+
+TEST_CASE("Chat speech: deleting a named preset preserves the player's separate Custom rules") {
+    game::ChatSpeech speech;
+    REQUIRE(speech.set("speech_raid", 4));
+    REQUIRE(speech.set_text("speech_raid_names", "Mira"));
+    REQUIRE(speech.set_text("speech_save", "First"));
+    REQUIRE(speech.set_text("speech_raid_names", "Lyra"));
+    REQUIRE(speech.set("speech_preset", 5));
+    REQUIRE(speech.set("speech_delete", 1));
+    CHECK(speech.option("speech_preset") == 4);
+    CHECK(speech.text("speech_raid_names") == "Lyra");
+    CHECK(speech.choices("speech_preset").size() == 5);
+}
+
+TEST_CASE("Chat speech: a stale client editing volume cannot remove a newly saved preset") {
+    test::ScratchDir dir("speech_shared");
+    const auto file = dir.path() / "hailstone.ini";
+    Config a, b;
+    game::ChatSpeech first, second;
+    first.store(a);
+    REQUIRE(a.save_now(file));
+    REQUIRE(b.load(file));
+    second.load(b);
+    REQUIRE(first.set_text("speech_raid_include", "north"));
+    REQUIRE(first.set_text("speech_save", "Defence"));
+    first.store(a);
+    REQUIRE(a.save_now(file));
+
+    // Another settings save imports the new keys into b, while its open editor still has the old list.
+    b.set_int("accessibility.screen_effects", 80);
+    REQUIRE(b.save_now(file));
+    REQUIRE(second.set("speech_volume", 45));
+    second.store(b);
+    REQUIRE(b.save_now(file));
+    Config disk;
+    REQUIRE(disk.load(file));
+    game::ChatSpeech restored;
+    restored.load(disk);
+    CHECK(restored.volume == 45);
+    CHECK(restored.option("speech_preset") == 5);
+    REQUIRE(restored.choices("speech_preset").size() == 6);
+    CHECK(restored.choices("speech_preset").back() == "Defence");
+    CHECK(restored.text("speech_raid_include") == "north");
+}
+
+TEST_CASE("Chat speech: two clients adding named presets do not overwrite each other's slots") {
+    test::ScratchDir dir("speech_saved_names");
+    const auto file = dir.path() / "hailstone.ini";
+    Config a, b;
+    game::ChatSpeech first, second;
+    first.store(a);
+    REQUIRE(a.save_now(file));
+    REQUIRE(b.load(file));
+    second.load(b);
+    REQUIRE(first.set("speech_preset", 0));
+    REQUIRE(first.set_text("speech_save", "Private"));
+    REQUIRE(second.set("speech_preset", 2));
+    REQUIRE(second.set_text("speech_save", "Dungeon"));
+    first.store(a);
+    REQUIRE(a.save_now(file));
+    second.store(b);
+    REQUIRE(b.save_now(file));
+
+    Config disk;
+    REQUIRE(disk.load(file));
+    game::ChatSpeech restored;
+    restored.load(disk);
+    const auto names = restored.choices("speech_preset");
+    REQUIRE(names.size() == 7);
+    CHECK(names[5] == "Private");
+    CHECK(names[6] == "Dungeon");
+    CHECK(restored.option("speech_preset") == 6);
+    CHECK(restored.option("speech_group") == 1);
+    REQUIRE(restored.set("speech_preset", 5));
+    CHECK(restored.option("speech_group") == 0);
+    CHECK(restored.option("speech_tell") == 1);
+}
+
+TEST_CASE("Chat speech: enabling defaults and loading numbered presets with gaps round trip") {
+    game::ChatSpeech speech;
+    Config config;
+    speech.load(config);
+    REQUIRE(speech.set("speech_enabled", 1));
+    speech.store(config);
+    speech.load(config);
+    CHECK(speech.enabled);
+    CHECK(speech.option("speech_preset") == 1);
+
+    config.set("accessibility.speech.7.name", "West");
+    config.set_int("accessibility.speech.7.raid", 3);
+    config.set_int("accessibility.speech_preset", 7);
+    speech.load(config);
+    CHECK(speech.enabled);
+    CHECK(speech.option("speech_raid") == 3);
+    REQUIRE(speech.set_text("speech_save", "A=B.1"));
+    speech.store(config);
+    speech.load(config);
+    CHECK(speech.enabled);
+    CHECK(speech.choices("speech_preset").back() == "A=B.1");
+    CHECK(speech.option("speech_raid") == 3);
 }
 
 TEST_CASE("Chat speech: invalid options cannot open private channels or add ini entries") {
@@ -163,5 +267,10 @@ TEST_CASE("Chat speech: invalid options cannot open private channels or add ini 
     CHECK_FALSE(speech.enabled);
     config.set("accessibility.speech_preset", "broken");
     speech.load(config);
+    CHECK_FALSE(speech.enabled);
+    REQUIRE(speech.set("speech_preset", 0));
+    speech.store(config);
+    speech.load(config);
+    CHECK(speech.option("speech_preset") == 0);
     CHECK_FALSE(speech.enabled);
 }
