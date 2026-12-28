@@ -7,6 +7,7 @@
 
 #include "addon_test_util.h"
 #include "app/addon_cfg.h"
+#include "core/ascii_case.h"
 #include "app/addon_install.h"
 #include "core/atomic_file.h"
 
@@ -118,7 +119,10 @@ TEST_CASE("addon_cfg: a line goes in where the player says, once") {
     SUBCASE("a more specific file that does not load the broader one is named, and keeps its line") {
         put(data / "servers" / "alpha" / "cfg" / "ingame.CFG", "/echo alpha\n");
         InstalledAddon a = e3();
-        CHECK(addon_cfg_state(data, kAll, a.ingame).not_in == std::vector<std::string>{"servers/alpha/cfg/ingame.CFG"});
+        const std::vector<std::string> not_in = addon_cfg_state(data, kAll, a.ingame).not_in;
+        REQUIRE(not_in.size() == 1);
+        // (Windows opens it as InGame.cfg, and that is the name it gives)
+        CHECK(iequals(not_in.front(), "servers/alpha/cfg/ingame.CFG"));
         REQUIRE_MESSAGE(add_addon_cfg_lines(data, kServer, a, &why), why); // the file as it is spelled
         CHECK(text_of(data / "servers" / "alpha" / "cfg" / "ingame.CFG") == "/echo alpha\n/mono e3\n");
         CHECK(addon_cfg_state(data, kAll, a.ingame).not_in.empty()); // it has the line itself
