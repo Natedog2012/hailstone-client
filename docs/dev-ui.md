@@ -1265,6 +1265,28 @@ planned for. The map measures and draws text at the minimum after applying the m
 Left as they are: the switch to first person at drunkenness 70 and the overhead view while knocked out (camera
 changes, not flashes), and the packs' small pulses (a trade's accept, a new tell). Tests: `tests/accessibility_test.cpp`.
 
+##### Chat text-to-speech proposal
+
+Open the [interactive mockup](../tools/chat_speech_preview.html) from a local checkout in a browser.
+It uses fictional messages and keeps edits in memory until the page closes or reloads. Hailstone does
+not read incoming chat aloud yet.
+
+The proposed Modern path is **Options > Accessibility > Chat text-to-speech**. Automatic speech starts
+off. Choosing a preset leaves that switch alone. **Play** and **Test voice** use a local browser voice
+on request. Without one, the preview still shows which messages would be read and why.
+
+- Try **Raid focus** with **Raid night**. It reads the raid leader's instruction, a friend's tell and
+  the Healers message containing “cure”. An ordinary raid member's message stays silent.
+- Edit a channel to limit senders, require a phrase or skip a phrase. The first matching enabled rule
+  wins. **Save as** copies the rules into a new preset and leaves the voice settings unchanged.
+- Try **Group play** with **At camp**. The second identical group message is skipped. The same message
+  30 seconds after the first is eligible again.
+
+In the client, the same rules would apply once per incoming message after ignores and filters, before
+copying it to chat tabs. The proposed `platform/` interface would list local voices, speak without
+blocking the frame and stop pending speech when disabled. Native voice support still needs testing on
+each platform.
+
 #### System windows
 
 - **LoadskinWnd** (`/loadskin`): this client's user interfaces, Keep your layout.
