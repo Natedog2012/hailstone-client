@@ -163,16 +163,34 @@ bool ActionsUi::apply_hotbar_bindings(std::string& error) {
         error = "Finish binding mode before applying your changes.";
         return false;
     }
-    const auto changes = changed_banks(edit.baseline, edit.draft);
-    if (changes.empty()) {
-        cancel_hotbar_bindings();
-        return true;
+    if (!save_key_edits(edit.baseline, edit.draft, error)) return false;
+    cancel_hotbar_bindings();
+    return true;
+}
+
+bool ActionsUi::apply_diagnostic_bindings(const game::KeyMap& before, const game::KeyMap& draft, std::string& error) {
+    if (read_only_) {
+        error = "This character's bindings are read-only.";
+        return false;
     }
+    if (hotbar_bindings_ && (hotbar_bindings_->checkpoint || hotbar_bindings_dirty())) {
+        error = "Finish editing keys in Hotbar Manager first.";
+        return false;
+    }
+    if (!save_key_edits(before, draft, error)) return false;
+    cancel_hotbar_bindings();
+    cancel_key_capture();
+    return true;
+}
+
+bool ActionsUi::save_key_edits(const game::KeyMap& before, const game::KeyMap& draft, std::string& error) {
+    const auto changes = changed_banks(before, draft);
+    if (changes.empty()) return true;
     auto conflict = [&] {
         error = "Bindings changed elsewhere. Revert and review the affected chords again.";
         return false;
     };
-    if (!rebinding_still_valid(edit.baseline, keymap_, edit.draft, changes)) return conflict();
+    if (!rebinding_still_valid(before, keymap_, draft, changes)) return conflict();
 
     // Persist only edited banks in the file that owns them, with the existing atomic config writer.
     const auto& path = config_.character_path().empty() ? config_path_ : config_.character_path();
@@ -188,21 +206,20 @@ bool ActionsUi::apply_hotbar_bindings(std::string& error) {
         game::KeyMap disk;
         disk.reset_defaults(saved.get_bool("UseWASDDefault", true));
         disk.load(saved);
-        if (!rebinding_still_valid(edit.baseline, disk, edit.draft, changes)) return conflict();
+        if (!rebinding_still_valid(before, disk, draft, changes)) return conflict();
     } else if (!config_.get_bool("UseWASDDefault", true)) {
         saved.set_bool("UseWASDDefault", false);
     }
 
     auto merged = keymap_;
     for (auto [command, bank] : changes) {
-        merged.bind(command, bank, edit.draft.binding(command, bank));
+        merged.bind(command, bank, draft.binding(command, bank));
         merged.save_binding(saved, command, bank);
     }
     if (!saved.save_now(path)) return save_error(); // (waits for the file thread: a failure keeps the draft open)
     for (auto [command, bank] : changes) merged.save_binding(config_, command, bank);
     keymap_ = std::move(merged);
     keymap_.release_all(pending_key_releases_);
-    cancel_hotbar_bindings();
     return true;
 }
 

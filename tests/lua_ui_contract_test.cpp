@@ -8,6 +8,9 @@
 #include <lua.hpp>
 
 #include "app/lua_ui.h"
+#include "app/actions_ui.h"
+#include "core/config.h"
+#include "scratch_dir.h"
 #include "app/lua_ui_caps.h"
 #include "app/lua_ui_api.h"
 #include "mock_server/harness.h"
@@ -193,9 +196,48 @@ TEST_CASE("UI interfaces: installed records and actual loading status are indepe
     CHECK(app::ui_call_caps("InterfaceStatus") == 0);
 }
 
+TEST_CASE("Keybinding diagnostics: retained UI view, trusted actions and native choice validation") {
+    test::ScratchDir scratch{"key_review_ui"};
+    Config config;
+    auto actions = std::make_unique<app::ActionsUi>(config, scratch.path() / "hailstone.ini");
+    actions->enter_zone(scratch.path() / "hotbuttons.ini");
+    auto& link = actions->hot_buttons().at(0, 4, 2);
+    link.type = game::HotButtonType::Social;
+    link.slot = 4;
+    ContractUi ui;
+    ui.host.in_game = true;
+    ui.host.actions = actions.get();
+    ui.host.hot_buttons = &actions->hot_buttons();
+    CHECK(ui.run(R"lua(
+        local api = hs.UI.settings
+        local v = api.KeyDiagnostics({})
+        local rows = v.rows
+        assert(api.KeyDiagnosticCount() == #rows and #rows > 0)
+        for i = 1, 100 do assert(api.KeyDiagnostics(v) == v and v.rows == rows) end
+        local i = #rows
+        assert(rows[i].kind == "broken" and rows[i].bar == 1 and rows[i].page == 5 and rows[i].slot == 3)
+        assert(not rows[i].identity and not rows[i].choices[1].target)
+        table.insert(rows[i].choices, {label = "forged"})
+        assert(api.KeyDiagnosticAction("stage", i, #rows[i].choices, v.revision))
+        assert(not api.KeyDiagnosticAction("select", i, 0, v.revision))
+        local bar, page, slot, gem = api.KeyDiagnosticTarget()
+        assert(bar == 1 and page == 5 and slot == 3 and gem == 0)
+        api.KeyDiagnostics(v)
+        assert(not api.KeyDiagnosticAction("stage", i, 1, v.revision))
+        return api.KeyDiagnostics(v).pending == 1 and v.rows[i].staged == 1
+    )lua") == "true");
+    ui.host.trusted_ui = false;
+    CHECK(ui.run("return hs.UI.settings.KeyDiagnostics({})") == "nil");
+    CHECK(ui.run("return hs.UI.settings.KeyDiagnosticAction('apply')") == "nil");
+    CHECK_FALSE(link.empty());
+    ui.host.trusted_ui = true;
+    CHECK(ui.run("return hs.UI.settings.KeyDiagnosticAction('apply')") == "nil");
+    CHECK(link.empty());
+}
+
 TEST_CASE("UI contract: discovery reports client structure independently of game and permission state") {
     ContractUi ui;
-    CHECK(ui.run("return hs.UI.version.major .. '.' .. hs.UI.version.minor") == "1.33");
+    CHECK(ui.run("return hs.UI.version.major .. '.' .. hs.UI.version.minor") == "1.34");
     CHECK(ui.run("return hs.UI.session.InGame()") == "false");
     CHECK(ui.run("return hs.UI.Supports('session', 'InGame') and hs.UI.Supports('chat')") == "true");
     CHECK(ui.run("return hs.UI.Supports('missing') or hs.UI.Supports('chat', 'Missing')") == "false");

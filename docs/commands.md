@@ -196,6 +196,7 @@ number is a name.
 | `/filter` | Chat filters. |
 | `/filter name [on\|off\|add <text>\|remove <text>\|remove all]` | MacroQuest's text filters: a game chat line that starts with a text (case ignored), or contains one that starts with `*` (the rest, case kept: `*beams a smile at`), is hidden from the chat windows. A `*` alone is refused, since it would hide every line (MacroQuest takes it). With nothing after `name`, the list. Plugins, scripts and the chat log still get the line, and lines plugins and scripts write are never hidden. The texts are shared by every character (`chatfilter.*` in hailstone.ini) and are also under **Chat Window Manager → Chat-wide settings** in Modern. Gamepad presents the list under **Options → Interface**. MacroQuest's other `/filter` words (`skills`, `target`, `money` ...) are not here. |
 | `/hotbutton <name> [colour] <text>` | Make a hot button from a line and put it on the cursor. |
+| `/keydiagnostics` | Show or hide [Keybinding Diagnostics](#keys) for this character. |
 | `/loadskin <name> [keep]` | Load a UI skin. |
 | `/copylayout` | Open Copy Layout. Select another character's layout and choose any additional settings to copy, including keyboard bindings and saved nameplates. |
 | `/copylayout <mode> [source]` | Copy the window layout for a mode such as `Windowed` or `1920x1080`. Use a character name or a bare file name beside the current layout file. |
@@ -360,6 +361,19 @@ Modern shows the list under **Key Bindings**. The
 middle mouse button and up to five side buttons bind like keys (MOUS MID, MOUS AUX1..AUX5). A key bound to more than
 one command is shown in red there and runs each of them. Bindings are saved in `hailstone.ini`, for every
 character.
+
+Choose **Diagnostics** beside **Default Keys** in **Options → Controls** to review conflicting shortcuts,
+missing actions and broken hotbuttons. The number on the button counts the current findings. You can also use
+**EQ → Help → Keybinding Diagnostics** (**All Windows → Help** on Gamepad) or type `/keydiagnostics`.
+**Game Help** in the same submenu opens the help pages.
+
+Select a shared key to choose which action keeps it. The other actions retain their unrelated keys.
+The scanner excludes chat-only reply cycling, so the default Tab shortcut for targeting works without a warning.
+An action appears as missing only when it normally has a shortcut and both key slots are empty.
+Diagnostics offers free defaults from your current movement layout. For a different key, use **Controls**.
+Broken links show the bar, page and button. Choose a replacement or clear just that button.
+**Apply changes** saves the reviewed choices. **Revert** or closing the window drops the draft.
+You can keep an intentional setup for this session and use **Rescan** to review it again.
 
 The defaults below are the original's. Movement uses WASD unless `UseWASDDefault=0` is set in `hailstone.ini`; then
 the number pad moves you and **D** ducks.

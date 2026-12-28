@@ -60,6 +60,7 @@ constexpr ExtendedCommand kExtended[] = {
     {"/import", "Import character settings from the game data folder."},
     {"/invoke", "Read a line's ${...} for its window methods.", kHelpers},
     {"/itemnotify", "Click an inventory slot, bag slot or item by name."},
+    {"/keydiagnostics", "Show or hide Keybinding Diagnostics."},
     {"/layoutprofiles", "Save, preview, or apply named UI layouts."},
     {"/settingsprofiles", "Save, share and apply selected character settings."},
     {"/keypress", "Tap, hold, or release a game binding.", kMovement},

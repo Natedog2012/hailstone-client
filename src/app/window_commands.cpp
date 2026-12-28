@@ -194,6 +194,12 @@ bool run_window_command(WindowCommandContext& ctx, std::string_view h, const std
         else c.show_chat("The current interface does not draw the Chat Window Manager.", 15);
         return true;
     }
+    if (h == "Hailstone_keydiagnostics") {
+        if (!args.empty()) c.show_chat("Usage: /keydiagnostics", 15);
+        else if (ui && ui->replaces("KeyDiagnosticsWindow")) ui->toggle("KeyDiagnosticsWindow");
+        else c.show_chat("The current interface does not draw Keybinding Diagnostics.", 15);
+        return true;
+    }
     if (h == "Hailstone_abilitybook") {
         // The Ability Book (game/ability_book.h): no argument shows or hides it; "auto" toggles autoskill, "auto on"
         // / "auto off" set it.

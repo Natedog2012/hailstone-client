@@ -454,6 +454,19 @@ TEST_CASE("UI packs (gamepad): Options > Controls has the mouse and rebinds keys
     CHECK(f.no_errors());
 }
 
+TEST_CASE("UI packs (gamepad): Controls opens Keybinding Diagnostics with the current issue count") {
+    PackFixture f({{"options.section", "Controls"}});
+    auto& s = *f.s;
+    s.api.show("OptionsWindow", true);
+    s.frames(3);
+    const auto count = f.run("return hs.UI.settings.KeyDiagnosticCount()");
+    REQUIRE(f.drew("Diagnostics (" + count + ")"));
+    f.click_row("keys-diagnostics");
+    CHECK(s.api.shown("KeyDiagnosticsWindow"));
+    CHECK_FALSE(s.api.shown("OptionsWindow"));
+    CHECK(f.no_errors());
+}
+
 TEST_CASE("UI packs (gamepad): the login screen forgets a saved account after a question") {
     hailstone::test::ScratchDir scratch("gamepad_options_login");
     const fs::path dir = scratch.path();

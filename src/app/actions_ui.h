@@ -40,6 +40,9 @@ namespace hailstone::game::mechanics { class Character; }
 
 namespace hailstone::app {
 
+struct HotbuttonRepair;
+struct UiHost;
+
 // What the client knows about the player this frame that the connection does not.
 struct AbilityView {
     glm::vec3 position{0.0f};   // the spawn's reference point, world coordinates (feet + floor offset)
@@ -112,7 +115,11 @@ public:
     const game::KeyCombo& hotbar_binding(int bar, int slot, int bank) const;
     bool hotbar_bindings_dirty() const;
     bool apply_hotbar_bindings(std::string& error);
+    bool apply_diagnostic_bindings(const game::KeyMap& before, const game::KeyMap& draft, std::string& error);
     game::HotButtonStore& hot_buttons() { return store_; }
+    // Saved action contents, including the socials and abilities linked by hotbuttons. Page turns and timers
+    // do not affect diagnostics, which look at every page.
+    std::uint64_t hotbutton_revision() const { return hotbutton_revision_; }
     // CHotButtonWnd_UpdateButtonStates @0x5516c0: an item link (type 12) on a bar's current page whose GUID no item
     // has but whose item id one does takes that item's GUID, and the hotbuttons are saved at once (SaveHotButtonsToIni;
     // here handed to the file thread). game::rebind_hot_button_link. Looked at again only when the inventory's
@@ -315,7 +322,10 @@ private:
     void draw_actions(net::GameConnection& conn, const game::mechanics::Character* ch, const AbilityView& view);
     void draw_keys(net::GameConnection& conn);
     void hot_button_menu(net::GameConnection& conn, const game::mechanics::Character* ch, game::HotButton& b);
-    void changed() { dirty_ = true; }
+    void changed() { dirty_ = true; ++hotbutton_revision_; }
+    friend bool apply_hotbutton_repairs(UiHost&, std::span<const HotbuttonRepair>, bool, std::string&);
+    bool hotbutton_file_current(std::string& error) const;
+    bool save_hotbutton_edits(game::HotButtonStore&& staged, std::string& error);
     // The character file handed to the file thread now, not after the delay (SaveHotButtonsToIni,
     // SaveHotButtonLoadoutsToIni).
     void save_now();
@@ -326,6 +336,7 @@ private:
     game::KeyMap keymap_;
     std::vector<game::KeyMap::Event> pending_key_releases_;
     game::HotButtonStore store_;
+    std::uint64_t hotbutton_revision_ = 0;
     game::HotButtonSets sets_;
     // How the character's hotbutton file (char_ini_) is read everywhere, its copy on disk compared with it included
     // (one mode, so a re-read never differs only by whitespace).
@@ -368,6 +379,7 @@ private:
         bool accepts_keys = false;
     };
     std::optional<HotbarBindings> hotbar_bindings_;
+    bool save_key_edits(const game::KeyMap& before, const game::KeyMap& draft, std::string& error);
     bool process_hotbar_binding_keys(const platform::InputState& in, std::vector<game::KeyMap::Event>& out);
     std::uint32_t key_category_ = 0; // 0 = all
     std::vector<std::pair<std::string, std::uint32_t>> messages_;

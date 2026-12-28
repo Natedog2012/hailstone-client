@@ -321,6 +321,32 @@ void CascadeMenu::load_text(std::string_view file, std::uint32_t expansions, std
                    {5, icon, "UI Managers", -1, static_cast<int>(menus_.size())});
         menus_.push_back(std::move(managers));
     }
+    if (windows.key_diagnostics) {
+        // A server may already supply a Help submenu. Otherwise keep the original Help command inside it.
+        auto& rows = menus_.front().items; // adding UI Managers may have moved menus_
+        auto existing = std::find_if(rows.begin(), rows.end(), [](const Item& row) {
+            return row.kind == 5 && row.text == "Help" && row.submenu > 0;
+        });
+        int index = existing != rows.end() ? existing->submenu : -1;
+        if (index < 0) {
+            index = static_cast<int>(menus_.size());
+            Menu help;
+            Item heading{5, icon, "Help", -1, index};
+            auto command = std::find_if(rows.begin(), rows.end(), [](const Item& row) {
+                return row.command == static_cast<int>(game::KeyCommand::TOGGLE_HELPWIN);
+            });
+            if (command != rows.end()) {
+                if (command->text == "Help") command->text = "Game Help";
+                help.items.push_back(std::move(*command));
+                *command = std::move(heading);
+            } else {
+                auto report = std::find_if(rows.begin(), rows.end(), [](const Item& row) { return row.command == kMenuReportBug; });
+                rows.insert(report, std::move(heading));
+            }
+            menus_.push_back(std::move(help));
+        }
+        menus_[static_cast<std::size_t>(index)].items.push_back({1, icon, "Keybinding Diagnostics", kMenuKeyDiagnostics, -1});
+    }
     plugin_menu_ = -1;
     apply_plugin_entries();
     if (!left_out.empty()) {
@@ -485,6 +511,7 @@ void CascadeMenu::arrange() {
         std::stable_sort(items.begin(), items.end(), by_text);
     }
     auto bottom_rank = [](const Item& it) {
+        if (it.kind == 5 && it.text == "Help") return 0;
         if (it.kind != 1) return -1;
         if (it.command == static_cast<int>(game::KeyCommand::TOGGLE_HELPWIN)) return 0;
         if (it.command == kMenuReportBug) return 1;
@@ -494,8 +521,8 @@ void CascadeMenu::arrange() {
     std::vector<Item> submenus, rows, bottom;
     for (Item& it : menus_[0].items) {
         if (it.kind == 2) continue;
-        if (it.kind == 5) submenus.push_back(std::move(it));
-        else if (bottom_rank(it) >= 0) bottom.push_back(std::move(it));
+        if (bottom_rank(it) >= 0) bottom.push_back(std::move(it));
+        else if (it.kind == 5) submenus.push_back(std::move(it));
         else rows.push_back(std::move(it));
     }
     std::stable_sort(submenus.begin(), submenus.end(), by_text);

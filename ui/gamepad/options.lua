@@ -13,7 +13,7 @@
 --   Advanced      this computer's: the shared asset cache, the asset folder (read only; the login screen picks another)
 --   Addons        settings from active add-ons, grouped by owner and their chosen section
 --   Controls      the mouse's settings, then the key bindings: A waits for the keyboard's next key for a command, X
---                 for its alternate key; the Show filter and Default Keys
+--                 for its alternate key; the Show filter, Default Keys and Keybinding Diagnostics
 -- Every row is changed with the D-pad left / right (or A); the mouse clicks a row (right click: back).
 local API = hs.UI
 local T = dofile("lib/theme.lua")
@@ -675,6 +675,11 @@ end
 -- to another command too shows red. The rows' texts are read for the rows in view only, as they are drawn.
 local KEYS_LIST, KEYS_FILTER = "OKP_KeyboardAssignmentList", "OKP_KeyboardFilterCombobox"
 local keyRows = { count = nil, filter = nil }
+local diagnosticsRow = { "", "Press A", key = "keys-diagnostics",
+  press = function()
+    API.windows.Show("KeyDiagnosticsWindow", true)
+    API.windows.Show(OW, false)
+  end }
 
 local function fillKeyRow(r)
   local texts = API.windows.ListRow(OW, KEYS_LIST, r.keyRow)
@@ -709,6 +714,11 @@ local function controlRows()
   if count then
     rows[#rows + 1] = { "Default keys", "Press A", key = "keys-default",
       press = function() API.windows.Button(OW, "OKP_DefaultKeysButton") end }
+    local issues = API.settings.KeyDiagnosticCount()
+    if diagnosticsRow.count ~= issues then
+      diagnosticsRow.count, diagnosticsRow[1] = issues, "Diagnostics (" .. issues .. ")"
+    end
+    rows[#rows + 1] = diagnosticsRow
     -- the command rows, made again only when the filter or the number of rows changes (a rebind changes keys alone)
     if keyRows.count ~= count or keyRows.filter ~= selected then
       for r = 0, math.max(count, keyRows.count or 0) - 1 do

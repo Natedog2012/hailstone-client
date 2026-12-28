@@ -701,6 +701,8 @@ add_library(hailstone_engine STATIC
   src/app/character_keys.cpp
   src/app/character_look_model.cpp
   src/app/actions_ui_hotbar_bindings.cpp
+  src/app/hotbutton_diagnostics.cpp
+  src/app/key_diagnostics.cpp
   src/app/actions_ui_sets.cpp
   src/app/actions_ui_import.cpp
   src/app/character_import_ui.cpp
@@ -937,6 +939,7 @@ add_library(hailstone_engine STATIC
   src/app/lua_ui_spellbook.cpp
   src/app/lua_ui_abilities.cpp
   src/app/lua_ui_abilitybook.cpp
+  src/app/lua_ui_key_diagnostics.cpp
   src/app/lua_ui_inventory_manager.cpp
   src/app/lua_ui_button_state.cpp
   src/app/lua_ui_socialedit.cpp
@@ -2135,6 +2138,8 @@ if(HAILSTONE_BUILD_TESTS)
     tests/chat_bubbles_settings_test.cpp
     tests/hot_button_drag_test.cpp
     tests/ui_keyboard_capture_test.cpp
+    tests/hotbutton_diagnostics_test.cpp
+    tests/key_diagnostics_test.cpp
     tests/inventory_hot_button_test.cpp
     tests/item_inspect_click_test.cpp
     tests/bag_windows_test.cpp

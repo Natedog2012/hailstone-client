@@ -10,7 +10,7 @@ does not bypass a function's own caller, screen or server-state checks.
 `API.version`, `API.Supports(module[, member])` and `API.Describe([module[, member]])`
 provide contract version and structural discovery. They confer no permissions.
 
-Coverage: **435/435 method implementation links**, **435/435 adjacent binding comment excerpts**, and **6/6 constant implementation links**. Excerpts below are verbatim binding comments; they preserve any documented signatures and results, and do not invent omitted arguments or results. **See binding** marks an author documentation gap.
+Coverage: **439/439 method implementation links**, **439/439 adjacent binding comment excerpts**, and **6/6 constant implementation links**. Excerpts below are verbatim binding comments; they preserve any documented signatures and results, and do not invent omitted arguments or results. **See binding** marks an author documentation gap.
 
 Unresolved method implementations: none.
 Unresolved constant implementations: none.
@@ -541,6 +541,10 @@ called it, by priority and registration order.
 | `API.settings.ClassColor` | `hs.ClassColor(classId) -> r, g, b (0..1), or nil for an unknown class.` | `hs.ClassColor` · [source](../src/app/lua_ui.cpp) | none (outer gate) | closed |
 | `API.settings.ClassColorPick` | `hs.ClassColorPick(classId) -> true if the character's color picker opened.` | `hs.ClassColorPick` · [source](../src/app/lua_ui.cpp) | commands | closed |
 | `API.settings.ClassColorReset` | `hs.ClassColorReset([classId]) -> true if the character's palette was reset for the class or, if omitted, every class.` | `hs.ClassColorReset` · [source](../src/app/lua_ui.cpp) | commands | closed |
+| `API.settings.KeyDiagnosticAction` | `hs.KeyDiagnosticAction(op[, row, choice, revision]) -> nil on success, otherwise a message for the editor.` | `hs.KeyDiagnosticAction` · [source](../src/app/lua_ui_key_diagnostics.cpp) | commands | closed |
+| `API.settings.KeyDiagnosticCount` | `hs.KeyDiagnosticCount() -> number of findings in the current review.` | `hs.KeyDiagnosticCount` · [source](../src/app/lua_ui_key_diagnostics.cpp) | commands | closed |
+| `API.settings.KeyDiagnosticTarget` | `hs.KeyDiagnosticTarget() -> bar, page, slot, gem (one-based, gem 0 if none), or no values.` | `hs.KeyDiagnosticTarget` · [source](../src/app/lua_ui_key_diagnostics.cpp) | commands | closed |
+| `API.settings.KeyDiagnostics` | `hs.KeyDiagnostics([into]) -> the character's review. Reuse the untouched table while the revision matches.` | `hs.KeyDiagnostics` · [source](../src/app/lua_ui_key_diagnostics.cpp) | commands | closed |
 | `API.settings.Option` | `value = hs.Option(name)   -- a client option (ui/<pack>/options.lua; ClientApp::option_value); nil for one the`<br>`client does not have` | `hs.Option` · [source](../src/app/lua_ui.cpp) | none (outer gate) | closed |
 | `API.settings.OptionChoices` | `choices = hs.OptionChoices(name)   -- the choices the client lists for an option ("resolution"), else empty` | `hs.OptionChoices` · [source](../src/app/lua_ui.cpp) | none (outer gate) | closed |
 | `API.settings.PlaySoundTest` | `played = hs.PlaySoundTest(name)   -- plays one of the Individual Sounds options ("own_footsteps", "thunder", ...) once`<br>`at its volume; false for a name that is not one` | `hs.PlaySoundTest` · [source](../src/app/lua_ui.cpp) | none (outer gate) | closed |

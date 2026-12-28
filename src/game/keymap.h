@@ -82,6 +82,11 @@ public:
     void reset_defaults(bool use_wasd, bool set3 = false);
     const KeyCombo& binding(int slot, int bank) const;
     const KeyCombo& default_binding(int slot, int bank) const;
+    // Held-key transitions do not change what the binding editors display.
+    bool same_bindings(const KeyMap& other) const {
+        return keys_[0] == other.keys_[0] && keys_[1] == other.keys_[1] &&
+               defaults_[0] == other.defaults_[0] && defaults_[1] == other.defaults_[1];
+    }
     // AttachKeyToEqCommand / AttachAltKeyToEqCommand: false (unchanged) for a reserved key. An unbound combo clears.
     bool bind(int command, int bank, const KeyCombo& combo);
     // Hailstone (the original's options window marks nothing): the combos (as KeyCombo ints, sorted) bound to two or

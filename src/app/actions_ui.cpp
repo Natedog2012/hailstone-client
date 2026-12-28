@@ -210,6 +210,7 @@ void ActionsUi::enter_zone(const std::filesystem::path& hot_buttons_ini) {
     store_.load(char_ini_);
     sets_.load(char_ini_);
     store_.load_lua(lua_socials_dir());
+    ++hotbutton_revision_;
     if (hooks_.forget_lua_social) hooks_.forget_lua_social(-1); // another character's socials
     state_ = {};
     log::info("hot buttons: {}", char_ini_path_.string());
@@ -229,7 +230,10 @@ void ActionsUi::copy_char_ini_sections(const IniFile& from, std::initializer_lis
     for (std::string_view section : sections)
         for (const std::string& key : from.keys(section))
             if (auto v = from.get(section, key)) char_ini_.set(section, key, *v);
-    if (reload) store_.load(char_ini_);
+    if (reload) {
+        store_.load(char_ini_);
+        ++hotbutton_revision_;
+    }
     sets_.load(char_ini_); // ([HBLoadouts] may be one of them)
     if (!char_ini_path_.empty()) char_ini_.save_later(char_ini_path_);
     dirty_ = false;

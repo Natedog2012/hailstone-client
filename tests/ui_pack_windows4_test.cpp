@@ -2959,6 +2959,10 @@ TEST_CASE("UI packs (modern): Options global search edits settings and finds nat
         end
         ui.Button = function(label, ...)
             local pressed = button(label, ...)
+            if openDiagnostics and label == "Diagnostics (" .. hs.UI.settings.KeyDiagnosticCount() .. ")" then
+                openDiagnostics = false
+                return true
+            end
             if label:find(" → ", 1, true) then
                 local x0, y0, x1, y1 = ui.GetItemRect()
                 routePoints[(label:gsub("##.*$", ""))] = { (x0 + x1) / 2, (y0 + y1) / 2 }
@@ -3048,7 +3052,13 @@ TEST_CASE("UI packs (modern): Options global search edits settings and finds nat
         assert(keyFilter() == "All")
     )lua");
     CHECK(actions.key_capture() == std::pair{command, 1});
-    actions.cancel_key_capture();
+    run("openDiagnostics = true");
+    search("keybinding diagnostics");
+    CHECK(s.api.shown("KeyDiagnosticsWindow"));
+    CHECK_FALSE(s.api.shown("OptionsWindow"));
+    CHECK(actions.key_capture().first == -1);
+    s.api.show("KeyDiagnosticsWindow", false);
+    s.api.show("OptionsWindow", true);
     search("fixture language filter");
     run(R"lua(assert(labels["Fixture Language Filter"]))lua");
     search("zzqqxx");

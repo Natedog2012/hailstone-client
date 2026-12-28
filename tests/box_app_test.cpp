@@ -840,7 +840,7 @@ TEST_CASE("box: a line while a box is shown: the box runs it, but the display's 
                              "/xtarget 1 autohater", "/hotbutton Hi 1 /say hi", "/e3 bark", "/lua run x",
                              "/echo hi", "/petitionqueue", ";chat", "/lootnodrop never", "/anon", "/filter",
                              "/chattabs", "/finditem sword", "/advi", "/chatmanager", "/layoutprofiles", "/note hi",
-                             "/copylayout", "/abilitybook"})
+                             "/copylayout", "/abilitybook", "/keydiagnostics"})
         CHECK_MESSAGE(home(line) == H::Box, line);
     CHECK(app::display_client_handler("Cmd_viewport"));
     CHECK(app::display_client_handler("Hailstone_camera"));

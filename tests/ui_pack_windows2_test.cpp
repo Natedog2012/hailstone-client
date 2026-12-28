@@ -618,6 +618,123 @@ TEST_CASE("UI packs (modern): warmed Discipline, Actions and their manager previ
     }
 }
 
+TEST_CASE("UI packs: keybinding diagnostics reuse a stable review between changes") {
+    namespace sections = core::frame_sections;
+    for (const std::string pack : {"modern", "gamepad"}) {
+        CAPTURE(pack);
+        test::ScratchDir scratch("key_review_frames");
+        const auto dir = scratch.path();
+        fs::create_directories(dir / "game");
+        fs::copy(fs::path(__FILE__).parent_path().parent_path() / "ui" / pack, dir / pack, fs::copy_options::recursive);
+        std::unique_ptr<ImGuiContext, decltype(&ImGui::DestroyContext)> ctx(ImGui::CreateContext(), ImGui::DestroyContext);
+        ImGui::GetIO().IniFilename = nullptr;
+        ImGui::GetIO().BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+        Config config;
+        app::ActionsUi actions(config, dir / "hailstone.ini");
+        Session s(dir, pack);
+        s.host.actions = &actions;
+        s.host.hot_buttons = &actions.hot_buttons();
+        s.lua.set_entry_scripts({"key_diagnostics.lua"});
+        REQUIRE(actions.keymap().bind(static_cast<int>(game::KeyCommand::INVENTORY), 1, {0x11}));
+        REQUIRE(actions.keymap().bind(static_cast<int>(game::KeyCommand::JUMP), 0, {}));
+        auto& button = actions.hot_buttons().at(2, 3, 4);
+        button.type = game::HotButtonType::Social;
+        button.slot = 9;
+        auto& editor = s.host.key_diagnostics;
+        constexpr std::string_view section = "Lua window Keybinding diagnostics";
+        auto sample = [&](bool open, bool change) {
+            CAPTURE(open);
+            CAPTURE(change);
+            s.api.show("KeyDiagnosticsWindow", open);
+            s.frames(20);
+            REQUIRE(s.api.replaces("KeyDiagnosticsWindow"));
+            REQUIRE(editor.view(s.host).rows.size() >= 3);
+            const auto initial = editor.view(s.host).revision;
+            sections::take();
+            sections::take_bytes();
+            constexpr int frames = 60;
+            for (int i = 0; i < frames; ++i) {
+                if (change) {
+                    const auto revision = editor.view(s.host).revision;
+                    REQUIRE(editor.action(s.host, "select", i % 3 + 1, 0, revision).empty());
+                }
+                s.frames(1);
+            }
+            const auto sizes = sections::take_bytes();
+            const auto times = sections::take();
+            REQUIRE(s.lua.load_status().errors.empty());
+            const auto size = std::ranges::find_if(sizes, [&](const auto& v) { return v.first == section; });
+            const auto time = std::ranges::find_if(times, [&](const auto& v) { return v.first == section; });
+            REQUIRE(size != sizes.end());
+            REQUIRE(time != times.end());
+            CAPTURE(size->second / frames);
+            CAPTURE(time->second / frames);
+            if (!change) {
+                CHECK(editor.view(s.host).revision == initial);
+                CHECK(size->second < 512 * frames);
+            }
+            CHECK(size->second < 16384 * frames);
+        };
+        sample(false, false);
+        sample(true, false);
+        sample(true, true);
+    }
+}
+
+TEST_CASE("UI packs (modern): diagnostics mark only the selected hotbutton's visible page and spell gem") {
+    test::ScratchDir scratch("ui_pack_diagnostic_target");
+    const auto dir = scratch.path();
+    fs::create_directories(dir / "game");
+    fs::copy(fs::path(__FILE__).parent_path().parent_path() / "ui" / "modern", dir / "modern", fs::copy_options::recursive);
+    std::unique_ptr<ImGuiContext, decltype(&ImGui::DestroyContext)> ctx(ImGui::CreateContext(), ImGui::DestroyContext);
+    ImGui::GetIO().IniFilename = nullptr;
+    ImGui::GetIO().BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+
+    game::HotButtonStore store;
+    Session s(dir, "modern");
+    s.host.hot_buttons = &store;
+    s.lua.set_entry_scripts({"hotbuttons.lua", "spellgems.lua"});
+    s.api.show("HotButtonWnd", true);
+    s.api.show("CastSpellWnd", true);
+    REQUIRE(s.lua.run_for_test("", R"lua(
+        reads, marks, page, gem = 0, 0, 1, 2
+        hs.KeyDiagnosticTarget = function()
+            reads = reads + 1
+            if page then return 1, page, 3, gem end
+        end
+        hs.GemInfo = function(_, id, into)
+            into.shown = id ~= 'CSPW_Spell0'
+            return into
+        end
+        local rect = ui.DrawRect
+        ui.DrawRect = function(x, y, right, bottom, r, g, b, a, ...)
+            local c = modern_colors.xp
+            if r == c[1] and g == c[2] and b == c[3] and a == 1 then marks = marks + 1 end
+            return rect(x, y, right, bottom, r, g, b, a, ...)
+        end
+        return true
+    )lua") == "true");
+    auto check = [&](std::string_view next, int reads, int marks) {
+        CAPTURE(next);
+        REQUIRE(s.lua.run_for_test("", "reads, marks = 0, 0; " + std::string(next) + "; return true") == "true");
+        s.frames(1);
+        REQUIRE(s.lua.load_status().errors.empty());
+        CHECK(s.lua.run_for_test("", "return reads") == std::to_string(reads));
+        CHECK(s.lua.run_for_test("", "return marks") == std::to_string(marks));
+    };
+    s.frames(2);
+    check("page, gem = 1, 2", 0, 0);
+    s.api.show("KeyDiagnosticsWindow", true);
+    check("page, gem = 1, 2", 1, 2);
+    check("page = 2", 1, 1);
+    check("gem = 1", 1, 0); // the hidden gem is not the first visible one
+    check("page, gem = 1, 0", 1, 1);
+    check("page = nil", 1, 0);
+    s.api.show("KeyDiagnosticsWindow", false);
+    check("page = 1", 0, 0);
+    CHECK_FALSE(s.api.replaces("KeyDiagnosticsWindow"));
+}
+
 TEST_CASE("UI packs (modern): switching warmed hotbar pages keeps slot records and reads both key banks once") {
     test::ScratchDir scratch("ui_pack_hotbar_active_paging");
     const auto dir = scratch.path();
@@ -3346,7 +3463,7 @@ local rows = {
   "Blocked Buffs", "Blocked Pet Buffs", "Auras",
   "Miscellaneous", "Bazaar Search", "Barter Search", "Tribute", "PvP Stats", "Mail", "Mercenaries",
   "Inventory", "Network Bar", "Options", "Help", "Everquest Help", "Box Set", "Lua Scripts", "Web Browser", "Report a Bug",
-  "Camp & Quit",
+  "Game Help", "Keybinding Diagnostics", "Camp & Quit",
   "Marketplace", "Real Estate", "Manage", "Plot Search", "Real Estate Items", "Plugins",
 }
 if modernPack then
