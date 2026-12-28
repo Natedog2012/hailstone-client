@@ -398,6 +398,43 @@ TEST_CASE("UI packs (gamepad): Options > Display steps the character select scen
     CHECK(f.no_errors());
 }
 
+TEST_CASE("Find my cursor: Gamepad shares the controls between Interface and More options at login") {
+    PackFixture f({{"options.section", "Interface"}});
+    f.options = {{"find_cursor", 0}, {"cursor_size", 150}, {"cursor_outline", 1}};
+    auto& s = *f.s;
+    s.api.show("OptionsWindow", true);
+    s.frames(3);
+    REQUIRE(f.drew("Find my cursor"));
+    CHECK_FALSE(f.drew("Cursor size"));
+    f.click_row("setting:find_cursor");
+    REQUIRE(f.options["find_cursor"] == 1);
+    f.click_row("setting:cursor_size");
+    f.click_row("setting:cursor_outline");
+    CHECK(f.options["cursor_size"] == 175);
+    CHECK(f.options["cursor_outline"] == 0);
+
+    s.api.show("OptionsWindow", false);
+    s.host.in_game = s.host.ui_ready = false;
+    f.run("hs.InGame = function() return false end; hs.UI.session.InGame = hs.InGame; ui.SetSetting('test.login', 'more')");
+    ui::LoginView login;
+    login.game_folders = {{"/games/rof2", false, true}};
+    s.host.login = &login;
+    s.frames(3);
+    f.click("##cursor");
+    REQUIRE(f.drew("175 %"));
+    f.click("##cursor_size");
+    f.click("##cursor_outline");
+    f.click("##find_cursor");
+    REQUIRE(f.options["find_cursor"] == 0);
+    f.click("##cursor_size");
+    f.click("##cursor_outline");
+    CHECK(f.options["cursor_size"] == 200);
+    CHECK(f.options["cursor_outline"] == 1);
+    f.press("b");
+    CHECK(f.drew("More options"));
+    CHECK(f.no_errors());
+}
+
 TEST_CASE("UI packs (gamepad): Options > Interface opens the colour picker on a target ring colour") {
     PackFixture f({{"options.section", "Interface"}});
     f.options = {{"target_ring_color_0", 0x808080}, {"target_ring_color_6", 0xff0000}};

@@ -828,8 +828,14 @@ local PAGES = {
         optionRow("Color vision: patterns", "vision_patterns", "bool"),
         optionRow("Color vision: symbols", "vision_symbols", "bool"),
         optionRow("Minimum text size", "min_text_size", names, sizes),
-        optionRow("Screen effects", "screen_effects", { 0, 100, 10, " %" }))
+        optionRow("Screen effects", "screen_effects", { 0, 100, 10, " %" }),
+        optionRow("Find my cursor", "find_cursor", "bool"))
       for i = 1, list.n do if list[i] then rows[#rows + 1] = list[i] end end
+      if API.settings.Option("find_cursor") == 1 then
+        rows[#rows + 1] = { note = "Press Ctrl+Shift+L for a pulse around the cursor." }
+        rows[#rows + 1] = rangeRow("Cursor size", "cursor_size", 100, 300, 25, pctText)
+        rows[#rows + 1] = optionRow("High-contrast outline", "cursor_outline", "bool")
+      end
     end
     -- The map pack: the map's maps directory (MVW_MapsDirCombobox, "Main" "MapSkin" in the character's UI ini).
     local packs, pack = API.windows.ComboInfo("MapViewWnd", "MVW_MapsDirCombobox")

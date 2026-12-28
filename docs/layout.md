@@ -380,7 +380,7 @@ Some keys stay in `hailstone.ini` whoever plays (`Config::is_shared_key`):
   `ui.skip_unchanged_refreshes`;
 - the Font Size: `ui.font_size`, the text's size as a percent (100 when 0 or absent, held to 75 to 200), applied at once
   (docs/dev-ui.md "Font size");
-- the player's accessibility options: `accessibility.*` (color vision, chat and ring colors, patterns, symbols, con labels, minimum text size, screen effects;
+- the player's accessibility options: `accessibility.*` (color vision, chat and ring colors, patterns, symbols, con labels, minimum text size, screen effects, Find My Cursor;
   docs/dev-ui.md "Accessibility");
 - what is taken only at start: `display.renderer`, `display.msaa`, `display.upscaler`, `display.ray_light`, `ui.name`, `ui.scale`, `ui.cpp_windows`,
   `ui.dev_windows`, `ui.perf_*`, `game.fixed_step`, `audio.enabled`, `audio.soundfont`, `audio.mix_ahead`,

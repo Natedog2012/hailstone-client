@@ -16,6 +16,7 @@
 #include "core/frame_sections.h"
 #include "core/profile.h"
 #include "core/ui_revision.h"
+#include "ui/cursor_locator.h"
 #include "ui/lua/window_replay.h"
 #include "core/wipe.h"
 #include "render/culling.h"
@@ -143,6 +144,7 @@ int ClientApp::run() {
     std::vector<render::GpuSection> bench_gpu_frame;
     std::vector<BenchGpuPass> bench_gpu_passes;
     ui::RefreshSchedule hud_schedule;
+    ui::CursorLocator cursor;
     bool refresh_unsubmitted = false;
     // The cached HUD's last repaint, and why (hud_replay_allowed); the player's pose as last seen (Motion revision).
     auto last_hud_paint = Clock::time_point{};
@@ -443,6 +445,10 @@ int ClientApp::run() {
                                  ui_hidden_ && automation_ && automation_->plugin_consent().has_value()));
         // The gamepad before the UI frame: its mode decides what ImGui gets from it (docs/gamepad.md).
         update_gamepad(dt);
+        // Scripted input (including a virtual pad) also drives a window in the background.
+        const bool cursor_overlay = accessibility_.find_cursor && ui_.visible() && !window_.input_blocked() &&
+                                    (window_.input().focused || input_script_);
+        ui_.set_cursor_overlay(cursor_overlay);
         // /safelock: the windows get no mouse while the interface is locked (__ProcessMouseEvents).
         // Behind the loading screen (zone_settle_) neither do they, except to answer a native plugin question: the
         // loading screen is then a window over the others (ui::loading_overlay), which takes their presses.
@@ -557,7 +563,13 @@ int ClientApp::run() {
             conn_->set_physics_steps(std::move(steps), completed_time);
             conn_->smooth_vehicles(dt);
         }
+        // The key that ends a binding capture is consumed inside update_player.
+        const bool capturing_key = cursor_overlay && draw_hud && actions_ui_ &&
+            (actions_ui_->key_capture().first >= 0 || actions_ui_->hotbar_binding_capture() ||
+             actions_ui_->diagnostic_capture_active());
         if (screen_ == Screen::InGame && player_ready_) update_player(dt);
+        const bool looking = screen_ == Screen::InGame && player_ready_ && mouse_look_.active;
+        cursor.update(cursor_overlay && !looking, draw_hud && !capturing_key, now);
         if (const game::Spawn* me = conn_ && screen_ == Screen::InGame ? conn_->world().player() : nullptr) {
             // The player's own movement and turns, for the HUD windows that show a location or a direction.
             const std::pair<glm::vec3, float> pose{me->position, me->heading};
@@ -996,6 +1008,12 @@ int ClientApp::run() {
         const auto overlay = [&](render::FrameTarget& target) {
             lap.begin("ImGui render");
             if (draw_hud && in_game && ui_.visible()) draw_nameplate_personal(ui_host_);
+            if (cursor_overlay) {
+                // A remote popup hides the input position from the display's own windows.
+                const auto& in = window_.input();
+                const auto pos = box_input_.mouse() ? ImVec2(in.mouse_x, in.mouse_y) : ui::CursorLocator::position();
+                cursor.draw(*ui_.foreground_draw_list(), pos, accessibility_, ui_.scale(), now);
+            }
             const auto ui_record_start = opts_.bench_frames ? Clock::now() : Clock::time_point{};
             if (target.draws) target.hud = ui_.render(*target.draws, cached_hud);
             else ui_.render(*target.recording, cached_hud);

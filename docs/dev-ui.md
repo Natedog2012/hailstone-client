@@ -1262,7 +1262,7 @@ Tests: `tests/qol_options_test.cpp`, `tests/qol_policy_test.cpp`, `tests/map_fil
 Hailstone's own presentation options (not RoF2 rules), the player's and not a character's (`hailstone.ini`
 `accessibility.*`, a shared key: docs/layout.md). The defaults change nothing. `game/accessibility.h` holds them;
 the client puts them in force for the process (`game::set_accessibility`) and the UI layer when they load or change.
-Modern groups them under Options > Accessibility. General has Con Labels, Minimum Text Size and Screen Effects.
+Modern groups them under Options > Accessibility. General has Con Labels, Minimum Text Size, Screen Effects and Find My Cursor.
 Color Vision has the preset and its four independent cues. Gamepad keeps these under Options > Interface. The client's own ImGui
 screens read the same settings.
 
@@ -1276,6 +1276,15 @@ screens read the same settings.
 | `con_labels` | `accessibility.con_labels` | 0 / 1 | The target's con color in words ("Red") beside its name: the host gives the target box (`A_TargetBoxStaticAnim*`) the name as its tooltip, which the packs' target windows read (`hs.ChildTooltip`); the ImGui target screen writes it too. Nameplates and extended targets also show the word. The extended target gauge tooltip supplies it without changing the name used for targeting. |
 | `min_text_size` | `accessibility.min_text_size` | 0 off, else 10..24 points at 100 % display scale | No UI text smaller than this (`ui/text_floor.h`). |
 | `screen_effects` | `accessibility.screen_effects` | 0..100 %, 100 default | Scales the lightning's flash (`WeatherLook::flash`), OP_CameraEffect's shake (`game::scaled_shake`) and drunkenness' field-of-view widening. |
+| `find_cursor` | `accessibility.find_cursor` | 0 off (default), 1 on | Draw a custom pointer and enable Ctrl+Shift+L. |
+| `cursor_size` | `accessibility.cursor_size` | 100..300 %, 150 default | Size relative to the display scale, while Find My Cursor is on. |
+| `cursor_outline` | `accessibility.cursor_outline` | 0 / 1, 1 default | Give the enabled pointer a yellow fill with dark and white edges. |
+
+**Find My Cursor** is also available before login under Settings in Modern and More options in Gamepad.
+Press **Ctrl+Shift+L** to draw rings around the pointer for 1.1 seconds. They follow the pointer and shrink
+toward the click position. Screen Effects controls how far they travel. At zero they stay in place and fade.
+The live foreground draws the pointer above the cached HUD, including the gamepad and accelerated mouse pointers.
+Mouse look hides it. Switching the feature off restores the usual pointer and remembers the size and outline.
 
 **Enable Color Vision** starts off. While off, the Modern preset buttons change only the sample. **Original**
 and **Grayscale** affect only the preview. The four cue switches configure the chosen preset and stay inactive

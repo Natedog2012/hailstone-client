@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <set>
 #include <string>
 
@@ -17,7 +18,9 @@
 #include "core/config.h"
 #include "game/accessibility.h"
 #include "game/combat.h"
+#include "manual_clock.h"
 #include "scratch_dir.h"
+#include "ui/cursor_locator.h"
 #include "ui/imgui_layer.h"
 #include "ui/lua/lua_host.h"
 #include "ui/text_floor.h"
@@ -163,6 +166,102 @@ TEST_CASE("Accessibility: the options load, store, clamp, and default to the old
     // The player's, so every character shares them (docs/layout.md "Shared keys").
     CHECK(Config::is_shared_key("accessibility.colour_vision"));
     CHECK(Config::is_shared_key("accessibility.min_text_size"));
+}
+
+TEST_CASE("Find my cursor: an old profile stays off, sizes are bounded, and disabling keeps the choices") {
+    Config config;
+    config.set_int("accessibility.screen_effects", 50);
+    auto a = game::load_accessibility(config);
+    CHECK_FALSE(a.find_cursor);
+    CHECK(a.cursor_size == 150);
+    CHECK(a.cursor_outline);
+    config.set_int("accessibility.cursor_size", -1);
+    a = game::load_accessibility(config);
+    CHECK(a.cursor_size == 100);
+    CHECK_FALSE(a.find_cursor);
+    REQUIRE(game::set_accessibility_option(a, "find_cursor", 1));
+    REQUIRE(game::set_accessibility_option(a, "cursor_size", 450));
+    CHECK(game::accessibility_option(a, "cursor_size") == 300);
+    REQUIRE(game::set_accessibility_option(a, "cursor_size", 225));
+    REQUIRE(game::set_accessibility_option(a, "cursor_outline", 0));
+    for (int enabled : {1, 0}) {
+        REQUIRE(game::set_accessibility_option(a, "find_cursor", enabled));
+        game::store_accessibility(a, config);
+        const auto saved = game::load_accessibility(config);
+        CHECK(game::accessibility_option(saved, "find_cursor") == enabled);
+        CHECK(game::accessibility_option(saved, "cursor_size") == 225);
+        CHECK(game::accessibility_option(saved, "cursor_outline") == 0);
+        CHECK(saved.screen_effects == 50);
+    }
+    for (const auto key : {"accessibility.find_cursor", "accessibility.cursor_size", "accessibility.cursor_outline"})
+        CHECK(Config::is_shared_key(key));
+}
+
+TEST_CASE("Find my cursor: a single chord follows motion between HUD paints and expires without repeating") {
+    using namespace std::chrono_literals;
+    std::unique_ptr<ImGuiContext, decltype(&ImGui::DestroyContext)> context(ImGui::CreateContext(), ImGui::DestroyContext);
+    auto& io = ImGui::GetIO();
+    io.IniFilename = nullptr;
+    io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+    io.DisplaySize = {1280, 800};
+    io.AddMousePosEvent(300, 300);
+    io.AddKeyEvent(ImGuiMod_Ctrl, true);
+    io.AddKeyEvent(ImGuiMod_Shift, true);
+    io.AddKeyEvent(ImGuiKey_L, true);
+    ImGui::NewFrame();
+    test::ManualClock clock;
+    clock.hold();
+    const auto now = clock.source();
+    ui::CursorLocator cursor;
+    game::Accessibility a;
+    auto& list = *ImGui::GetForegroundDrawList();
+    const auto draw = [&](bool visible, bool check_key) {
+        auto& target = *ImGui::GetForegroundDrawList();
+        const int before = target.VtxBuffer.Size;
+        cursor.update(visible, check_key, now());
+        cursor.draw(target, cursor.position(), a, 1.0f, now());
+        return target.VtxBuffer.Size - before;
+    };
+    CHECK(draw(false, true) == 0);
+    a.find_cursor = true;
+    const int plain = draw(true, false); // rebinding a key
+    REQUIRE(plain > 0);
+    CHECK(draw(true, true) > plain);
+    ImGui::Render();
+
+    // Kept HUD. Its rendered draw list and stored MousePos stay unchanged while the live foreground moves.
+    io.AddMousePosEvent(850, 400);
+    clock.advance(300ms);
+    ImDrawList live(ImGui::GetDrawListSharedData());
+    live._ResetForNewFrame();
+    live._SetPixelDensity(ImGui::GetMainViewport()->FramebufferScale.x);
+    live.PushTexture(io.Fonts->TexRef);
+    live.PushClipRectFullScreen();
+    cursor.update(true, false, now());
+    cursor.draw(live, cursor.position(), a, 1.0f, now());
+    REQUIRE(live.VtxBuffer.Size > plain);
+    CHECK(std::all_of(live.VtxBuffer.begin(), live.VtxBuffer.end(), [](const ImDrawVert& v) { return v.pos.x > 600; }));
+    CHECK(io.MousePos.x == 300);
+
+    clock.advance(900ms);
+    ImGui::NewFrame();
+    CHECK(draw(true, true) == plain); // still held
+    ImGui::SetMouseCursor(ImGuiMouseCursor_None);
+    CHECK(draw(true, false) == 0);
+    ImGui::SetMouseCursor(ImGuiMouseCursor_TextInput);
+    const int outlined = draw(true, false);
+    a.cursor_outline = false;
+    const int normal = draw(true, false);
+    CHECK(normal > 0);
+    CHECK(outlined > normal);
+    const auto start = list.VtxBuffer.Size - normal;
+    const float width = list.VtxBuffer[start + 1].pos.x - list.VtxBuffer[start].pos.x;
+    a.cursor_size *= 2;
+    const int next = list.VtxBuffer.Size;
+    REQUIRE(draw(true, false) == normal);
+    CHECK(list.VtxBuffer[next + 1].pos.x - list.VtxBuffer[next].pos.x == doctest::Approx(2 * width));
+    CHECK(850 - list.VtxBuffer[next].pos.x == doctest::Approx(2 * (850 - list.VtxBuffer[start].pos.x)));
+    ImGui::EndFrame();
 }
 
 TEST_CASE("Accessibility: new vision aids are gated by the preset and respect existing palettes") {

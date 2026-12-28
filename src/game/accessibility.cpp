@@ -17,6 +17,7 @@ ColourVision to_mode(int v) {
     return v >= 0 && v < kColourVisionModes ? static_cast<ColourVision>(v) : ColourVision::Off;
 }
 int clamp_effects(int v) { return std::clamp(v, 0, kScreenEffectsFull); }
+int clamp_cursor_size(int v) { return std::clamp(v, kCursorSizeLow, kCursorSizeHigh); }
 
 Accessibility g_accessibility;
 
@@ -43,6 +44,9 @@ Accessibility load_accessibility(const Config& config) {
     a.con_labels = config.get_bool("accessibility.con_labels", false);
     a.min_text_size = clamp_min_text_size(config.get_int("accessibility.min_text_size", kMinTextSizeOff));
     a.screen_effects = clamp_effects(config.get_int("accessibility.screen_effects", kScreenEffectsFull));
+    a.find_cursor = config.get_bool("accessibility.find_cursor", a.find_cursor);
+    a.cursor_size = clamp_cursor_size(config.get_int("accessibility.cursor_size", a.cursor_size));
+    a.cursor_outline = config.get_bool("accessibility.cursor_outline", a.cursor_outline);
     // An existing player who already chose a con palette did not opt into overriding chat, rings or HUD cues.
     const bool first_preset = a.colour_vision == ColourVision::Off;
     a.vision_chat = config.get_bool("accessibility.vision_chat", first_preset);
@@ -57,6 +61,9 @@ void store_accessibility(const Accessibility& a, Config& config) {
     config.set_bool("accessibility.con_labels", a.con_labels);
     config.set_int("accessibility.min_text_size", a.min_text_size);
     config.set_int("accessibility.screen_effects", a.screen_effects);
+    config.set_bool("accessibility.find_cursor", a.find_cursor);
+    config.set_int("accessibility.cursor_size", a.cursor_size);
+    config.set_bool("accessibility.cursor_outline", a.cursor_outline);
     config.set_bool("accessibility.vision_chat", a.vision_chat);
     config.set_bool("accessibility.vision_ring", a.vision_ring);
     config.set_bool("accessibility.vision_patterns", a.vision_patterns);
@@ -68,6 +75,9 @@ std::optional<int> accessibility_option(const Accessibility& a, std::string_view
     if (name == "con_labels") return a.con_labels ? 1 : 0;
     if (name == "min_text_size") return a.min_text_size;
     if (name == "screen_effects") return a.screen_effects;
+    if (name == "find_cursor") return a.find_cursor ? 1 : 0;
+    if (name == "cursor_size") return a.cursor_size;
+    if (name == "cursor_outline") return a.cursor_outline ? 1 : 0;
     if (name == "vision_chat") return a.vision_chat;
     if (name == "vision_ring") return a.vision_ring;
     if (name == "vision_patterns") return a.vision_patterns;
@@ -80,6 +90,9 @@ bool set_accessibility_option(Accessibility& a, std::string_view name, int v) {
     else if (name == "con_labels") a.con_labels = v != 0;
     else if (name == "min_text_size") a.min_text_size = clamp_min_text_size(v);
     else if (name == "screen_effects") a.screen_effects = clamp_effects(v);
+    else if (name == "find_cursor") a.find_cursor = v != 0;
+    else if (name == "cursor_size") a.cursor_size = clamp_cursor_size(v);
+    else if (name == "cursor_outline") a.cursor_outline = v != 0;
     else if (name == "vision_chat") a.vision_chat = v != 0;
     else if (name == "vision_ring") a.vision_ring = v != 0;
     else if (name == "vision_patterns") a.vision_patterns = v != 0;

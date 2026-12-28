@@ -685,6 +685,13 @@ local function displayTab()
     slider("screen_effects", "Screen Effects", 0, 100, pct,
       "Hailstone: how strongly full-screen effects show: the lightning's flash, the camera shaking and being drunk "
       .. "warping the view. 0 % turns them off.")
+    check("find_cursor", "Find My Cursor",
+      "Adjust the cursor size and high-contrast outline at login and in game. Press Ctrl+Shift+L to locate the pointer.")
+    note("Press Ctrl+Shift+L for a pulse around the cursor.")
+    if API.settings.Option("find_cursor") == 1 then
+      slider("cursor_size", "Cursor Size", 100, 300, pct, "Enlarge the pointer without changing its speed.")
+      check("cursor_outline", "High-Contrast Outline", "Keep the cursor visible on light and dark backgrounds.")
+    end
   end)
   -- Hailstone's target ring settings (app/target_ring.cpp; docs/graphics.md "The target ring"): its color for each
   -- con (the color picker, hs.ClickChild TargetRingColor<n>), how opaque and how bright it is, and its cues.

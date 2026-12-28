@@ -16,7 +16,7 @@
 --                   its add-ons (or all of them; the install cards show on this page) or opens its Discord or
 --                   website. Search servers (Y) narrows the list on the on-screen keys
 --   More (Y)        box sets, game files, renderer, texture and animation packs, character select's
---                   scene, add-ons, About Hailstone
+--                   scene, add-ons, Find my cursor, About Hailstone
 --                   (What's new, its GitHub page), music and Quit
 --   Box sets        the server's box sets (core/box_sets.h): the set played (made, renamed, copied, exported to and
 --                   imported from the clipboard, deleted), each character in it on or left out, what it plays, its
@@ -47,7 +47,7 @@ local WIDTH = 1180
 local ROW_H, GAP = 64, 10
 local st = {
   page = "main",      -- "setup", "main", "account", "server", "more", "boxset", "boxlaunch", "boxaccount", "addons",
-                      -- "notes", "find"
+                      -- "notes", "find", "cursor"
   findFrom = nil,     -- Find servers was opened from: "setup" (an Add goes on to the account step) or nil (Main)
   find = { offset = 0 },   -- Find servers' list
   findQuery = "",          -- Find servers' search
@@ -1984,6 +1984,38 @@ local function boxLaunchPage(v, x0, y, x1, w)
 end
 
 
+local function cursorPage(v, x0, y, w)
+  local rh, gap = px(ROW_H), px(GAP)
+  local enabled = API.settings.Option("find_cursor") == 1
+  P.at(x0, y)
+  if P.toggle(F, "##find_cursor", "Find my cursor", enabled, w, rh,
+        { disabled = v.busy, note = "Press Ctrl+Shift+L for a pulse around the cursor." }) then
+    API.settings.SetOption("find_cursor", enabled and 0 or 1)
+  end
+  y = y + rh + gap
+  local size = API.settings.Option("cursor_size")
+  local disabled = v.busy or not enabled
+  P.at(x0, y)
+  local step = P.cycle(F, "##cursor_size", "Cursor size", size .. " %", w, rh, { disabled = disabled })
+  if step then
+    local nextSize = size + step * 25
+    API.settings.SetOption("cursor_size", nextSize > 300 and 100 or nextSize < 100 and 300 or nextSize)
+  end
+  y = y + rh + gap
+  P.at(x0, y)
+  local outline = API.settings.Option("cursor_outline") == 1
+  if P.toggle(F, "##cursor_outline", "High-contrast outline", outline, w, rh, { disabled = disabled }) then
+    API.settings.SetOption("cursor_outline", outline and 0 or 1)
+  end
+  y = y + rh + gap
+  P.at(x0, y)
+  if P.button(F, "##back", "Back", w, rh, { glyph = "b", align = 0.5 }) then
+    st.page = "more"
+    F:want("##cursor")
+  end
+  return y + rh
+end
+
 local function morePage(v, x0, y, x1, w)
   local rh, gap = px(ROW_H), px(GAP)
   local busy = v.busy
@@ -2136,11 +2168,22 @@ local function morePage(v, x0, y, x1, w)
   -- the add-ons (docs/addons.md): a page of their own
   local installed = 0
   for _, r in ipairs(v.addons.rows) do if r.group == "installed" then installed = installed + 1 end end
+  local cursor = API.settings.Option("find_cursor")
+  local half = (w - gap) / 2
   P.at(x0, y)
-  if P.field(F, "##addons", "Add-ons", installed == 1 and "1 installed" or (installed .. " installed"), w, px(76),
-        { chevron = true, note = "Find and install extra windows and features", disabled = busy }) then
+  if P.field(F, "##addons", "Add-ons", installed == 1 and "1 installed" or (installed .. " installed"),
+        cursor ~= nil and half or w, px(76), { labelW = 128, chevron = true,
+        note = "Find and install extra windows and features", disabled = busy }) then
     API.pregame.LoginSet("addonsOpen", true)
     F:want("##addonlink")
+  end
+  if cursor ~= nil then
+    ui.SameLine(0, gap)
+    if P.field(F, "##cursor", "Find my cursor", cursor == 1 and "On" or "Off", half, px(76),
+          { chevron = true, note = "Size, outline and Ctrl+Shift+L", disabled = busy }) then
+      st.page = "cursor"
+      F:want("##find_cursor")
+    end
   end
   y = y + px(76) + gap
 
@@ -2165,7 +2208,6 @@ local function morePage(v, x0, y, x1, w)
   y = y + px(76) + gap
 
   P.at(x0, y)
-  local half = (w - gap) / 2
   if P.toggle(F, "##music", "Music", v.music, half, rh, { disabled = busy, note = "On the login and character screens" }) then
     API.pregame.LoginSet("music", not v.music)
   end
@@ -2687,6 +2729,13 @@ local function shortcuts(v)
   end
   -- (the keyboard's Enter and Escape: only while this window has the focus and nothing is being typed)
   local keys = W.focused() and not ui.GetIO().typing
+  if st.page == "cursor" then
+    if P.press("b") or (keys and ui.IsKeyPressed(ui.Key.Escape)) then
+      st.page = "more"
+      F:want("##cursor")
+    end
+    return
+  end
   if st.page == "boxlaunch" then
     if P.press("b") or (keys and ui.IsKeyPressed(ui.Key.Escape)) then
       st.page = "boxset"
@@ -2842,6 +2891,7 @@ ui.window(NAME, function()
     T.unfont()
     local sub = st.page == "server" and ("Server settings  ·  " .. serverName(v))
       or st.page == "more" and "More options" or st.page == "addons" and "Add-ons"
+      or st.page == "cursor" and "Find my cursor"
       or st.page == "notes" and "What's new" or st.page == "find" and "Find servers"
       or st.page == "boxset" and "Box sets"
       or st.page == "boxlaunch" and "Box set playing" or st.page == "boxaccount" and "Box sets  ·  New account"
@@ -2872,6 +2922,8 @@ ui.window(NAME, function()
       bottom = serverPage(v, x0, y, x1, w)
     elseif st.page == "more" then
       bottom = morePage(v, x0, y, x1, w)
+    elseif st.page == "cursor" then
+      bottom = cursorPage(v, x0, y, w)
     elseif st.page == "addons" then
       bottom = addonsPage(v, x0, y, x1, w)
     elseif st.page == "find" then
