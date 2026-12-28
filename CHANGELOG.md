@@ -61,6 +61,7 @@
 - Ambient occlusion (modern lighting) now darkens mostly the ambient light: less in sunlight and lamp light, and far less through haze, water and glow (except with OpenGL under MSAA). It takes slightly more GPU time.
 - Ambient occlusion: corners are softer and no longer turn nearly black, the edges of the screen and depth edges are steadier, and it fades out in the distance. Contact shadows (Indirect Light) follow the sun or moon itself, so they no longer come and go as you turn.
 - With ambient occlusion on in Vulkan and Metal, characters have a soft shade on the ground under them.
+- With ambient occlusion on, the soft shade under characters takes less work from the graphics card in a crowd; the picture is the same.
 - Half-Size Ambient Occlusion (modern lighting): dark lines no longer roll over stairs and other level edges as you move, seen on the Bazaar's stairs. The contact shadows are a little sharper; they take slightly more GPU time than before and still less than full size.
 - Vulkan: with MSAA and modern lighting, places with no water in view cost less GPU time: in the Bazaar at 3840 x 2053 and 4x MSAA, 0.27 ms a frame less (0.30 ms at 2x).
 - Vulkan: MSAA costs less GPU time: in the Bazaar at 3840 x 2053 it saves 0.71 ms a frame at 4x (0.53 ms at 2x), and outdoors 0.58 ms (0.76 ms). Clouds only where sky shows, GPU culling and hidden characters now work with MSAA too, on devices that can resolve the farthest depth.
