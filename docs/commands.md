@@ -362,15 +362,14 @@ middle mouse button and up to five side buttons bind like keys (MOUS MID, MOUS A
 one command is shown in red there and runs each of them. Bindings are saved in `hailstone.ini`, for every
 character.
 
-Choose **Diagnostics** beside **Default Keys** in **Options → Controls** to review conflicting shortcuts,
-missing actions and broken hotbuttons. The number on the button counts the current findings. You can also use
+Choose **Diagnostics** beside **Default Keys** in **Options → Controls** to review conflicting shortcuts
+and broken hotbuttons. The number on the button counts the current findings. You can also use
 **EQ → Help → Keybinding Diagnostics** (**All Windows → Help** on Gamepad) or type `/keydiagnostics`.
 **Game Help** in the same submenu opens the help pages.
 
 Select a shared key to choose which action keeps it. The other actions retain their unrelated keys.
 The scanner excludes chat-only reply cycling, so the default Tab shortcut for targeting works without a warning.
-An action appears as missing only when it normally has a shortcut and both key slots are empty.
-Diagnostics offers free defaults from your current movement layout. For a different key, use **Controls**.
+You can leave either or both key slots empty, even for an action with a default shortcut.
 Broken links show the bar, page and button. Choose a replacement or clear just that button.
 **Apply changes** saves the reviewed choices. **Revert** or closing the window drops the draft.
 You can keep an intentional setup for this session and use **Rescan** to review it again.

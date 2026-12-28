@@ -1151,7 +1151,7 @@ The native editor owns the choices. Add-ons cannot read or apply them.
 - `KeyDiagnosticCount()` gives the number of findings in the review, including pending ones.
 - `KeyDiagnostics([into])` returns `character`, `revision`, `selected`, `remaining`, `pending` and `rows`.
   Pass the previous plain table back unchanged to avoid rebuilding the rows. Each row gives an opaque `id`,
-  `kind` (conflict, missing or broken), `title`, `reason`, `key`, `keyCode`, `bar`, `page`, `slot`, `gem`,
+  `kind` (`conflict` or `broken`), `title`, `reason`, `key`, `keyCode`, `bar`, `page`, `slot`, `gem`,
   `staged` and `choices`. A choice gives `label`, `detail`, `primary`, `alternate`, `action`, `hint` and `gem`.
 - `KeyDiagnosticTarget()` returns bar, page, slot and gem for a selected broken link, otherwise no values.
   Locations and indices start at 1, with 0 for no location or selection.

@@ -648,7 +648,7 @@ TEST_CASE("UI packs: keybinding diagnostics reuse a stable review between change
             s.api.show("KeyDiagnosticsWindow", open);
             s.frames(20);
             REQUIRE(s.api.replaces("KeyDiagnosticsWindow"));
-            REQUIRE(editor.view(s.host).rows.size() >= 3);
+            REQUIRE(editor.view(s.host).rows.size() == 2);
             const auto initial = editor.view(s.host).revision;
             sections::take();
             sections::take_bytes();
@@ -656,7 +656,7 @@ TEST_CASE("UI packs: keybinding diagnostics reuse a stable review between change
             for (int i = 0; i < frames; ++i) {
                 if (change) {
                     const auto revision = editor.view(s.host).revision;
-                    REQUIRE(editor.action(s.host, "select", i % 3 + 1, 0, revision).empty());
+                    REQUIRE(editor.action(s.host, "select", i % 2 + 1, 0, revision).empty());
                 }
                 s.frames(1);
             }

@@ -18,7 +18,7 @@ class ActionsUi;
 struct KeyDiagnosticChoice {
     std::string label, detail, primary, alternate, action, hint;
     int gem = 0;
-    int command = -1, bank = -1;
+    int command = -1;
     game::KeyCombo key;
 };
 

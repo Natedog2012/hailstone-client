@@ -1,6 +1,5 @@
 #include "app/key_diagnostics.h"
 
-#include <algorithm>
 #include <format>
 #include <utility>
 
@@ -77,37 +76,6 @@ KeyDiagnosticRow conflict(const UiHost& host, const game::KeyMap& map, game::Key
     return row;
 }
 
-bool occupied(const game::KeyMap& map, game::KeyCombo key) {
-    for (int cmd = 0; cmd < game::kKeyCommands; ++cmd)
-        if (!chat_only(cmd) && (map.binding(cmd, 0) == key || map.binding(cmd, 1) == key)) return true;
-    return false;
-}
-
-// A command that ships without a shortcut is optional. Offer only free defaults from the active key layout.
-KeyDiagnosticRow missing(const UiHost& host, const game::KeyMap& map, int cmd) {
-    KeyDiagnosticRow row;
-    row.kind = "missing";
-    row.id = std::format("m{}", cmd);
-    row.title = label(host, cmd);
-    for (int bank = 0; bank < 2; ++bank) {
-        const auto key = map.default_binding(cmd, bank);
-        if (!key.bound() || (bank && key == map.default_binding(cmd, 0))) continue;
-        row.id += std::format("/{}", key.to_int());
-        if (game::is_reserved_key(key) || occupied(map, key)) continue;
-        auto& option = row.choices.emplace_back();
-        option.command = cmd;
-        option.bank = bank;
-        option.key = key;
-        option.label = shortcut(key);
-        option.detail = bank ? "Default alternate" : "Default primary";
-        option.action = "Assign " + option.label;
-        option.hint = "No other action uses " + option.label + ".";
-    }
-    if (!row.choices.empty()) show_key(row, row.choices.front().key);
-    row.reason = row.choices.empty() ? "No default shortcut is free." : "Neither key slot is assigned.";
-    return row;
-}
-
 KeyDiagnosticRow broken(const game::KeyMap& map, HotbuttonDiagnostic link) {
     KeyDiagnosticRow row;
     row.kind = "broken";
@@ -175,12 +143,6 @@ void KeyDiagnostics::scan(UiHost& host) {
         auto row = conflict(host, before_, game::KeyCombo::from_int(code));
         if (row.choices.size() >= 2) add(std::move(row));
     }
-    for (int cmd : game::listed_commands()) {
-        if (chat_only(cmd)) continue;
-        if (before_.binding(cmd, 0).bound() || before_.binding(cmd, 1).bound()) continue;
-        if (before_.default_binding(cmd, 0).bound() || before_.default_binding(cmd, 1).bound())
-            add(missing(host, before_, cmd));
-    }
     for (auto& link : scan_hotbuttons(host)) add(broken(before_, std::move(link)));
     if (!view_.selected && !view_.rows.empty()) view_.selected = 1;
 }
@@ -226,8 +188,6 @@ std::string KeyDiagnostics::apply(UiHost& host) {
                 if (other.command != choice.command)
                     for (int bank = 0; bank < 2; ++bank)
                         if (draft.binding(other.command, bank) == choice.key) draft.bind(other.command, bank, {});
-        } else if (occupied(draft, choice.key) || !draft.bind(choice.command, choice.bank, choice.key)) {
-            return "Two repairs use the same shortcut. Review your choices.";
         }
     }
     const bool keys = !before_.same_bindings(draft);

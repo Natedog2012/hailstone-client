@@ -10,8 +10,8 @@ local window = {
   hints = { { "a", "Choose" }, { "lb", "Previous" }, { "rb", "Next" }, { "b", "Close" } },
 }
 local primary = { primary = true }
-local categories = { conflict = "Shortcut conflict", missing = "Missing action", broken = "Broken hotbutton" }
-local keepLabels = { conflict = "Keep both", missing = "Leave unbound", broken = "Keep link" }
+local categories = { conflict = "Shortcut conflict", broken = "Broken hotbutton" }
+local keepLabels = { conflict = "Keep both", broken = "Keep link" }
 local view, choices, details = {}, { offset = 0, selected = 1 }, {}
 local revision, row, message, category, title, keep
 
@@ -88,8 +88,7 @@ local function review(x, y, right, bottom, w)
     T.unfont()
     if button("##stage", item.action, x+left+gap, buttons, w-left-gap, true) then stage(choices.selected) end
   else
-    local why = row.kind == "broken" and "Unlock the hotbar to change the button." or "Assign a key in Options > Controls."
-    T.textIn(x, top, right, buttons, why, C.dim, 0.5)
+    T.textIn(x, top, right, buttons, "Unlock the hotbar to change the button.", C.dim, 0.5)
   end
   if button("##keep", keep, x, buttons, left) then stage(0) end
 end

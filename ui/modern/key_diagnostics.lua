@@ -11,7 +11,6 @@ local TITLE = "Keybinding diagnostics"
 local view = {}
 local groups = {
   { kind = "conflict", title = "Shortcut conflicts", color = C.bad, keep = "Keep both" },
-  { kind = "missing", title = "Missing actions", color = C.gold, keep = "Leave unbound" },
   { kind = "broken", title = "Broken hotbuttons", color = C.xp, keep = "Keep link" },
 }
 local byKind = {}
@@ -153,7 +152,7 @@ local function refresh()
     if row.kind == "conflict" then
       heading = (#row.choices == 2 and "Two actions share " or "Actions share ") .. row.key
       if #row.choices > 2 then keep = "Keep all" end
-    elseif row.kind == "broken" then
+    else
       bar, page, slot = "Hotbar " .. row.bar, "Page " .. row.page, "Button " .. row.slot
     end
   end
@@ -179,13 +178,13 @@ local function refresh()
   end
   totalHeight, selectedTop = 0, nil
   for _, g in ipairs(groups) do
+    if g.count > 0 and totalHeight > 0 then totalHeight = totalHeight + 14 end
     g.top, g.number = totalHeight, tostring(g.left)
     for i = 1, g.count do
       if g[i] == view.selected then selectedTop = g.top + 24 + (i-1)*37 end
     end
-    totalHeight = totalHeight + 34 + g.count*37
+    if g.count > 0 then totalHeight = totalHeight + 20 + g.count*37 end
   end
-  totalHeight = totalHeight - 14
 end
 local function tone(row)
   return row.staged >= 0 and C.pet or byKind[row.kind].color
@@ -221,12 +220,6 @@ local function keyRow(keys, y, h)
     fill(x, y, w, h, C.frame, 5)
     fill(x, y, w, h, c or C.accent, 5, active and 1 or c and 0.17 or 0.055)
     rim(x, y, w, h, c or C.frameBorder, 5, c and 1 or 0.5)
-    if row and row.kind == "missing" and not active and row.staged < 0 then
-      for n = 5, w-7, 7 do
-        fill(x+n, y, 3, 1, C.inset)
-        fill(x+n, y+h-1, 3, 1, C.inset)
-      end
-    end
     label(x+w/2, y+h/2, name, active and C.onAccent or c or C.muted, i and 15 or units > 1 and 12 or 13, 0.5, w-2)
     x = x + w + 5
   end
@@ -254,10 +247,6 @@ local function sectionIcon(x, y, g)
     line(x+2, y-2, x+4, y-5, c)
     arrow(x+6, y+5, c)
     arrow(x+6, y-5, c)
-  elseif g.kind == "missing" then
-    rim(x-8, y-7, 16, 14, c, 3, 1, 1.5)
-    line(x, y-4, x, y+1, c)
-    disc(x, y+4, 1, c)
   else
     line(x-7, y-6, x-4, y-3, c)
     line(x+4, y+3, x+7, y+6, c)
@@ -300,7 +289,7 @@ local function sidebar(top, w, h)
     ui.Dummy(1, totalHeight*S)
     for _, g in ipairs(groups) do
       local y = top + g.top - scroll
-      if y >= top-22 and y < top+h then
+      if g.count > 0 and y >= top-22 and y < top+h then
         sectionIcon(30, y+10, g)
         local len = label(48, y+10, g.title, g.color, 16, 0, room-68)
         if len+77 < room then fill(57+len, y+10, room-68-len, 1, C.separator, 0, 0.22) end
@@ -338,10 +327,6 @@ local function option(row, i, x, y, w)
     label(x+71, y+22, item.label, C.text, 15, 0, w-230)
     binding(x+w-112, y+22, item.primary, row.key)
     binding(x+w-40, y+22, item.alternate, row.key)
-  elseif row.kind == "missing" then
-    local cw = math.max(68, math.min(w/2, width(item.label, 13)+16))
-    cap(x+38, y+11, cw, item.label, C.gold)
-    label(x+w-14, y+22, item.detail, C.muted, 14, 1, w-66-cw)
   else
     local from, name, detail = 36, item.label, item.detail
     if gemIds[item.gem] then
@@ -405,7 +390,7 @@ local function details(x, y, w, h)
   end
   x, w = x+16, w-32
   local c = tone(row)
-  local broken, conflict = row.kind == "broken", row.kind == "conflict"
+  local conflict = row.kind == "conflict"
   local badge = conflict and math.min(w*0.35, math.max(46, width(row.key, 16)+16)) or 46
   fill(x, y+19, badge, 46, c, 7, 0.5)
   fill(x, y+17, badge, 45, C.inset, 7)
@@ -414,12 +399,12 @@ local function details(x, y, w, h)
   if conflict then
     label(x+badge/2, y+39, row.key, c, #row.key == 1 and 24 or 16, 0.5, badge-8)
   else
-    icon(x+23, y+39, broken and (row.gem > 0 and "Spell Gems" or "Hotbar Manager") or "Target", c, 29)
+    icon(x+23, y+39, row.gem > 0 and "Spell Gems" or "Hotbar Manager", c, 29)
+    hotbar(row, x, y+83, w, c)
   end
   label(x+badge+13, y+27, heading, C.text, 20, 0, w-badge-13)
   label(x+badge+13, y+52, row.reason, C.muted, 15, 0, w-badge-13)
   local bottom = y+h-48
-  if broken then hotbar(row, x, y+83, w, c) end
   if row.staged >= 0 then
     local staged = row.choices[row.staged]
     label(x+w/2, bottom-85, "Pending", C.pet, 18, 0.5)
@@ -429,33 +414,29 @@ local function details(x, y, w, h)
   end
   local item = row.choices[choice]
   if item then
-    if broken then
+    if conflict then
+      label(x+10, y+89, "Keep shortcut on", C.muted, 14, 0, w-172)
+      label(x+w-112, y+89, "Primary", C.muted, 14, 0.5, 70)
+      label(x+w-40, y+89, "Alternate", C.muted, 14, 0.5, 78)
+      options(row, x, y+105, w, bottom-y-148)
+    else
       label(x, y+140, "Replacement options", C.muted, 14)
       options(row, x, y+155, w, bottom-y-162)
-    else
-      if conflict then
-        label(x+10, y+89, "Keep shortcut on", C.muted, 14, 0, w-172)
-        label(x+w-112, y+89, "Primary", C.muted, 14, 0.5, 70)
-        label(x+w-40, y+89, "Alternate", C.muted, 14, 0.5, 78)
-      else label(x+10, y+89, "Available shortcuts", C.muted, 14) end
-      options(row, x, y+105, w, bottom-y-148)
-      item = row.choices[choice]
-      label(x, bottom-23, item.hint, C.muted, 15, 0, w)
     end
     item = row.choices[choice]
+    if conflict then label(x, bottom-23, item.hint, C.muted, 15, 0, w) end
     local text = item.action
     if width(text, 15) > w-156 then
-      text = conflict and "Keep on selected action" or broken and "Link selected action" or "Assign shortcut"
+      text = conflict and "Keep on selected action" or "Link selected action"
     end
     local space = math.min(w-142, math.max(138, width(text, 15)+26))
     if button("##fix", x+w-space, bottom, space, text, true) then action("stage", view.selected, choice) end
     if ui.IsItemHovered() then
       if item.action ~= text then ui.SetTooltip(item.action)
-      elseif broken and item.hint ~= "" then ui.SetTooltip(item.hint) end
+      elseif not conflict and item.hint ~= "" then ui.SetTooltip(item.hint) end
     end
   else
-    local why = broken and "Unlock this hotbar to change the button." or "Assign a key in Options > Controls."
-    label(x+w/2, bottom-65, why, C.muted, 15, 0.5, w)
+    label(x+w/2, bottom-65, "Unlock this hotbar to change the button.", C.muted, 15, 0.5, w)
   end
   if button("##keep", x, bottom, 130, keep) then action("stage", view.selected, 0) end
 end
@@ -551,10 +532,12 @@ ui.window(TITLE, function()
       board(height)
       top = top + height + 16
     end
-    local side = math.max(206, W-466)
     local h = H-top-70
-    sidebar(top, side, h)
-    details(side+36, top, W-side-54, h)
+    if #view.rows > 0 then
+      local side = math.max(206, W-466)
+      sidebar(top, side, h)
+      details(side+36, top, W-side-54, h)
+    else details(18, top, W-36, h) end
     footer()
     rim(0, 0, W, H, C.frameBorder, 10, 0.67)
   end

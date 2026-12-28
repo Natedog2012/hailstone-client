@@ -1609,7 +1609,7 @@ local function listSearchRows(id, rows, context, filter)
 end
 
 local beforeKeySearch, diagnosticCount, diagnosticLabel
-local diagnosticHelp = "Review conflicting shortcuts, missing actions and broken hotbuttons."
+local diagnosticHelp = "Review conflicting shortcuts and broken hotbuttons."
 local function restoreKeyFilter()
   if beforeKeySearch ~= nil then
     API.windows.ComboSelect(WINDOW, KEYS_FILTER, beforeKeySearch)
