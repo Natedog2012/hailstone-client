@@ -199,7 +199,8 @@ hailstone/
                              update replaced (until the new version has started) and its journal (docs/updater.md);
                              feed-seen.txt, the newest release each update feed showed (docs/updater.md "A feed
                              that went back")
-  cache/                     safe to delete while no client runs: cache/plugins/ holds the loaded plugins' copies,
+  cache/                     safe to delete while no client runs: cache/plugins/ holds the loaded plugins' copies
+                             (and publish.lock, held while one is written),
                              cache/upscalers/<name>-<key>/ the loaded upscaler's copy of its folder, cache/pipelines.bin
                              the compiled Vulkan pipelines, cache/metal-<key>-<n>.pipelines the compiled Metal ones,
                              cache/navmesh/<server>/<zone>.navmesh the zones'

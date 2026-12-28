@@ -33,7 +33,6 @@
 
 #include "core/addon_ucs.h"
 #include "core/ascii_case.h"
-#include "core/atomic_file.h"
 #include "core/binary_measurement.h"
 #include "core/build_info.h"
 #include "core/frame_sections.h"
@@ -65,6 +64,7 @@
 #include "plugin/imgui_compatibility.h"
 #include "plugin/native_nameplates.h"
 #include "plugin/lua_value.h"
+#include "plugin/plugin_cache.h"
 #include "plugin/plugin_tcp.h"
 #include "plugin/ui_bridge.h"
 #include "plugin/web_access.h"
@@ -4298,15 +4298,12 @@ bool NativePlugins::load_file(std::string_view name_in, std::string* why, Asker 
 
     // Load a copy of the bytes that were hashed. Never rewritten in place: another Hailstone (a box set's other
     // windows) may have this very file loaded, and changing its bytes under it crashes it. One with the right bytes
-    // is used as it is; else a new file replaces it in one rename (the loaded one keeps its old inode).
+    // is used as it is; else a new file replaces it in one rename (the loaded one keeps its old inode), written by one
+    // client at a time (plugin/plugin_cache.h).
     std::error_code ec;
     fs::create_directories(m.env.cache_dir, ec);
     fs::path copy = m.env.cache_dir / (to_hex(hash).substr(0, 16) + "_" + file->filename().string());
-    auto cached = read_file(copy);
-    if (!cached || sha256(*cached) != hash) {
-        if (!write_file_atomic(copy, std::string_view(bytes->data(), bytes->size())))
-            return refuse("cannot write " + copy.string());
-    }
+    if (!ensure_plugin_copy(copy, *bytes, hash)) return refuse("cannot write " + copy.string());
     auto l = std::make_unique<Loaded>();
     Loaded& p = *l;
     p.host = &m;

@@ -2996,6 +2996,10 @@ A player who copies the same files into a UI pack makes them the pack's own, wit
   `cache/plugins/`, so the file cannot be swapped between the check and the load. The copy is named
   `<16 hex of its SHA-256>_<file name>`; once it has loaded, the copies of the same file name's other builds are
   removed. On Windows a copy another running client has loaded cannot be removed and stays until a later load.
+- Clients that start together share that folder. One at a time writes a missing copy, under the lock file
+  `cache/plugins/publish.lock` (it stays there; only the lock is let go of), and the others then use it. A client that
+  does not get the lock within 3 seconds writes without it. A write that fails refuses the plugin only when the right
+  copy is not there afterwards: Windows does not let a client replace a copy another one has loaded.
 - On Windows a plugin's (and an upscaler provider's) own imports are looked for beside the copy, in Hailstone's
   folder and in System32, never in the current folder or PATH; the client sets the same for every library loaded by
   name alone (`SetDefaultDllDirectories`, `platform::restrict_dll_search`). A plugin that needs a DLL of its own loads

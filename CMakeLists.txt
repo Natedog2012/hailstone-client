@@ -458,6 +458,7 @@ add_library(hailstone_engine STATIC
   src/plugin/native_plugins.cpp
   src/plugin/native_nameplates.cpp
   src/plugin/world_geometry.cpp
+  src/plugin/plugin_cache.cpp
   src/plugin/plugin_tcp.cpp
   src/plugin/ui_bridge.cpp
   src/plugin/lua_value.cpp
@@ -1942,6 +1943,7 @@ if(HAILSTONE_BUILD_TESTS)
     tests/lua_social_test.cpp
     tests/code_syntax_test.cpp
     tests/native_plugins_test.cpp
+    tests/plugin_cache_test.cpp
     tests/plugin_consent_test.cpp
     tests/plugin_ui_sandbox_test.cpp
     tests/lighting_test.cpp
