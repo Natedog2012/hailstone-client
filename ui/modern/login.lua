@@ -1115,6 +1115,8 @@ local function windowRows(s)
   end)
 end
 
+local cursorHotkey = dofile("lib/cursor_hotkey.lua")
+
 local function settingsCard(view, s, bh)
   P.Title("Settings", "This computer's, for every server", s)
   ui.BeginDisabled(view.busy)
@@ -1131,7 +1133,7 @@ local function settingsCard(view, s, bh)
         local on, changed = ui.Checkbox("Find my cursor##find_cursor", cursor ~= 0)
         if changed then API.settings.SetOption("find_cursor", on and 1 or 0) end
         ui.PushTextWrapPos(0)
-        P.Faint("Press Ctrl+Shift+L for a pulse around the cursor.")
+        P.Faint("Use the hotkey to pulse around the cursor.")
         ui.PopTextWrapPos()
       end)
       if cursor ~= 0 then
@@ -1143,6 +1145,7 @@ local function settingsCard(view, s, bh)
           local on, toggled = ui.Checkbox("High-contrast outline##cursor_outline", outline ~= 0)
           if toggled then API.settings.SetOption("cursor_outline", on and 1 or 0) end
         end)
+        detail("Hotkey", s, cursorHotkey)
       end
     end
     local loginCharacter = API.settings.Option("login_character")

@@ -1989,7 +1989,7 @@ local function cursorPage(v, x0, y, w)
   local enabled = API.settings.Option("find_cursor") == 1
   P.at(x0, y)
   if P.toggle(F, "##find_cursor", "Find my cursor", enabled, w, rh,
-        { disabled = v.busy, note = "Press Ctrl+Shift+L for a pulse around the cursor." }) then
+        { disabled = v.busy, note = "Use the hotkey to pulse around the cursor." }) then
     API.settings.SetOption("find_cursor", enabled and 0 or 1)
   end
   y = y + rh + gap
@@ -2008,6 +2008,33 @@ local function cursorPage(v, x0, y, w)
     API.settings.SetOption("cursor_outline", outline and 0 or 1)
   end
   y = y + rh + gap
+  if enabled then
+    local capture = API.settings.Option("cursor_hotkey_capture")
+    P.at(x0, y)
+    if capture and capture > 0 then
+      local prompt = capture == 2 and "Key unavailable. Try another or press Esc." or "Press a new hotkey. Esc or B cancels."
+      local cancel = P.field(F, "##cursor_hotkey_capture", "Cancel hotkey change", prompt, w, rh, { labelW = 250 })
+      API.settings.SetOption("cursor_hotkey_capture", (cancel or v.busy) and 0 or 2)
+      ui.RedrawIn(0)
+    else
+      local keys = API.settings.OptionChoices("cursor_hotkey")
+      local label = keys and keys[1] or "Ctrl+Shift+L"
+      local resetW = px(208)
+      if P.field(F, "##cursor_hotkey_capture", capture and "Change hotkey" or "Cursor hotkey", label,
+            capture and w - gap - resetW or w, rh, { disabled = v.busy or capture == nil,
+            note = "The hotkey takes priority over game bindings." }) then
+        API.settings.SetOption("cursor_hotkey_capture", 1)
+        ui.RedrawIn(0)
+      end
+      if capture ~= nil then
+        ui.SameLine(0, gap)
+        if P.button(F, "##cursor_hotkey_reset", "Reset hotkey", resetW, rh, { disabled = v.busy }) then
+          API.settings.SetOption("cursor_hotkey", 0)
+        end
+      end
+    end
+    y = y + rh + gap
+  end
   P.at(x0, y)
   if P.button(F, "##back", "Back", w, rh, { glyph = "b", align = 0.5 }) then
     st.page = "more"
@@ -2179,8 +2206,9 @@ local function morePage(v, x0, y, x1, w)
   end
   if cursor ~= nil then
     ui.SameLine(0, gap)
+    local keys = cursor == 1 and API.settings.OptionChoices("cursor_hotkey")
     if P.field(F, "##cursor", "Find my cursor", cursor == 1 and "On" or "Off", half, px(76),
-          { chevron = true, note = "Size, outline and Ctrl+Shift+L", disabled = busy }) then
+          { chevron = true, note = keys and keys[1] or "Size, outline and hotkey", disabled = busy }) then
       st.page = "cursor"
       F:want("##find_cursor")
     end
@@ -2731,8 +2759,12 @@ local function shortcuts(v)
   local keys = W.focused() and not ui.GetIO().typing
   if st.page == "cursor" then
     if P.press("b") or (keys and ui.IsKeyPressed(ui.Key.Escape)) then
-      st.page = "more"
-      F:want("##cursor")
+      if (API.settings.Option("cursor_hotkey_capture") or 0) > 0 then
+        API.settings.SetOption("cursor_hotkey_capture", 0)
+      else
+        st.page = "more"
+        F:want("##cursor")
+      end
     end
     return
   end

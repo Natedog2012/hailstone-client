@@ -153,6 +153,29 @@ local function rangeRow(label, name, lo, hi, step, text)
 end
 local function pctText(v) return v .. " %" end
 
+local function addCursorHotkey(rows)
+  local capture = API.settings.Option("cursor_hotkey_capture")
+  if capture and capture > 0 then
+    local prompt = capture == 2 and "Key unavailable. Try another or press Esc." or "Press a new hotkey. Esc or B cancels."
+    rows[#rows + 1] = { "Cancel hotkey change", prompt, option = "cursor_hotkey", cursorCapture = true,
+      press = function() API.settings.SetOption("cursor_hotkey_capture", 0) end }
+    return
+  end
+  local keys = API.settings.OptionChoices("cursor_hotkey")
+  local label = keys and keys[1] or "Ctrl+Shift+L"
+  if capture == nil then
+    rows[#rows + 1] = { "Cursor hotkey", label }
+    return
+  end
+  rows[#rows + 1] = { "Change cursor hotkey", label, option = "cursor_hotkey", press = function()
+    API.settings.SetOption("cursor_hotkey_capture", 1)
+    ui.RedrawIn(0)
+  end }
+  rows[#rows + 1] = { "Reset cursor hotkey", "Press A", key = "cursor_hotkey_reset",
+    press = function() API.settings.SetOption("cursor_hotkey", 0) end }
+  rows[#rows + 1] = { note = "The hotkey pulses around the cursor and takes priority over game bindings." }
+end
+
 -- The animation pack (display.animation_packs, one pack here): Off, then each folder of animations/, used at once.
 -- Several packs, a path or a folder that is gone (hailstone.ini's own) show so; a press moves to a choice of the list.
 local function animationPackRow()
@@ -832,9 +855,9 @@ local PAGES = {
         optionRow("Find my cursor", "find_cursor", "bool"))
       for i = 1, list.n do if list[i] then rows[#rows + 1] = list[i] end end
       if API.settings.Option("find_cursor") == 1 then
-        rows[#rows + 1] = { note = "Press Ctrl+Shift+L for a pulse around the cursor." }
         rows[#rows + 1] = rangeRow("Cursor size", "cursor_size", 100, 300, 25, pctText)
         rows[#rows + 1] = optionRow("High-contrast outline", "cursor_outline", "bool")
+        addCursorHotkey(rows)
       end
     end
     -- The map pack: the map's maps directory (MVW_MapsDirCombobox, "Main" "MapSkin" in the character's UI ini).
@@ -1430,6 +1453,11 @@ ui.window("Options", function()
       local focusedRow = W.list("page" .. page, lists[page], #rows, visible, 56, cw, function(i, rx0, ry0, rx1, ry1, focused)
         local r = rows[i]
         if r.note then drawNoticeRow(r, rx0, ry0, rx1, ry1, focused) return end
+        if r.cursorCapture and not r.disabled then
+          -- Scrolling the row away stops the capture, just like leaving this page.
+          API.settings.SetOption("cursor_hotkey_capture", 2)
+          ui.RedrawIn(0)
+        end
         if r.keyRow then fillKeyRow(r) end
         local labelLeft, labelTop, labelRight = rx0 + T.px(18), ry0, rx0 + cw * 0.5
         if r.addonContext then
@@ -1512,6 +1540,8 @@ ui.window("Options", function()
   if picking and (back or closed) then
     picking = nil
     lists[page].want = lists[page].last -- back on the button's row
+  elseif closed and PAGES[page][1] == "Interface" and (API.settings.Option("cursor_hotkey_capture") or 0) > 0 then
+    API.settings.SetOption("cursor_hotkey_capture", 0)
   elseif closed then
     -- a key still waited for is not taken from the game once the window is gone (column 0: no capture)
     if PAGES[page][1] == "Controls" and (API.windows.ListInfo(OW, KEYS_LIST) or 0) > 0 then

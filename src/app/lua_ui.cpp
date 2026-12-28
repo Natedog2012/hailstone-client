@@ -3018,8 +3018,9 @@ int SetOption(lua_State* L) {
     auto& m = Impl::of(L);
     if (!m.host.set_option) return 0;
     const std::string_view name = luaL_checkstring(L, 1);
-    // Only Hailstone's own UI may change the output that a recording or stream can see.
-    if (name.starts_with("streamer_") && (!m.host.trusted_ui || !ui::lua::pack_code(L))) return 0;
+    // Only Hailstone's own UI may change recording output or intercept a physical key.
+    if ((name.starts_with("streamer_") || name == "cursor_hotkey_capture" || name == "cursor_hotkey") &&
+        (!m.host.trusted_ui || !ui::lua::pack_code(L))) return 0;
     m.host.set_option(name, held_int(luaL_checkinteger(L, 2)));
     return 0;
 }

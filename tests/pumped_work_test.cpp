@@ -10,6 +10,7 @@
 #include <stdexcept>
 #include <thread>
 
+#include <SDL3/SDL_events.h>
 #include <SDL3/SDL_hints.h>
 #include <SDL3/SDL_scancode.h>
 
@@ -76,6 +77,40 @@ TEST_CASE("pumped work: short work is pumped at least once") {
     run_pumping([&] { result = 7; }, [&] { ++pumps; });
     CHECK(pumps >= 1);
     CHECK(result == 7);
+}
+
+TEST_CASE("Find my cursor: filtered shortcuts stay out of the UI and game until release") {
+    SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "dummy");
+    WindowDesc desc{.hidden = true, .surface = WindowSurface::Native};
+    Window window(desc);
+    REQUIRE(window.poll_events());
+    int keys = 0, texts = 0;
+    window.set_event_listener([&](const SDL_Event& e) {
+        if (e.type == SDL_EVENT_KEY_DOWN || e.type == SDL_EVENT_KEY_UP) ++keys;
+        if (e.type == SDL_EVENT_TEXT_INPUT) ++texts;
+    });
+    window.set_key_filter([](std::uint8_t code) { return code == kDikW; });
+    window.push_key(SDL_SCANCODE_W, true);
+    window.push_text("w");
+    REQUIRE(window.poll_events());
+    CHECK(keys == 0);
+    CHECK(texts == 0);
+    CHECK(window.input().key_events.empty());
+    CHECK_FALSE(window.input().key_down[kDikW]);
+    window.set_key_filter({});
+    window.push_key(SDL_SCANCODE_A, true);
+    window.push_text("a");
+    window.push_key(SDL_SCANCODE_A, false);
+    window.push_key(SDL_SCANCODE_W, false);
+    REQUIRE(window.poll_events());
+    CHECK(window.input().key_events.size() == 2);
+    CHECK(keys == 2);
+    CHECK(texts == 1);
+    window.push_key(SDL_SCANCODE_W, true);
+    window.push_key(SDL_SCANCODE_W, false);
+    REQUIRE(window.poll_events());
+    CHECK(window.input().key_pressed[kDikW]);
+    CHECK(window.input().key_released[kDikW]);
 }
 
 TEST_CASE("pumped work: events pushed while pumping are read by the next poll_events") {

@@ -14,6 +14,7 @@
 #include <array>
 #include <cstdint>
 #include <optional>
+#include <string>
 #include <string_view>
 
 #include <glm/vec3.hpp>
@@ -31,6 +32,9 @@ inline constexpr int kMinTextSizeOff = 0;
 inline constexpr int kMinTextSizeLow = 10, kMinTextSizeHigh = 24; // points; anything above 0 is held to this range
 inline constexpr int kScreenEffectsFull = 100;
 inline constexpr int kCursorSizeLow = 100, kCursorSizeHigh = 300;
+inline constexpr int kCursorHotkeyDefault = 0x60000026; // KeyCombo: Ctrl+Shift+L
+bool valid_cursor_hotkey(int binding);
+std::string cursor_hotkey_label(int binding);
 
 struct Accessibility {
     ColourVision colour_vision = ColourVision::Off;
@@ -45,6 +49,7 @@ struct Accessibility {
     bool find_cursor = false;
     int cursor_size = 150; // percent of the pointer at the current display scale
     bool cursor_outline = true;
+    int cursor_hotkey = kCursorHotkeyDefault;
 };
 
 // hailstone.ini accessibility.colour_vision (off, deuteranopia, protanopia, tritanopia, high_contrast), accessibility.con_labels,
@@ -54,7 +59,7 @@ Accessibility load_accessibility(const Config& config);
 void store_accessibility(const Accessibility& a, Config& config);
 
 // The options (hs.Option / hs.SetOption): colour_vision (option_choices "colour_vision" names the modes),
-// vision_*, con_labels, min_text_size, screen_effects, find_cursor, cursor_size and cursor_outline.
+// vision_*, con_labels, min_text_size, screen_effects, find_cursor, cursor_size, cursor_outline and cursor_hotkey.
 // nullopt / false for another name. Values are clamped.
 std::optional<int> accessibility_option(const Accessibility& a, std::string_view name);
 bool set_accessibility_option(Accessibility& a, std::string_view name, int value);

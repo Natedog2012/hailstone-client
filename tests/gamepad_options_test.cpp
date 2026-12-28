@@ -400,8 +400,16 @@ TEST_CASE("UI packs (gamepad): Options > Display steps the character select scen
 
 TEST_CASE("Find my cursor: Gamepad shares the controls between Interface and More options at login") {
     PackFixture f({{"options.section", "Interface"}});
-    f.options = {{"find_cursor", 0}, {"cursor_size", 150}, {"cursor_outline", 1}};
+    f.options = {{"find_cursor", 0}, {"cursor_size", 150}, {"cursor_outline", 1}, {"cursor_hotkey_capture", 0}};
+    f.choices["cursor_hotkey"] = {"Alt+F7"};
     auto& s = *f.s;
+    const auto set = s.host.set_option;
+    int renewals = 0;
+    s.host.set_option = [&](std::string_view name, int value) {
+        if (name == "cursor_hotkey_capture" && value == 2) ++renewals;
+        else if (name == "cursor_hotkey" && value == 0) f.choices["cursor_hotkey"] = {"Ctrl+Shift+L"};
+        else set(name, value);
+    };
     s.api.show("OptionsWindow", true);
     s.frames(3);
     REQUIRE(f.drew("Find my cursor"));
@@ -412,6 +420,21 @@ TEST_CASE("Find my cursor: Gamepad shares the controls between Interface and Mor
     f.click_row("setting:cursor_outline");
     CHECK(f.options["cursor_size"] == 175);
     CHECK(f.options["cursor_outline"] == 0);
+    CHECK(f.drew("Alt+F7"));
+    f.click_row("setting:cursor_hotkey");
+    REQUIRE(f.options["cursor_hotkey_capture"] == 1);
+    CHECK(renewals > 0);
+    f.options["cursor_hotkey_capture"] = 2;
+    s.frames(2);
+    CHECK(f.drew("Key unavailable. Try another or press Esc."));
+    f.press("b");
+    CHECK(f.options["cursor_hotkey_capture"] == 0);
+    REQUIRE(s.api.shown("OptionsWindow"));
+    f.wheel(-1); // The reset row is just below the hotkey at the bottom of the visible list.
+    REQUIRE(f.drew("Reset cursor hotkey"));
+    f.click_row("cursor_hotkey_reset");
+    CHECK(f.choices.at("cursor_hotkey").front() == "Ctrl+Shift+L");
+    CHECK(f.drew("Ctrl+Shift+L"));
 
     s.api.show("OptionsWindow", false);
     s.host.in_game = s.host.ui_ready = false;
@@ -422,6 +445,17 @@ TEST_CASE("Find my cursor: Gamepad shares the controls between Interface and Mor
     s.frames(3);
     f.click("##cursor");
     REQUIRE(f.drew("175 %"));
+    renewals = 0;
+    f.click("##cursor_hotkey_capture");
+    REQUIRE(f.options["cursor_hotkey_capture"] == 1);
+    CHECK(renewals > 0);
+    f.press("b");
+    CHECK(f.options["cursor_hotkey_capture"] == 0);
+    f.choices["cursor_hotkey"] = {"Shift+F8"};
+    s.frames(2);
+    CHECK(f.drew("Shift+F8"));
+    f.click("##cursor_hotkey_reset");
+    CHECK(f.drew("Ctrl+Shift+L"));
     f.click("##cursor_size");
     f.click("##cursor_outline");
     f.click("##find_cursor");

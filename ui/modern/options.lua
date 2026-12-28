@@ -474,6 +474,9 @@ local MIN_TEXT_SIZES = { 0, 10, 11, 12, 13, 14, 16, 18, 20, 24 }
 local MIN_TEXT_NAMES = {}
 for i, v in ipairs(MIN_TEXT_SIZES) do MIN_TEXT_NAMES[i] = v == 0 and "Off" or (v .. " pt") end
 
+local drawCursorHotkey = dofile("lib/cursor_hotkey.lua")
+local function cursorHotkey() drawCursorHotkey(setOption) end
+
 local function displayTab()
   section("Window", function()
     combo("window_mode", "Display Mode", { "Windowed", "Borderless Fullscreen", "Fullscreen" },
@@ -686,11 +689,11 @@ local function displayTab()
       "Hailstone: how strongly full-screen effects show: the lightning's flash, the camera shaking and being drunk "
       .. "warping the view. 0 % turns them off.")
     check("find_cursor", "Find My Cursor",
-      "Adjust the cursor size and high-contrast outline at login and in game. Press Ctrl+Shift+L to locate the pointer.")
-    note("Press Ctrl+Shift+L for a pulse around the cursor.")
+      "Adjust the cursor size, high-contrast outline and locator hotkey at login and in game.")
     if API.settings.Option("find_cursor") == 1 then
       slider("cursor_size", "Cursor Size", 100, 300, pct, "Enlarge the pointer without changing its speed.")
       check("cursor_outline", "High-Contrast Outline", "Keep the cursor visible on light and dark backgrounds.")
+      row("Cursor Hotkey", "Press this key to pulse around the cursor.", cursorHotkey, "cursor_hotkey")
     end
   end)
   -- Hailstone's target ring settings (app/target_ring.cpp; docs/graphics.md "The target ring"): its color for each

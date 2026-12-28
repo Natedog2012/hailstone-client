@@ -600,6 +600,7 @@ bool ClientApp::restart_client() {
 
 std::vector<std::string> ClientApp::option_choices(std::string_view name) const {
     std::vector<std::string> out;
+    if (name == "cursor_hotkey") return {game::cursor_hotkey_label(accessibility_.cursor_hotkey)};
     if (name == "box_attachable") return ui::box_attachable_names(box_launch_view_);
     if (name == "renderer")
         for (const auto& entry : choice_.menu()) out.emplace_back(entry.label);
@@ -685,6 +686,7 @@ int ClientApp::shared_cache_disk_mib() const {
 }
 
 std::optional<int> ClientApp::option_value(std::string_view o) const {
+    if (o == "cursor_hotkey_capture") return cursor_hotkey_.capture_status();
     // Hailstone: the boxes this window can attach to now (their names the choices; set: attach to that one). A shown
     // box's group and raid windows are the box's, so they read and set it through the display's options.
     if (o == "box_attachable") {
@@ -897,6 +899,10 @@ std::optional<int> ClientApp::option_value(std::string_view o) const {
 }
 
 void ClientApp::set_option_value(std::string_view o, int v) {
+    if (o == "cursor_hotkey_capture") {
+        cursor_hotkey_.request_capture(accessibility_.find_cursor ? v : 0);
+        return;
+    }
     if (o == "box_attachable") {
         // Attach to launch row v, when it can be attached to now (checked again here: a box's list may be a little
         // late), as the Box Set window's Attach: run at the next update_box_launch, never inside the call that asked.
@@ -1100,6 +1106,7 @@ void ClientApp::set_option_value(std::string_view o, int v) {
         return;
     }
     if (game::set_accessibility_option(accessibility_, o, v)) {
+        if (!accessibility_.find_cursor || o == "cursor_hotkey") cursor_hotkey_.request_capture(0);
         game::store_accessibility(accessibility_, config_);
         save_config_soon();
         apply_accessibility();

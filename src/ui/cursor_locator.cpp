@@ -6,6 +6,7 @@
 #include <imgui_internal.h>
 
 #include "game/accessibility.h"
+#include "game/keymap.h"
 
 namespace hailstone::ui {
 namespace {
@@ -72,11 +73,39 @@ void draw_shape(ImDrawList& list, ImVec2 pos, ImGuiMouseCursor shape, float size
 
 } // namespace
 
-void CursorLocator::update(bool visible, bool check_shortcut, Time now) {
+void CursorHotkey::request_capture(int command) {
+    if (command == 0) capture_ = 0;
+    if (command == 1) capture_ = 1;
+    renewed_ = capture_ != 0;
+}
+
+void CursorHotkey::finish_frame() {
+    if (!renewed_) capture_ = 0;
+    renewed_ = false;
+}
+
+CursorHotkey::Action CursorHotkey::press(int combo, int binding, bool typing) {
+    if (!capture_) return !typing && combo == binding ? Action::Pulse : Action::Pass;
+    const auto code = game::KeyCombo::from_int(combo).code;
+    // Leave modifiers down for the next key. Escape cancels without closing the enclosing settings window.
+    if (code == 0x2a || code == 0x36 || code == 0x1d || code == 0x9d || code == 0x38 || code == 0xb8)
+        return Action::Pass;
+    if (code == 0x01) {
+        request_capture(0);
+        return Action::Consume;
+    }
+    if (!game::valid_cursor_hotkey(combo)) {
+        capture_ = 2;
+        return Action::Consume;
+    }
+    request_capture(0);
+    return Action::Assign;
+}
+
+void CursorLocator::update(bool visible, bool pulse, Time now) {
     visible_ = visible;
     if (!visible || (started_ && now - *started_ >= kDuration)) started_.reset();
-    if (visible && check_shortcut && ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_L))
-        started_ = now;
+    if (visible && pulse) started_ = now;
 }
 
 ImVec2 CursorLocator::position() {
