@@ -1408,6 +1408,9 @@ target_link_libraries(hailstone_runtime PRIVATE imgui hailstone_bcdec hailstone_
   GPUOpen::VulkanMemoryAllocator glm::glm ZLIB::ZLIB)
 if(MSVC)
   target_compile_definitions(hailstone_runtime PRIVATE _CRT_SECURE_NO_WARNINGS)
+  # A DLL can export 65535 symbols, and WINDOWS_EXPORT_ALL_SYMBOLS below exports every function in the objects. Leave
+  # out the inline and template functions their own file never uses (LNK1189 without this).
+  target_compile_options(hailstone_runtime PRIVATE /Zc:inline)
 endif()
 if(WIN32)
   target_link_libraries(hailstone_runtime PRIVATE ws2_32 advapi32 dbghelp winhttp ole32 shell32)
