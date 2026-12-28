@@ -481,15 +481,16 @@ HUD_OPTS.showOverride = function(shown, layout)
   if not shown then return false end
   UF = UF or dofile("lib/unit_frames.lua")
   cfg = UF.Get(MANAGED)
-  if cfg and not layout then
+  -- A dashboard takes nothing from the manager's design, its visibility included.
+  local selected = petLayout.Current()
+  style = selected ~= "Stock" and selected or nil
+  if cfg and not style and not layout then
     if not UF.Allowed(cfg) then return false end
     if cfg.hideNoPet then
       read_main()
       if not main.present then return false end
     end
   end
-  local selected = petLayout.Current()
-  style = selected ~= "Stock" and selected or nil
   if style then
     dashboard = dashboard or dofile("lib/pet_dashboard.lua")(hud, UF, vitals, petLayout, main, target, others, buffs)
     cfg = nil

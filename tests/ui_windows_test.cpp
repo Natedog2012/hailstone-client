@@ -1570,6 +1570,19 @@ TEST_CASE("Unit Frame Manager: Pet presets and edits change the native Pet HUD a
     r.frames(3);
     CHECK(panel->Active);
     CHECK(r.run("return petText['No pet'] == true") == "true");
+
+    // Hidden in the manager: Stock goes, a dashboard has its own design and stays.
+    REQUIRE(r.run(R"lua(
+      local uf = dofile('lib/unit_frames.lua')
+      uf.BeginDraft()
+      assert(uf.EditDraft('Pet', 'hidden', true))
+      return uf.ApplyDraft() ~= false
+    )lua") == "true");
+    r.frames(3);
+    CHECK_FALSE(panel->Active);
+    REQUIRE(r.lua->set_setting("pet.layout", "Compact"));
+    r.frames(3);
+    CHECK(panel->Active);
 }
 
 TEST_CASE("Modern Pet: dashboard layouts share the pet and keep the stock window intact") {
