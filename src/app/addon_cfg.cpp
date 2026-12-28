@@ -193,7 +193,11 @@ std::string cfg_without_line(std::string_view text, std::string_view line) {
         const std::size_t end = text.find('\n');
         const std::string_view one = text.substr(0, end == std::string_view::npos ? end : end + 1);
         text.remove_prefix(one.size());
-        if (cfg_line_key(one) != key) out += one;
+        if (cfg_line_key(one) == key) {
+            out += text;
+            break;
+        }
+        out += one;
     }
     return out;
 }
@@ -286,7 +290,7 @@ bool add_addon_cfg_lines(const fs::path& data_dir, const AddonCfgPlace& place, I
     const std::string name = relative_text(data_dir, file);
     std::vector<std::string> add;
     for (const std::string& line : addon.ingame)
-        if (!runs_in(folders, line)) add.push_back(line);
+        if (!runs_in(folders, line) && !has_line(add, line)) add.push_back(line);
     if (!add.empty()) {
         std::error_code ec;
         std::string text;

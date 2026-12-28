@@ -2312,19 +2312,19 @@ local function openCfgAsk(q)
   local lines = table.concat(q.lines, ", ")
   local items = {}
   for _, p in ipairs(q.places) do
-    local add = function() API.pregame.LoginDo("addonCfgAdd", p.key) end
+    local add = function() API.pregame.LoginDo("addonCfgAdd", p.key, q.serial) end
     items[#items + 1] = { label = p.label, sub = p.note ~= "" and p.note or p.file, disabled = p.has,
       fn = p.note == "" and add or function()
         st.confirm = { "Add " .. lines .. " to " .. p.file .. "? " .. p.note, add, "Add it", wrap = true }
       end }
   end
   items[#items + 1] = { label = "Don't add it", sub = "You are not asked again; its row in Add-ons can add it later",
-    fn = function() API.pregame.LoginDo("addonCfgNo") end }
+    fn = function() API.pregame.LoginDo("addonCfgNo", q.serial) end }
   openPick("Add to InGame.cfg?", items, F.last)
   local text = q.name .. " asks to add this to InGame.cfg, whose commands run as if you typed them each time a "
     .. "character enters the world: " .. lines
   if #q.replaces > 0 then text = text .. "  (it replaces " .. table.concat(q.replaces, ", ") .. ")" end
-  st.pick.notice = { text = text, lines = 12 }
+  st.pick.notice = { text = text, lines = 30, plain = true } -- (the player approves these commands: all of them shown)
 end
 
 -- An add-on's install card (view.addons.offer): the add-ons page's, and Find servers' for a listing's add-ons.

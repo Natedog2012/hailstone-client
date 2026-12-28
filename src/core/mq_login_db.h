@@ -38,10 +38,13 @@ struct MqLoginDb {
 
     MqLoginDb() = default;
     MqLoginDb(MqLoginDb&&) = default;
-    MqLoginDb& operator=(MqLoginDb&&) = default;
+    MqLoginDb& operator=(MqLoginDb&& other) noexcept; // wipes the passwords it replaces
     MqLoginDb(const MqLoginDb&) = delete;
     MqLoginDb& operator=(const MqLoginDb&) = delete;
     ~MqLoginDb(); // wipes the passwords
+
+private:
+    void wipe_passwords();
 };
 
 // The file's groups, or `error` for the player (empty when it was read). Reads the disk: not on the frame's thread.

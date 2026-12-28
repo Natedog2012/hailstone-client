@@ -1147,12 +1147,15 @@ TEST_CASE("hs.LoginScreen: the add-on manager's view and its actions (docs/addon
     v.addons.cfg_ask = ask;
     CHECK(ui("local q = hs.LoginScreen().addons.cfgAsk return q.serial .. q.lines[1] .. q.places[2].file .. "
              "tostring(q.places[1].has)") == "3/lua run autolootservers/alpha/cfg/InGame.cfgtrue");
-    CHECK(ui("return hs.LoginDo('addonCfgAdd', 'all')") == "false");
-    CHECK(ui("return hs.LoginDo('addonCfgAdd', 'elsewhere')") == "false");
-    CHECK(ui("return hs.LoginDo('addonCfgAdd', 'server')") == "true");
+    CHECK(ui("return hs.LoginDo('addonCfgAdd', 'all', 3)") == "false");
+    CHECK(ui("return hs.LoginDo('addonCfgAdd', 'elsewhere', 3)") == "false");
+    CHECK(ui("return hs.LoginDo('addonCfgAdd', 'server')") == "false");
+    CHECK(ui("return hs.LoginDo('addonCfgAdd', 'server', 2)") == "false"); // (an answer to an earlier question)
+    CHECK(ui("return hs.LoginDo('addonCfgNo', 2)") == "false");
+    CHECK(ui("return hs.LoginDo('addonCfgAdd', 'server', 3)") == "true");
     CHECK(ui.host.login_action == static_cast<int>(A::AddonCfgAdd));
     CHECK(v.addons.choice == "server");
-    CHECK(ui("return hs.LoginDo('addonCfgNo')") == "true");
+    CHECK(ui("return hs.LoginDo('addonCfgNo', 3)") == "true");
     CHECK(ui.host.login_action == static_cast<int>(A::AddonCfgNo));
     v.addons.cfg_ask.reset();
     CHECK(ui("return hs.LoginDo('addonRemove', 'autoloot', true)") == "true");

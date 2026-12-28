@@ -194,6 +194,7 @@ TEST_CASE("Box launcher: characters of a second set join while the first still r
     CHECK(l.add(duo, {1}, "acct0") == 1);
     CHECK(l.windows()[1].entry.character == "Another");
     CHECK(l.set_of(1).name == "Duo");
+    CHECK(l.windows()[1].launches == 0); // (its starts for Raid do not use up Duo's)
     l.clear();
     CHECK_FALSE(l.has_set("Raid"));
     CHECK(l.all_sets().name.empty());

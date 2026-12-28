@@ -21,7 +21,8 @@ std::string cfg_line_key(std::string_view line);
 bool cfg_has_line(std::string_view text, std::string_view line);
 // `text` with `line` at its end, with the text's own line ends.
 std::string cfg_with_line(std::string text, std::string_view line);
-// `text` without every line that is `line`; comments and all else as they were.
+// `text` without the first line that is `line` (Hailstone's: it adds one only where there is none, so a later one is the
+// player's); comments and all else as they were.
 std::string cfg_without_line(std::string_view text, std::string_view line);
 
 // Where a line can go: everyone's InGame.cfg (`profile` empty), a server's (`character` empty) or a character's.

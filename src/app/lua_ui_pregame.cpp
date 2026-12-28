@@ -1232,7 +1232,8 @@ bool box_do(lua_State* L, ui::LoginView& v, std::string_view what, std::optional
 //   "addonRemove", n   remove add-on n (ask first): an installed one's name, or "manual:<kind>:<name>" for one in the player's own folders (deleted for good); never the server's
 //                      an installed one: then true takes the InGame.cfg lines Hailstone added for it (cfgFiles) out too
 //   "addonCfgAsk", n   ask where add-on n's InGame.cfg lines go (its cfgLines): addons.cfgAsk is then there
-//   "addonCfgAdd", key  add addons.cfgAsk's lines at the place key; "addonCfgNo": leave them out, and do not ask again
+//   "addonCfgAdd", key, serial  add addons.cfgAsk's lines at the place key; "addonCfgNo", serial: leave them out, and
+//                      do not ask again. serial is the shown question's: false when it is another one by now
 //   "addonAuto", n, on  auto-update for add-on n
 //   "addonFolder", n   open row n's folder; "addonPage" [, n]: its page (none: the offer's)
 //   "addonNotes" [, key]  its release notes (a link; none: the offer's; a row's name, or a store item's source)
@@ -1344,12 +1345,14 @@ int LoginDo(lua_State* L) {
             ok = row && row->group == "installed" && !row->cfg_lines.empty() && !v.busy && !a.moving;
             if (ok) action = A::AddonCfgAsk;
         } else if (what == "addonCfgAdd") {
-            ok = a.cfg_ask && !v.busy && !a.moving &&
+            // The answer names the question it is to: an update may have changed the lines since they were shown.
+            ok = a.cfg_ask && std::to_string(a.cfg_ask->serial) == luaL_optstring(L, 3, "") &&
+                 !v.busy && !a.moving &&
                  std::any_of(a.cfg_ask->places.begin(), a.cfg_ask->places.end(),
                              [&](const ui::AddonCfgPlaceView& p) { return p.key == name && !p.has; });
             if (ok) action = A::AddonCfgAdd;
         } else if (what == "addonCfgNo") {
-            ok = a.cfg_ask && !v.busy && !a.moving;
+            ok = a.cfg_ask && std::to_string(a.cfg_ask->serial) == luaL_optstring(L, 2, "") && !v.busy && !a.moving;
             if (ok) action = A::AddonCfgNo;
         } else if (what == "addonEnabled") {
             ok = row && row->switchable && !v.busy && !a.moving && lua_type(L, 3) == LUA_TBOOLEAN;

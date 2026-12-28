@@ -67,6 +67,7 @@ TEST_CASE("addon_cfg: a file's lines are matched, added and taken out with the r
     CHECK(cfg_with_line("/a\r\n/b", kLine) == "/a\r\n/b\r\n/mono e3\r\n");
     CHECK(cfg_with_line("/a\n", kLine) == "/a\n/mono e3\n");
     CHECK(cfg_without_line("\xEF\xBB\xBF/mono e3\r\n; /mono e3\r\n\r\n/b", kLine) == "\xEF\xBB\xBF; /mono e3\r\n\r\n/b");
+    CHECK(cfg_without_line("/mono e3\n/a\n/mono  e3\n", kLine) == "/a\n/mono  e3\n"); // one: the other is the player's
 }
 
 TEST_CASE("addon_cfg: a line goes in where the player says, once") {
@@ -246,7 +247,7 @@ TEST_CASE("addon_cfg: the question on the login screen, in both interfaces") {
         ui::AddonCfgAskView q;
         q.serial = 7;
         q.name = "e3";
-        q.lines = {kLine};
+        q.lines = {kLine + " <tail>"}; // (text a server's message would lose as a tag)
         q.places = {{"all", "Every character", "cfg/InGame.cfg", "Already there: cfg/InGame.cfg runs it.", true},
                     {"server", "Every character on Alpha", "servers/alpha/cfg/InGame.cfg", "", false},
                     {"character:World One/Bob", "Bob (World One)", "servers/alpha/x/InGame.cfg", "", false}};
@@ -278,7 +279,7 @@ TEST_CASE("addon_cfg: the question on the login screen, in both interfaces") {
             lua_pop(s.lua.state(), 1);
             return all.find(part) != std::string::npos;
         };
-        CHECK(shows(kLine));
+        CHECK(shows("<tail>"));
         CHECK(shows("Every character on Alpha"));
         CHECK(shows("Bob (World One)"));
         const bool modern = std::string_view(pack) == "modern";

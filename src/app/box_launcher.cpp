@@ -114,6 +114,7 @@ std::size_t BoxLauncher::add(const BoxSet& set, const std::vector<std::size_t>& 
         if (!self_account.empty() && iequals(e.username, self_account)) continue;
         if (const auto i = find_account(e.username)) {
             if (!relaunch(*i)) continue; // this window's, or running, or already waiting
+            if (!iequals(windows_[*i].set, set.name)) windows_[*i].launches = 0; // (another set's crashes do not count)
             windows_[*i].entry = e;
             windows_[*i].set = set.name;
             ++waiting;
