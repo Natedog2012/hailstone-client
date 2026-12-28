@@ -1578,9 +1578,10 @@ int BoxLaunchDo(lua_State* L) {
 // view = hs.BoxSets([revision])   -- in the world: the server's box sets for the in-game Box Set window (Hailstone's
 // own), the picked one's characters and which are ticked to start; nil elsewhere. revision: as hs.LoginScreen's.
 // view: revision, sets {names}, selected (1-based; 0 none), rows {username, character, world, tag, on (ticked),
-//   online (its window runs now: never ticked), self (this window: never ticked)}, ticked, missing {accounts with no
-//   saved password}, blocked ("" a set can start; else why not), status {text, error}.
-// The ticks start from the set's own and last this run only: nothing here changes the saved set.
+//   online (its window runs now: never ticked), self (this window: never ticked), headless (starts as a headless box,
+//   with no window; of an online one, runs as one)}, ticked, missing {accounts with no saved password}, blocked ("" a
+//   set can start; else why not), status {text, error}.
+// Both ticks start from the set's own and last this run only: nothing here changes the saved set.
 int BoxSets(lua_State* L) {
     UiHost& h = host_of(L);
     if (!h.box_pick || plugin_window() || !h.trusted_ui) {
@@ -1603,6 +1604,7 @@ int BoxSets(lua_State* L) {
             o.boolean("on", r.on);
             o.boolean("online", r.online);
             o.boolean("self", r.self);
+            o.boolean("headless", r.headless);
             o.close(i);
         }
         o.close("rows");
@@ -1618,7 +1620,8 @@ int BoxSets(lua_State* L) {
 
 // ok = hs.BoxSetsDo(action [, i]): the in-game Box Set window's controls. "pick", i shows set i; "toggle", i ticks row
 // i or not (an online row or this window's cannot be); "all", on ticks every row that can be (on true) or none;
-// "start" starts the ticked rows, each in a window of its own, this window's launch (hs.BoxLaunch) showing them.
+// "toggleBox", i starts row i as a headless box or in a window (the same rows as "toggle"); "start" starts the ticked
+// rows, each as a box or in a window of its own, this window's launch (hs.BoxLaunch) showing them.
 // False outside the world or with no such set or row.
 int BoxSetsDo(lua_State* L) {
     UiHost& h = host_of(L);
@@ -1635,6 +1638,9 @@ int BoxSetsDo(lua_State* L) {
     } else if (what == "toggle") {
         const int i = index_arg(L, 2, h.box_pick->rows.size());
         if (i >= 0) act = {static_cast<int>(A::Toggle), i};
+    } else if (what == "toggleBox") {
+        const int i = index_arg(L, 2, h.box_pick->rows.size());
+        if (i >= 0) act = {static_cast<int>(A::ToggleBox), i};
     } else if (what == "all") {
         act = {static_cast<int>(A::All), lua_toboolean(L, 2) ? 1 : 0};
     } else if (what == "start") {

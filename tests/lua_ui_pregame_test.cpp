@@ -1784,7 +1784,7 @@ TEST_CASE("hs.LoginDo box...: the box set screen makes, edits, imports and plays
     pick.selected = 0;
     pick.rows = {{"second", "Cid", "World One", "", false, false, true},
                  {"first", "Ann", "World Two", "tanks", true, false, false},
-                 {"third", "Bo", "World One", "", false, true, false}};
+                 {"third", "Bo", "World One", "", false, true, false, true}};
     pick.ticked = 1;
     ui.host.box_pick = &pick;
     ui.host.box_pick_asked = false;
@@ -1802,6 +1802,12 @@ TEST_CASE("hs.LoginDo box...: the box set screen makes, edits, imports and plays
     CHECK(ui.host.box_pick_action->first == static_cast<int>(ui::BoxPickAction::Toggle));
     CHECK(ui.host.box_pick_action->second == 2);
     CHECK(ui("return hs.BoxSetsDo('toggle', 0)") == "false");
+    CHECK(ui("local r = hs.BoxSets().rows return tostring(r[2].headless) .. ' ' .. tostring(r[3].headless)") ==
+          "false true");
+    CHECK(ui("return hs.BoxSetsDo('toggleBox', 2)") == "true");
+    CHECK(ui.host.box_pick_action->first == static_cast<int>(ui::BoxPickAction::ToggleBox));
+    CHECK(ui.host.box_pick_action->second == 1);
+    CHECK(ui("return hs.BoxSetsDo('toggleBox', 4)") == "false");
     CHECK(ui("return hs.BoxSetsDo('all', false)") == "true");
     CHECK(ui.host.box_pick_action->first == static_cast<int>(ui::BoxPickAction::All));
     CHECK(ui.host.box_pick_action->second == 0);

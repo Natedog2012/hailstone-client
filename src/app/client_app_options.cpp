@@ -257,7 +257,7 @@ int ClientApp::window_background_rate(bool settling) const {
     std::optional<int> set;
     // A launch's rows survive the last child exiting. box_launching follows queued and running children.
     if (login_view_.box_launching && !box_self_written_.empty() && !box_launcher_.empty())
-        set = box_launcher_.set().background_fps;
+        set = box_launcher_.set_of(box_launcher_.find_account(box_self_written_).value_or(0)).background_fps;
     return background_rate(background_fps_, background_override_, choice_.name() == "metal", opts_.box_child, set,
                            settling);
 }

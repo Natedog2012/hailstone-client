@@ -316,8 +316,8 @@ struct BoxLaunchView {
 enum class BoxLaunchAction { None, Focus, Relaunch, Skip, Close, Stop, CloseAll, Clear, Hide, Camp, Enter };
 
 // The in-game Box Set window's sets (Hailstone's own, hs.BoxSets): the server's sets, the one picked, and its
-// characters, each ticked for the next Start or not. The ticks start from the set's own (BoxEntry::on, as the login
-// screen loaded them) and last this run only: nothing in game writes boxsets.ini.
+// characters, each ticked for the next Start or not, as a box or a window. Both start from the set's own (BoxEntry::on
+// and headless, as the login screen loaded them) and last this run only: nothing in game writes boxsets.ini.
 struct BoxPickRow {
     std::string username;
     std::string character;
@@ -326,6 +326,7 @@ struct BoxPickRow {
     bool on = false;     // ticked: Start starts it
     bool online = false; // its window runs now (its lock held, core/box_status.h): never ticked
     bool self = false;   // this window plays it: never ticked
+    bool headless = false; // Start starts it as a headless box; of an online one, whether it runs as one
 };
 
 struct BoxPickView {
@@ -339,8 +340,8 @@ struct BoxPickView {
 };
 
 // What the window asks (hs.BoxSetsDo), with an index: PickSet the set, Toggle the row, All 1 ticks every row that can
-// be and 0 none, Start the ticked rows.
-enum class BoxPickAction { None, PickSet, Toggle, All, Start };
+// be and 0 none, Start the ticked rows, ToggleBox whether the row starts as a box.
+enum class BoxPickAction { None, PickSet, Toggle, All, Start, ToggleBox };
 
 // The fields are the picked saved server's (core/server_profile.h), as the player edits them; Save or Login
 // writes them back to its servers/<id>/server.ini.

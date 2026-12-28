@@ -314,7 +314,7 @@ TEST_CASE("UI packs: the Box Set window shows the server's sets with their ticks
         pick.rows = {{"main", "Mainchar", "World", "", false, false, true},
                      {"alt1", "Altone", "World", "healers", true, false, false},
                      {"alt2", "Alttwo", "World", "", false, true, false},
-                     {"alt3", "", "World", "", true, false, false}};
+                     {"alt3", "", "World", "", true, false, false, true}};
         pick.ticked = 2;
         Session s(dir, pack);
         s.host.box_pick = &pick;
@@ -325,6 +325,27 @@ TEST_CASE("UI packs: the Box Set window shows the server's sets with their ticks
         s.frames(3);
         CHECK(s.host.box_pick_asked);
         CHECK(no_errors());
+        // Box before each character (this window's own and Alttwo's, online, greyed out): the second drawn is Altone's
+        if (std::string_view(pack) == "modern") {
+            REQUIRE(luaL_dostring(s.lua.state(), R"lua(
+                BOXES = {}
+                local checkbox = ui.Checkbox
+                ui.Checkbox = function(label, on, ...)
+                  local value, changed = checkbox(label, on, ...)
+                  if label == "Box" and BOXES then
+                    BOXES[#BOXES + 1] = tostring(on)
+                    if #BOXES == 2 then return not on, true end
+                  end
+                  return value, changed
+                end)lua") == LUA_OK);
+            s.host.box_pick_action.reset();
+            s.frames(1);
+            CHECK(s.lua.run_for_test("", "local b = table.concat(BOXES, ' ') BOXES = nil return b") == "false false false true");
+            REQUIRE(s.host.box_pick_action);
+            CHECK(s.host.box_pick_action->first == static_cast<int>(ui::BoxPickAction::ToggleBox));
+            CHECK(s.host.box_pick_action->second == 1);
+            s.host.box_pick_action.reset();
+        }
         // with a launch running beside the sets, and with no set to start
         ui::BoxLaunchView launch;
         launch.set = "Raid";

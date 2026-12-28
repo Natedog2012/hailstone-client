@@ -2738,6 +2738,7 @@ private:
     std::string box_pick_set_; // the set the in-game window shows ("" not picked yet)
     // The in-game window's ticks that differ from the set's own, by "<set>\n<account>" (lower case); this run only.
     std::map<std::string, bool> box_picks_;
+    std::map<std::string, bool> box_pick_headless_; // the same for its Box ticks (BoxEntry::headless)
     Clock::time_point box_pick_at_{};
     // update_box_self_status: the status file written (its folder and account; empty: none), what it said, and the
     // account's lock, held while this window plays it.
@@ -2752,9 +2753,9 @@ private:
     BoxStatus box_child_written_;
     platform::HeldLock box_child_lock_;
     bool box_child_lock_tried_ = false;
-    Clock::time_point box_child_cmd_at_{};
     platform::FileDialog mq_dialog_;
     std::future<MqLoginRead> mq_read_;
+    Clock::time_point box_child_cmd_at_{};
     std::future<std::optional<std::string>> box_child_cmd_;
     std::optional<Clock::time_point> box_retry_at_;
     int box_retries_ = 0;

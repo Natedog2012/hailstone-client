@@ -125,7 +125,7 @@ void ClientApp::start_box_window(std::size_t i, Clock::time_point now) {
     sa.server_id = box_server_id_;
     sa.game_dir = opts_.game_dir;
     sa.classic_dir = opts_.classic_dir;
-    const std::vector<std::string> args = box_start_args(e, box_launcher_.set(), sa);
+    const std::vector<std::string> args = box_start_args(e, box_launcher_.set_of(i), sa);
     remove_box_status(box_dir_, e.username); // (a launch, not a frame's routine: done here and now)
     clear_box_commands(box_dir_, e.username);
     box_launch_watch_.clear();
@@ -203,7 +203,7 @@ void ClientApp::update_box_launch() {
         update_box_display();
         // the panel's view
         ui::BoxLaunchView v;
-        v.set = !box_launcher_.empty() ? box_launcher_.set().name : set ? set->name : std::string();
+        v.set = set ? set->name : std::string(); // (a launch of several sets: all their names)
         v.queued = box_launcher_.queued();
         v.can_show = !plays_own_character();
         bool shown_left_world = false;
@@ -261,7 +261,7 @@ void ClientApp::update_box_launch() {
 std::optional<BoxSet> ClientApp::box_view_set(std::string& server_id) const {
     if (!box_launcher_.empty()) {
         server_id = box_server_id_;
-        return box_launcher_.set();
+        return box_launcher_.all_sets();
     }
     server_id = ui::selected_profile_id(login_view_);
     if (server_id.empty()) return std::nullopt;
@@ -1120,9 +1120,12 @@ void ClientApp::refresh_box_pick() {
         r.world = e.world;
         r.tag = e.tag;
         r.self = !self.empty() && iequals(e.username, self);
+        const auto as_box = box_pick_headless_.find(pick_key(set->name, e.username));
+        r.headless = !r.self && (as_box != box_pick_headless_.end() ? as_box->second : e.headless);
         if (!r.self)
             if (auto st = box_pick_watch_.live(dir, e.username)) {
                 r.online = true;
+                r.headless = st->stream_port != 0; // (only a headless box writes one)
                 if (!st->character.empty()) r.character = st->character;
             }
         const auto pick = box_picks_.find(pick_key(set->name, e.username));
@@ -1153,6 +1156,12 @@ void ClientApp::box_pick_action(ui::BoxPickAction action, int index) {
         if (row) {
             const ui::BoxPickRow& r = v.rows[static_cast<std::size_t>(index)];
             if (!r.self && !r.online) box_picks_[pick_key(set->name, r.username)] = !r.on;
+        }
+        break;
+    case A::ToggleBox:
+        if (row) {
+            const ui::BoxPickRow& r = v.rows[static_cast<std::size_t>(index)];
+            if (!r.self && !r.online) box_pick_headless_[pick_key(set->name, r.username)] = !r.headless;
         }
         break;
     case A::All:
@@ -1188,17 +1197,19 @@ void ClientApp::start_box_entries() {
                     true};
         return;
     }
-    if (!box_launcher_.empty() && !iequals(box_launcher_.set().name, found->name)) {
-        if (box_launcher_.queued() || box_clients_.running() > 0) {
-            v.status = {"The set " + box_launcher_.set().name +
-                            " still runs from this window: close its windows or let it finish first.",
-                        true};
-            return;
-        }
+    // Characters of any set join the launch. Only one server's can run from a window at a time (box_dir_, where their
+    // status is); an ended launch of another set makes way.
+    if (!box_launcher_.empty() && (box_server_id_ != id || !box_launcher_.has_set(found->name)) &&
+        !box_launcher_.queued() && box_clients_.running() == 0) {
         box_launcher_.clear();
         box_launch_view_ = {};
     }
-    const BoxSet set = *found;
+    if (!box_launcher_.empty() && box_server_id_ != id) {
+        v.status = {"Characters on another server still run from this window: close their windows first.", true};
+        return;
+    }
+    BoxSet set = *found;
+    for (const std::size_t k : entries) set.entries[k].headless = v.rows[k].headless; // (this launch only)
     if (addons_) addons_->wait_moves(); // an add-on install under way finishes before anything of it may load
     box_server_id_ = id;
     box_dir_ = box_status_dir(id);
@@ -1595,6 +1606,7 @@ void ClientApp::box_save_passwords() {
         if (a == login_view_.accounts.end()) continue;
         if (login_view_.credentials->save(server, a->username, b.password)) {
             a->save_password = true;
+            a->password_imported = false;
             // The login fields' account takes its Save password from the fields (store_login_settings below): ticked
             // too, or storing them would drop the password just saved from the keyring again.
             if (iequals(login_view_.username, a->username)) login_view_.save_password = true;
@@ -1606,7 +1618,6 @@ void ClientApp::box_save_passwords() {
     core::wipe(b.password);
     b.password_for.clear();
     if (ui::store_login_settings(login_view_, config_)) config_.save(config_path_);
-            a->password_imported = false;
     b.status = failed.empty()
                    ? ui::StatusLine{std::format("The password is saved for {} account{}.", saved, saved == 1 ? "" : "s"),
                                     false}
@@ -1615,17 +1626,6 @@ void ClientApp::box_save_passwords() {
                                     true};
 }
 
-void ClientApp::box_add_account() {
-    ui::BoxSetsView& b = login_view_.box;
-    std::string username = b.new_username;
-    while (!username.empty() && std::isspace(static_cast<unsigned char>(username.front()))) username.erase(0, 1);
-    while (!username.empty() && std::isspace(static_cast<unsigned char>(username.back()))) username.pop_back();
-    const int copy_from = std::exchange(b.new_copy_from, -1);
-    const unsigned copy_parts = std::exchange(b.new_copy_parts, 0u);
-    if (const std::string why = ui::box_add_account(login_view_); !why.empty()) {
-        b.status = {why, true};
-        return;
-    }
 void ClientApp::box_mq_pick() {
     ui::BoxSetsView& b = login_view_.box;
     const std::string typed = std::exchange(b.mq_path, {});
@@ -1679,6 +1679,17 @@ void ClientApp::box_mq_import() {
     if (b.status.text == done.text) log::info("box: imported a MacroQuest login.db");
 }
 
+void ClientApp::box_add_account() {
+    ui::BoxSetsView& b = login_view_.box;
+    std::string username = b.new_username;
+    while (!username.empty() && std::isspace(static_cast<unsigned char>(username.front()))) username.erase(0, 1);
+    while (!username.empty() && std::isspace(static_cast<unsigned char>(username.back()))) username.pop_back();
+    const int copy_from = std::exchange(b.new_copy_from, -1);
+    const unsigned copy_parts = std::exchange(b.new_copy_parts, 0u);
+    if (const std::string why = ui::box_add_account(login_view_); !why.empty()) {
+        b.status = {why, true};
+        return;
+    }
     const ui::StatusLine added = b.status; // (saving the server reads its profiles again)
     if (ui::store_login_settings(login_view_, config_)) config_.save(config_path_);
     else b.status = {"The account could not be saved: " + login_view_.status.text, true};
