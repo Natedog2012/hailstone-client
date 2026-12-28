@@ -1061,8 +1061,10 @@ bool GameConnection::handle_zone_chat_notice(const AppPacket& p) {
                 auto line = fmt_eq(files_->strings, 1451, {name, message->text});
                 auto presentation = chat_presentation(2, actor.name, name, message->text, &actor);
                 presentation.body = message->text;
+                auto speech = make_chat_speech(&actor, ChatEvent::Kind::Group);
+                speech.incoming = actor.id != world_.player_id && !actor.is_npc && !actor.is_corpse && !is_ignored(name);
                 chat(ChatEvent::Kind::Group, std::move(line), 0, 0x102, std::move(name), std::nullopt, true, false, 0,
-                     std::move(presentation), make_chat_speech(&actor, ChatEvent::Kind::Group));
+                     std::move(presentation), std::move(speech));
             }
             break;
         }
@@ -1241,7 +1243,13 @@ void GameConnection::handle_channel_message(const ChannelMessage& m) {
     if (chat_speech_enabled_ && !visible_speaker && (kind == ChatEvent::Kind::Say || kind == ChatEvent::Kind::Emote))
         visible_speaker = speech_spawn(m.sender);
     auto speech = make_chat_speech(visible_speaker, kind, shares_body ? std::string_view{} : std::string_view(text));
+    // Do not let a trimmed NPC name match a player's rule. Ignored senders stay silent even on
+    // channels where the client displays their messages. A language prefix keeps the body out
+    // of compact chat formatting, but the already filtered words are still available for speech.
+    speech.incoming = kind != ChatEvent::Kind::Other && kind != ChatEvent::Kind::Emote && !f.sender_ignored &&
+                      sender_name == m.sender && (!sender || (!sender->is_npc && !sender->is_corpse));
     if (shares_body) presentation.body = std::move(text);
+    else if (speech.incoming && speech.body.empty()) speech.body = std::move(text);
     chat(kind, std::move(line), 0, color_of_channel(m.channel), std::move(sender_name),
          std::nullopt, true, false, 0, std::move(presentation), std::move(speech));
 }
@@ -2987,6 +2995,14 @@ void GameConnection::handle_chat_server_event(const ChatServerEvent& e) {
             }
             auto speech = color == 0x101 ? make_chat_speech(spawn, ChatEvent::Kind::Tell) : ChatEvent::Speech{};
             if (color == 0x134 && me) speech = make_chat_speech(world_.player(), ChatEvent::Kind::Tell, text);
+            // UCS sends both short.Name and SOE.EQ.short.Name. A namesake on another world must
+            // not inherit a local friend's or raid member's permissions.
+            std::string_view identity = e.sender;
+            if (identity.starts_with("SOE.EQ.")) identity.remove_prefix(7);
+            const auto separator = identity.rfind('.');
+            speech.incoming = !me && !sender.empty() && (presentation.channel == 7 || presentation.channel_number > 0) &&
+                              (separator == std::string_view::npos ||
+                               iequals(identity.substr(0, separator), chat_server_->server_short_name()));
             chat(ChatEvent::Kind::Other, std::move(line), 0, color, {}, std::nullopt, true, false, 0,
                  std::move(presentation), std::move(speech));
         }

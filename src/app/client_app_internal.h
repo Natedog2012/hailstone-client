@@ -129,6 +129,8 @@
 #include "game/zone_ladders.h"
 #include "game/combat.h"
 #include "game/accessibility.h"
+#include "game/chat_speech.h"
+#include "platform/chat_speech.h"
 #include "game/qol_options.h"
 #include "game/picking.h"
 #include "game/zoning.h"
@@ -3313,6 +3315,10 @@ private:
     // force for the process (game::set_accessibility) and the UI layer (ui::ImGuiLayer::set_min_text_size).
     game::Accessibility accessibility_;
     void apply_accessibility();
+    game::ChatSpeech chat_speech_;
+    mutable platform::ChatSpeech speech_output_; // the voice picker starts discovery on its first read
+    void save_chat_speech();
+    void speak_chat(std::string text);
     int show_names_ = 4;              // __ShowNames (/shownames 1..6, display.show_names): the player name sprite's parts
     bool spell_effects_ = true;       // ShowSpellEffects (/showspelleffects, display.spell_effects): spell particles
     // /debug_m2_spell_change's list: the spells last cast in the zone, the latest first, each once (their cues, as

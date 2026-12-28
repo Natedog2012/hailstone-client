@@ -19,6 +19,7 @@ local API = hs.UI
 local T = dofile("lib/theme.lua")
 local pad = dofile("lib/pad.lua")
 local W = dofile("lib/window.lua")
+local K = dofile("lib/keyboard.lua")
 local interfaceStatus = dofile("lib/interface_status.lua")
 local V = dofile("lib/sound_volumes.lua")
 local vitals = dofile("lib/vitals.lua")
@@ -733,6 +734,94 @@ local function controlRows()
   return rows
 end
 
+-- Keep the switch on Interface. Expand the rest on demand, so the nine channels do not push the
+-- existing interface controls out of reach for players who do not use speech.
+local speech = { keyboard = K.new() }
+local speechRules = {
+  { "Tells", "speech_tell" }, { "Raid", "speech_raid" }, { "Group", "speech_group" },
+  { "Guild", "speech_guild" }, { "Channels", "speech_custom" }, { "Say", "speech_say" },
+  { "Shout", "speech_shout" }, { "OOC", "speech_ooc" }, { "Auction", "speech_auction" },
+}
+local function speechEdit(rows, label, key)
+  local saving = key == "speech_save"
+  local text = saving and "" or API.settings.SpeechText(key)
+  if type(text) ~= "string" then return end
+  rows[#rows + 1] = { label, text ~= "" and text or (saving and "Name preset" or "Edit"), option = key, valueColor = C.accent,
+    press = function()
+      speech.edit = key
+      local prompt = saving and "Save as replaces a preset with the same name." or label .. " (separate with commas)"
+      K.open(speech.keyboard, prompt, text, saving and 32 or 160)
+    end }
+end
+local function speechRows(rows)
+  local enabled = optionRow("Chat text-to-speech", "speech_enabled", "bool")
+  if not enabled then return end
+  rows[#rows + 1] = enabled
+  rows[#rows + 1] = { "Speech settings", speech.expanded and "Collapse" or "Expand", key = "speech-settings", valueColor = C.accent,
+    press = function() speech.expanded = not speech.expanded end }
+  if not speech.expanded then return end
+  local presets = API.settings.OptionChoices("speech_preset")
+  if presets and #presets > 0 then
+    rows[#rows + 1] = optionRow("Reading preset", "speech_preset", presets)
+    speechEdit(rows, "Save rules as", "speech_save")
+    if speech.error then rows[#rows + 1] = { note = speech.error } end
+    local index = API.settings.Option("speech_preset") or 0
+    if index >= 5 and presets[index + 1] then
+      rows[#rows + 1] = { "Delete preset", presets[index + 1], option = "speech_delete", press = function()
+        speech.confirm = { "Delete “" .. presets[index + 1] .. "”?", function()
+          if API.settings.Option("speech_preset") == index then API.settings.SetOption("speech_delete", 1) end
+        end }
+      end }
+    end
+  end
+  local voices = API.settings.OptionChoices("speech_voice")
+  local voice = API.settings.Option("speech_voice") or -1
+  if voice >= 0 and voices and #voices > 0 then
+    rows[#rows + 1] = optionRow("Voice", "speech_voice", voices)
+    rows[#rows + 1] = { "Test voice", "Play", option = "speech_test", valueColor = C.accent,
+      press = function() API.settings.SetOption("speech_test", 1) end }
+  else
+    if voice ~= -1 then ui.RedrawIn(0.25) end
+    rows[#rows + 1] = { "Voice", voice == -1 and "No local voice available" or "Finding local voices..." }
+  end
+  rows[#rows + 1] = { "Stop speech", "Stop", option = "speech_stop", valueColor = C.accent,
+    press = function() API.settings.SetOption("speech_stop", 1) end }
+  rows[#rows + 1] = rangeRow("Speech speed", "speech_speed", 50, 200, 5, pctText)
+  rows[#rows + 1] = rangeRow("Speech volume", "speech_volume", 0, 100, 5, pctText)
+  rows[#rows + 1] = optionRow("Read sender", "speech_sender", "bool")
+  rows[#rows + 1] = optionRow("Announce channel", "speech_channel", "bool")
+  rows[#rows + 1] = optionRow("Skip repeats for 30 seconds", "speech_dedupe", "bool")
+  local senders = API.settings.OptionChoices("speech_tell")
+  if not senders or #senders == 0 then return end
+  for _, rule in ipairs(speechRules) do
+    local label, key = rule[1], rule[2]
+    local mode = API.settings.Option(key)
+    if mode ~= nil then
+      rows[#rows + 1] = optionRow("Read " .. label, key, senders)
+      if mode ~= 0 then
+        if key == "speech_custom" then speechEdit(rows, "Joined channel names", "speech_channels") end
+        if mode == 4 then speechEdit(rows, label .. " players", key .. "_names") end
+        speechEdit(rows, label .. " must contain any", key .. "_include")
+        speechEdit(rows, label .. " skip phrases", key .. "_exclude")
+      end
+    end
+  end
+end
+
+local function applySpeechText()
+  local text = speech.keyboard.text
+  if speech.edit == "speech_save" then text = text:match("^%s*(.-)%s*$") end
+  API.settings.SetSpeechText(speech.edit, text)
+  if speech.edit == "speech_save" then
+    local index = API.settings.Option("speech_preset") or 0
+    local current = API.settings.OptionChoices("speech_preset")[index + 1]
+    speech.error = nil
+    if index < 5 or not current or current:lower() ~= text:lower() then
+      speech.error = "Choose a name other than a built-in preset. You can save up to eight presets."
+    end
+  end
+end
+
 local PAGES = {
   { "Gamepad", function()
     local rows = {}
@@ -831,6 +920,7 @@ local PAGES = {
         optionRow("Screen effects", "screen_effects", { 0, 100, 10, " %" }))
       for i = 1, list.n do if list[i] then rows[#rows + 1] = list[i] end end
     end
+    speechRows(rows)
     -- The map pack: the map's maps directory (MVW_MapsDirCombobox, "Main" "MapSkin" in the character's UI ini).
     local packs, pack = API.windows.ComboInfo("MapViewWnd", "MVW_MapsDirCombobox")
     if packs and #packs > 0 then
@@ -1369,9 +1459,13 @@ end
 ui.window("Options", function()
   if not W.shown(OW, true) then
     picking = nil
+    speech.confirm = nil
+    K.cancel(speech.keyboard)
     return
   end
-  local hints = picking and { { "a", "Choose" }, { "b", "Back" } }
+  local hints = speech.keyboard.open and K.HINTS
+      or speech.confirm and { { "a", "Select" }, { "b", "Cancel" } }
+      or picking and { { "a", "Choose" }, { "b", "Back" } }
       or page == 2 and { { "a", "Choose action" }, { "lb", "Page" }, { "rb", "Page" }, { "b", "Close" } }
       or PAGES[page][1] == "Sounds" and { { "left", "Less" }, { "right", "More" }, { "a", "Test / reset" }, { "lb", "Page" }, { "rb", "Page" }, { "b", "Close" } }
       or (PAGES[page][1] == "Colors" or PAGES[page][1] == "Chat Colors") and { { "a", "Select" }, { "lb", "Page" }, { "rb", "Page" }, { "b", "Close" } }
@@ -1381,7 +1475,11 @@ ui.window("Options", function()
   if W.begin("Options", { w = 1300, h = 940, title = picking and ("Button " .. inputLabel(picking)) or "Options", hints = hints }) then
     local x0, y0, x1, y1, cw = W.area()
     local wx, wy = ui.GetWindowPos()
-    if picking then
+    if speech.keyboard.open then
+      if K.draw(speech.keyboard, pad, x0, y0, cw) == "ok" then applySpeechText() end
+    elseif speech.confirm then
+      W.confirm(speech)
+    elseif picking then
       lists.pick = lists.pick or { offset = 0 }
       local visible = math.max(1, math.floor((y1 - y0 + T.px(10)) / T.px(66)))
       local current = pad.binding(picking)
@@ -1502,7 +1600,8 @@ ui.window("Options", function()
       end
     end
   end
-  local closed = W.finish()
+  local closed = W.back(W.finish(), speech, speech.keyboard)
+  if speech.wasModal then lists[page].want = lists[page].last end
   if picking and (back or closed) then
     picking = nil
     lists[page].want = lists[page].last -- back on the button's row

@@ -1305,27 +1305,36 @@ planned for. The map measures and draws text at the minimum after applying the m
 Left as they are: the switch to first person at drunkenness 70 and the overhead view while knocked out (camera
 changes, not flashes), and the packs' small pulses (a trade's accept, a new tell). Tests: `tests/accessibility_test.cpp`.
 
-##### Chat text-to-speech proposal
+##### Chat text-to-speech
 
-Open the [interactive mockup](../tools/chat_speech_preview.html) from a local checkout in a browser.
-It uses fictional messages and keeps edits in memory until the page closes or reloads. Hailstone does
-not read incoming chat aloud yet.
+Open **Options > Accessibility > Chat text-to-speech** in Modern or **Options > Interface > Chat text-to-speech**
+in Gamepad. **Read chat aloud** starts off. **Test voice** speaks a sample without enabling automatic reading.
+**Stop** interrupts the current line and clears the queue. Disabling speech also stops playback.
 
-The proposed Modern path is **Options > Accessibility > Chat text-to-speech**. Automatic speech starts
-off. Choosing a preset leaves that switch alone. **Play** and **Test voice** use a local browser voice
-on request. Without one, the preview still shows which messages would be read and why.
+Choose **Tells only**, **Raid focus**, **Group play** or **Social**. Raid focus reads tells from friends, raid
+messages from the raid leader or a main assist, and messages containing “cure” or “heal” in the Healers channel.
+Changing a rule copies the current preset to **Custom**. **Save as** keeps up to eight named presets.
+Saving with the same name replaces that copy. Selecting a preset leaves the switch and voice settings alone.
 
-- Try **Raid focus** with **Raid night**. It reads the raid leader's instruction, a friend's tell and
-  the Healers message containing “cure”. An ordinary raid member's message stays silent.
-- Edit a channel to limit senders, require a phrase or skip a phrase. The first matching enabled rule
-  wins. **Save as** copies the rules into a new preset and leaves the voice settings unchanged.
-- Try **Group play** with **At camp**. The second identical group message is skipped. The same message
-  30 seconds after the first is eligible again.
+Set each channel to Off, Everyone, Friends only, Raid leader or main assist, or Named players. Separate player
+names, joined channel names and phrases with commas. Names match whole names. A required phrase can occur
+anywhere in the message. A skipped phrase always wins. Matching ignores ASCII case. An empty list of named
+players or joined channels matches nobody. **Skip repeats** suppresses the same body from the same sender and
+channel for 30 seconds, keeping up to 128 recent lines.
 
-In the client, the same rules would apply once per incoming message after ignores and filters, before
-copying it to chat tabs. The proposed `platform/` interface would list local voices, speak without
-blocking the frame and stop pending speech when disabled. Native voice support still needs testing on
-each platform.
+The game checks incoming player messages once after ignores, filters and chat hooks, before distributing
+them to tabs. Local echoes, chat history, plugin lines and mirrored box chat do not enter the speech queue.
+The voice can announce the sender and channel before the text. Item links are read by name. Audio can
+include private tells even when a stream hides the chat window.
+
+Speech runs on a worker with at most eight waiting messages. If the queue fills, the oldest waiting line
+makes room for the new one. Windows uses SAPI, macOS uses AVSpeechSynthesizer, Linux uses
+`/usr/bin/espeak-ng` or `/usr/bin/espeak` when installed, and the browser uses voices marked local.
+Without a voice the client keeps chat visible and the settings available.
+
+Only the shipped UI packs can read or write the `speech_*` options. The sender and phrase lists are text
+values through `hs.UI.settings.SpeechText` and `SetSpeechText`. The switches, channel rules and selections use numbers.
+Tests cover rules, persistence, mock-server messages, the speech worker and both Options screens.
 
 #### System windows
 

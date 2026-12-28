@@ -10,7 +10,7 @@ does not bypass a function's own caller, screen or server-state checks.
 `API.version`, `API.Supports(module[, member])` and `API.Describe([module[, member]])`
 provide contract version and structural discovery. They confer no permissions.
 
-Coverage: **440/440 method implementation links**, **440/440 adjacent binding comment excerpts**, and **6/6 constant implementation links**. Excerpts below are verbatim binding comments; they preserve any documented signatures and results, and do not invent omitted arguments or results. **See binding** marks an author documentation gap.
+Coverage: **442/442 method implementation links**, **442/442 adjacent binding comment excerpts**, and **6/6 constant implementation links**. Excerpts below are verbatim binding comments; they preserve any documented signatures and results, and do not invent omitted arguments or results. **See binding** marks an author documentation gap.
 
 Unresolved method implementations: none.
 Unresolved constant implementations: none.
@@ -550,7 +550,9 @@ called it, by priority and registration order.
 | `API.settings.OptionChoices` | `choices = hs.OptionChoices(name)   -- the choices the client lists for an option ("resolution"), else empty` | `hs.OptionChoices` · [source](../src/app/lua_ui.cpp) | none (outer gate) | closed |
 | `API.settings.PlaySoundTest` | `played = hs.PlaySoundTest(name)   -- plays one of the Individual Sounds options ("own_footsteps", "thunder", ...) once`<br>`at its volume; false for a name that is not one` | `hs.PlaySoundTest` · [source](../src/app/lua_ui.cpp) | none (outer gate) | closed |
 | `API.settings.SetOption` | `hs.SetOption(name, value)   -- changes, applies and saves a client option` | `hs.SetOption` · [source](../src/app/lua_ui.cpp) | commands | closed |
+| `API.settings.SetSpeechText` | `hs.SetSpeechText(key, value)   -- edit a speech filter or save a named preset in the built-in display UI` | `hs.SetSpeechText` · [source](../src/app/lua_ui.cpp) | commands | closed |
 | `API.settings.SetUiIni` | `hs.SetUiIni(section, key, value)   -- writes a value to the character's UI ini (UIIni_WriteString). The file is`<br>`written with the window places (UiIni::save_if_due, at most every 2 s) and at once on a quit, a camp, a return to`<br>`the login screen or another character's layout (UiApi::save_layout, load_layout), not on each call: a slider`<br>`dragged calls it every frame.` | `hs.SetUiIni` · [source](../src/app/lua_ui.cpp) | commands | closed |
+| `API.settings.SpeechText` | `value = hs.SpeechText(key)   -- speech filter text in the built-in display UI, nil if unavailable` | `hs.SpeechText` · [source](../src/app/lua_ui.cpp) | none (outer gate) | closed |
 | `API.settings.UiIni` | `value = hs.UiIni(section, key)   -- a value of the character's UI ini (over defaults.ini), nil when neither has it` | `hs.UiIni` · [source](../src/app/lua_ui.cpp) | none (outer gate) | closed |
 
 ## socials

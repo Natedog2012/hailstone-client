@@ -971,6 +971,10 @@ void ClientApp::update_ui_host() {
         h.get_option = [this](std::string_view o) { return option_value(o).value_or(0); };
         h.slot_colors = &qol_.slot_colors;
         h.find_option = [this](std::string_view o) { return option_value(o); };
+        h.speech_text = [this](std::string_view key) { return chat_speech_.text(key); };
+        h.set_speech_text = [this](std::string_view key, std::string_view value) {
+            if (chat_speech_.set_text(key, value)) save_chat_speech();
+        };
         h.set_option = [this](std::string_view o, int v) { set_option_value(o, v); };
         h.option_choices = [this](std::string_view o) { return option_choices(o); };
         h.chat_font_faces = [this](const std::vector<std::string>& families) {
