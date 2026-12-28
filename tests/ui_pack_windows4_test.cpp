@@ -3063,7 +3063,7 @@ TEST_CASE("UI packs (modern): Options global search edits settings and finds nat
         end
         ui.Text = function(label, ...)
             labels[label] = true
-            if label == "Fixture Inventory Panel" then keyCells = 0 end
+            if label == "Fixture Inventory Panel" or label == "Ping wheel" then keyCells = 0 end
             return text(label, ...)
         end
         ui.TextWrapped = function(label, ...)
@@ -3134,6 +3134,7 @@ TEST_CASE("UI packs (modern): Options global search edits settings and finds nat
     run(R"lua(
         assert(nav["Graphics & Display##options-page"])
         assert(nav["Audio##options-page"])
+        assert(nav["Pings##options-page"])
         assert(nav["Addons##options-page"])
         assert(not labels["Master Volume"])
         assert(keyFilter() == "Movement")
@@ -3198,6 +3199,19 @@ TEST_CASE("UI packs (modern): Options global search edits settings and finds nat
         assert(keyFilter() == "Movement")
     )lua");
 
+    // The dedicated Pings list edits the same binding without disturbing the Controls filter.
+    run("captureAlternate = true");
+    s.api.set_tab_page("OptionsWindow", "OPTW_OptionsSubwindows", 100);
+    s.frames(3);
+    CHECK(s.lua.setting("options.section") == "Pings");
+    run(R"lua(
+        assert(labels["Enable pings"] and labels["Send to"] and labels["Mute ping sounds"])
+        assert(labels["Hide quick controls"] and labels["Wheel radius"])
+        assert(labels["Ping wheel"] and keyFilter() == "Movement")
+        assert(hs.UI.windows.ListInfo("OptionsWindow", "PingAssignmentList") == 7)
+    )lua");
+    CHECK(actions.key_capture() == std::pair{static_cast<int>(game::KeyCommand::PING_WHEEL), 1});
+    actions.cancel_key_capture();
     // /filter asks the stock adapter to open its chat subpage even if Options is already open.
     s.api.set_tab_page("OptionsWindow", "OPTW_OptionsSubwindows", 4);
     s.frames(3);

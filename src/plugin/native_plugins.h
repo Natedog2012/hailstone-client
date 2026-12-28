@@ -177,6 +177,8 @@ public:
     bool unload(std::string_view name);
     void unload_all();
     bool loaded(std::string_view name) const;
+    // A server-supplied or required Beacon is running. Uses only cached load and policy decisions.
+    bool legacy_beacon_active() const;
     // Whether a compiled plugin has this name (any case): loaded, or a file in the folders (the server's too). Scans
     // the folders without hashing anything.
     bool has_plugin(std::string_view name) const;

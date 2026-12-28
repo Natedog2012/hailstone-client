@@ -441,6 +441,49 @@ TEST_CASE("mock server: copying another character's chat settings and game optio
     CHECK(conn.client_options().get(ClientOption::LootAllConfirm) == 0);
 }
 
+TEST_CASE("mock server: Beacon settings start enabled and persist only for their character") {
+    ScratchDir servers("beacon_options");
+    ConnectionOptions options = quick_options();
+    options.profile_id = "test-server";
+    options.servers_dir = servers.path();
+    using O = ClientOption;
+    {
+        Rig rig(MockConfig::standard(), options);
+        REQUIRE(rig.to_zone());
+        const auto& prefs = rig.conn.client_options();
+        CHECK(prefs.get(O::PingEnabled) == 1);
+        CHECK(prefs.get(O::PingMute) == 0);
+        CHECK(prefs.get(O::PingHideBar) == 0);
+        CHECK(prefs.get(O::PingRaid) == 0);
+        CHECK(prefs.get(O::PingRadius) == 82);
+        rig.conn.change_client_option(O::PingRadius, 0);
+        CHECK(prefs.get(O::PingRadius) == 64);
+        rig.conn.change_client_option(O::PingRadius, 121);
+        rig.conn.change_client_option(O::PingEnabled, 0);
+        rig.conn.change_client_option(O::PingMute, 1);
+        rig.conn.change_client_option(O::PingHideBar, 1);
+        rig.conn.change_client_option(O::PingRaid, 1);
+    }
+    {
+        auto config = MockConfig::standard();
+        config.characters.front().name = "Other";
+        Rig rig(std::move(config), options);
+        REQUIRE(rig.to_zone("Other"));
+        CHECK(rig.conn.client_option(O::PingEnabled));
+        CHECK_FALSE(rig.conn.client_option(O::PingRaid));
+        CHECK(rig.conn.client_options().get(O::PingRadius) == 82);
+    }
+    {
+        Rig rig(MockConfig::standard(), options);
+        REQUIRE(rig.to_zone());
+        CHECK_FALSE(rig.conn.client_option(O::PingEnabled));
+        CHECK(rig.conn.client_option(O::PingMute));
+        CHECK(rig.conn.client_option(O::PingHideBar));
+        CHECK(rig.conn.client_option(O::PingRaid));
+        CHECK(rig.conn.client_options().get(O::PingRadius) == 120);
+    }
+}
+
 TEST_CASE("mock server: extended spell data defaults on and persists per character") {
     ScratchDir servers("extended_spell_data_settings");
     ConnectionOptions options = quick_options();

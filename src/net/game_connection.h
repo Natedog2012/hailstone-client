@@ -3401,11 +3401,21 @@ public:
     // is set the chat commands and socials send nothing.
     bool chat_blocked() const { return chat_blocked_; }
     bool chat_server_connected() const;
+    bool is_ignored(const std::string& name) const;
     // A trusted login setting. Changing the cap never grants a fresh minute of sends.
     void set_addon_ucs_settings(AddonUcsSettings settings) { addon_ucs_settings_ = settings; }
     std::string_view ucs_status(std::string_view channel = {}, bool joined_only = false) const;
     std::string_view ucs_send(std::string_view topic, std::string_view payload,
                               std::string_view channel = {}, bool joined_only = false); // empty on success
+    // Hailstone extension. Keep the caller independent of UCS so a future negotiated transport can
+    // reuse the same send and receive boundary. Stock servers only see ordinary UCS commands.
+    struct PingMessage {
+        std::string sender, payload;
+    };
+    void set_ping_channel(std::string_view channel); // empty releases the native subscription
+    std::string_view ping_status() const;
+    std::string_view send_ping(std::string_view payload); // empty on success, never retries a rejected send
+    std::optional<PingMessage> poll_ping();
     // ---- client option commands (net/game_connection_options.cpp; game/option_commands.h) ----
     // /quit and /exit (Cmd_quit @0x4e63a0, Cmd_exit @0x4e64c0): the client closes the connection and quits; the app
     // takes the request once.
@@ -4323,7 +4333,6 @@ private:
     std::filesystem::path chat_log_written_;
     bool seconds_log_ = false;
     float distance_to(std::uint32_t spawn_id) const;
-    bool is_ignored(const std::string& name) const;
     void reset_player_for_zone();
     void handle_zone_instance_list(const AppPacket& p);
     void handle_pvp_leaderboard_detail(const AppPacket& p);
@@ -5028,6 +5037,8 @@ private:
     std::unique_ptr<ChatServer> chat_server_;
     std::optional<ChatServerInfo> chat_server_info_; // OP_SetChatServer2, until the zone is up
     bool chat_server_refresh_requested_ = false;
+    // The native listener has no plugin owner. Its selection survives a UCS reconnect, the inbox does not.
+    std::string ping_channel_;
     struct AddonUcs {
         struct Room {
             enum class State { Joining, Managed, Leaving, Unavailable };
@@ -5036,6 +5047,7 @@ private:
             std::int64_t deadline;
         };
         std::vector<Room> rooms; // only memberships initiated here may be released by the client
+        std::deque<PingMessage> pings;
         std::int64_t autojoin_deadline = 0;
         std::int64_t next_join = 0;
         bool quiet_summary = false;
@@ -5043,7 +5055,7 @@ private:
         int received = 0;
     } addon_ucs_;
     AddonUcsSettings addon_ucs_settings_;
-    // Keep named and numbered sends together across UCS reconnects. Only add-ons
+    // Keep named and numbered sends together across UCS reconnects. Only add-ons and native pings
     // are throttled. At limit N, the Nth newest send must be at least a minute old.
     struct AddonUcsSends {
         std::array<std::int64_t, kMaxAddonUcsPerMinute> expiries{};

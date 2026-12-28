@@ -203,6 +203,78 @@ TEST_CASE("UI keys: Tab with nothing typed in stays the game's; in an edit box i
     CHECK(second_active);
 }
 
+TEST_CASE("Beacon keys: quick chords, real wheel releases and keyboard capture") {
+    test::ScratchDir dir("beacon_keyboard");
+    Config config;
+    app::ActionsUi actions(config, dir.path() / "hailstone.ini");
+    platform::InputState input;
+    const int wheel = static_cast<int>(game::KeyCommand::PING_WHEEL);
+    CHECK_FALSE(game::is_ping_command(499)); // the last chat slot
+    CHECK_FALSE(game::is_ping_command(game::kKeySlots));
+    CHECK(game::command_by_key_name("ping_wheel") == wheel);
+    CHECK_FALSE(actions.keymap().binding(static_cast<int>(game::KeyCommand::TOGGLE_PETITION), 0).bound());
+    input.key_events = {{0x22, true, false}, {0x22, true, true}, {0x22, false, false}}; // G with a repeat
+    auto events = actions.process_keys(input, true);
+    REQUIRE(events.size() == 2);
+    CHECK(events.front().command == wheel);
+    CHECK(events.front().down);
+    CHECK(events.back().command == wheel);
+    CHECK_FALSE(events.back().down);
+    CHECK(events.back().key.code == 0x22);
+    CHECK(actions.process_keys(input, false).empty());
+    input.key_events = {{0x22, true, false}};
+    REQUIRE(actions.process_keys(input, true).size() == 1);
+    input.key_events.clear();
+    events = actions.process_keys(input, false); // a chat edit took the keyboard mid-gesture
+    REQUIRE(events.size() == 1);
+    CHECK(events.front().command == wheel);
+    CHECK_FALSE(events.front().down);
+    CHECK_FALSE(events.front().key.bound());
+
+    for (int i = 0; i < 6; ++i) {
+        CAPTURE(i);
+        const auto code = static_cast<std::uint8_t>(0x02 + i);
+        input.key_events = {{0x1d, true, false}, {0x2a, true, false}, {code, true, false},
+                            {0x2a, false, false}, {0x1d, false, false}, {code, false, false}};
+        events = actions.process_keys(input, true);
+        REQUIRE(events.size() == 2);
+        const auto& press = events.front();
+        CHECK(press.command == wheel + i + 1);
+        CHECK(press.down);
+        CHECK(press.key == game::KeyCombo{code, true, true});
+        CHECK_FALSE(events.back().down);
+        CHECK(events.back().command == press.command);
+        CHECK(game::is_ping_command(press.command));
+        CHECK(game::command_category(press.command) == 0x2);
+    }
+}
+
+TEST_CASE("Beacon keys: saved bindings take priority over new defaults, explicit sharing survives reload") {
+    Config config;
+    config.set_int("KEYMAPPING_INVENTORY_2", 0x22);
+    config.set_int("KEYMAPPING_HOT1_2_1", 0x60000002);
+    constexpr int wheel = static_cast<int>(game::KeyCommand::PING_WHEEL);
+    constexpr int alert = static_cast<int>(game::KeyCommand::PING_ALERT);
+    game::KeyMap map;
+    map.load(config);
+    CHECK_FALSE(map.binding(wheel, 0).bound());
+    CHECK_FALSE(map.binding(alert, 0).bound());
+    CHECK(map.binding(static_cast<int>(game::KeyCommand::INVENTORY), 1).code == 0x22);
+    REQUIRE(map.bind(wheel, 0, {0x22}));
+    REQUIRE(map.bind(wheel, 1, {0x57, false, true}));
+    CHECK(std::ranges::binary_search(map.shared_combos(), 0x22));
+    map.save(config);
+    game::KeyMap restored;
+    restored.load(config);
+    CHECK(restored.binding(wheel, 0) == map.binding(wheel, 0));
+    CHECK(restored.binding(wheel, 1) == map.binding(wheel, 1));
+    CHECK_FALSE(restored.binding(alert, 0).bound());
+    restored.reset_defaults(false);
+    CHECK(restored.binding(wheel, 0).code == 0x22);
+    CHECK_FALSE(restored.binding(wheel, 1).bound());
+    CHECK(restored.binding(alert, 0).to_int() == 0x60000002);
+}
+
 TEST_CASE("UI visibility key: F10 remains available during keyboard capture without starting game actions") {
     test::ScratchDir dir("ui_visibility_key");
     Config config;

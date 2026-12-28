@@ -1609,8 +1609,10 @@ local function restoreKeyFilter()
   end
 end
 
-local function keyBindings()
-  local choices, selected = API.windows.ComboInfo(WINDOW, KEYS_FILTER)
+local function keyBindings(pings)
+  local list = pings and "PingAssignmentList" or KEYS_LIST
+  local choices, selected
+  if not pings then choices, selected = API.windows.ComboInfo(WINDOW, KEYS_FILTER) end
   local searchableRows
   if search ~= "" then
     -- Search all commands while the result list is shown, then return Controls to the player's filter.
@@ -1639,19 +1641,23 @@ local function keyBindings()
     end
     if ui.GetContentRegionAvail() >= 500 * U then ui.SameLine() end
   end
-  if ui.Button("Default Keys", 0, 0) then API.windows.Button(WINDOW, "OKP_DefaultKeysButton") end
-  local count = API.settings.KeyDiagnosticCount()
-  if count ~= diagnosticCount then
-    diagnosticCount, diagnosticLabel = count, "Diagnostics (" .. count .. ")"
+  if pings then
+    ui.TextWrapped("Select a key and press its replacement. Escape clears it. Red marks a shared key.")
+  else
+    if ui.Button("Default Keys", 0, 0) then API.windows.Button(WINDOW, "OKP_DefaultKeysButton") end
+    local count = API.settings.KeyDiagnosticCount()
+    if count ~= diagnosticCount then
+      diagnosticCount, diagnosticLabel = count, "Diagnostics (" .. count .. ")"
+    end
+    ui.SameLine()
+    if ui.Button(diagnosticLabel, 0, 0) then
+      API.windows.Show("KeyDiagnosticsWindow", true)
+      openedManager = true
+    end
+    tip(diagnosticHelp)
+    ui.TextDisabled("Click a key, then press its replacement. Escape clears it. Red keys are shared.")
   end
-  ui.SameLine()
-  if ui.Button(diagnosticLabel, 0, 0) then
-    API.windows.Show("KeyDiagnosticsWindow", true)
-    openedManager = true
-  end
-  tip(diagnosticHelp)
-  ui.TextDisabled("Click a key, then press its replacement. Escape clears it. Red keys are shared.")
-  local rows = searchableRows and #searchableRows or API.windows.ListInfo(WINDOW, KEYS_LIST)
+  local rows = searchableRows and #searchableRows or API.windows.ListInfo(WINDOW, list)
   if not rows then return end
   local availW, availH = ui.GetContentRegionAvail()
   local keyWidth = math.min(120 * U, availW * 0.25)
@@ -1672,7 +1678,7 @@ local function keyBindings()
         local kc = texts.colors and texts.colors[c]
         if kc then ui.PushStyleColor(ui.Col.Text, kc[1], kc[2], kc[3], 1) end
         if ui.Selectable((t ~= "" and t or "-") .. "##" .. r .. "_" .. c, false) then
-          API.windows.ListClick(WINDOW, KEYS_LIST, r, "left", c - 1)
+          API.windows.ListClick(WINDOW, list, r, "left", c - 1)
         end
         if kc then ui.PopStyleColor() end
         if kc and ui.IsItemHovered() then showTip("This key is bound to another command too.") end
@@ -1688,7 +1694,7 @@ local function keyBindings()
         ui.TableNextRow()
         ui.TableNextColumn()
         local _, rowY = ui.GetCursorScreenPos()
-        local texts = rowY + lineH >= viewY and rowY <= viewY + viewH and API.windows.ListRow(WINDOW, KEYS_LIST, r)
+        local texts = rowY + lineH >= viewY and rowY <= viewY + viewH and API.windows.ListRow(WINDOW, list, r)
         if not texts then
           ui.Dummy(0, lineH)
         else
@@ -1707,6 +1713,22 @@ local function keyBindings()
     end
     ui.EndTable()
   end
+end
+
+local pingAudiences = { "Group", "Raid" }
+local function pingRadius(v) return v .. " px" end
+local function pingSettings()
+  check("ping_enabled", "Enable pings", "Show and send Beacon pings for this character.")
+  combo("ping_raid", "Send to", pingAudiences, "Choose your group or raid for outgoing pings.")
+  check("ping_mute", "Mute ping sounds", "Keep the visual markers without playing a sound.")
+  check("ping_hide_bar", "Hide quick controls", "Keep keyboard shortcuts available with the ping bar hidden.")
+  slider("ping_radius", "Wheel radius", 64, 120, pingRadius, "Size of the ping wheel in pixels. The default is 82.")
+end
+
+local function pingsPage()
+  section("Beacon pings", pingSettings)
+  -- Controls already includes these commands in a global search.
+  if search == "" then keyBindings(true) end
 end
 
 local function controlsTab()
@@ -2180,6 +2202,8 @@ local PAGES = {
   { "Gameplay", "General", function() drawSections(generalTab, CHARACTER_SECTIONS) end, group = "In Game",
     help = "Character, combat, loot and interactions" },
   { "Chat & Social", "Chat", chatPage, help = "Message filters, colors, privacy and mail" },
+  { "Pings", "Pings", pingsPage,
+    help = "Point at a player, NPC or the ground. Tap the wheel key for Alert, or hold it, flick and release. The default key is G." },
   { "Files & Cache", "Advanced", function() gameFiles() advancedTab() end, group = "System",
     help = "Game files and shared asset memory" },
   { "Addons", "Plugins", addonsPage, help = "Settings and sections supplied by active add-ons" },
@@ -2241,6 +2265,7 @@ local function pages()
   local want = API.windows.TabPage(WINDOW, "OPTW_OptionsSubwindows")
   if want and want >= 0 then API.windows.SetTabPage(WINDOW, "OPTW_OptionsSubwindows", -1) end
   if want == 4 then navigate(PAGE_BY_SECTION.Chat) chatView = 1 end
+  if want == 100 then navigate(PAGE_BY_SECTION.Pings) end
   local io = ui.GetIO()
   if io.ctrl and ui.IsWindowFocused(3) and ui.IsKeyPressed(ui.Key.K) then ui.SetKeyboardFocusHere() end
   ui.SetNextItemWidth(-1)

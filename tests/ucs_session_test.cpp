@@ -738,6 +738,161 @@ TEST_CASE("UCS add-ons: two stock UCS sessions exchange a request and reply acro
     CHECK(second.rig->chat().empty());
 }
 
+TEST_CASE("UCS native pings: stock wire format, quiet delivery and ignore without any plugin host") {
+    auto config = MockConfig::standard();
+    config.send_chat_server = true;
+    Rig rig(std::move(config));
+    auto& conn = rig.conn;
+    auto& peer = rig.server.ucs;
+    auto& sent = rig.server.ucs_log;
+    REQUIRE(rig.to_zone());
+    REQUIRE(rig.until([&] { return !sent.empty(); }));
+    CHECK(conn.send_ping("orphan") == "idle");
+    conn.set_ping_channel("BeaconGOne,General");
+    CHECK(conn.ping_status() == "idle");
+    conn.set_ping_channel("BeaconGOne");
+    CHECK(conn.ping_status() == "offline");
+    peer.send_reliable(mailbox_reply("SOE.EQ.mock.Gennro", 1));
+    REQUIRE(rig.until([&] { return sent.size() >= 3; }));
+    CHECK(sent[2].data == strings(0x02, {"", "join BeaconGOne"}).data);
+    CHECK(conn.send_ping("early") == "joining");
+    rig.chat();
+    peer.send_reliable(strings(0x02, {"Beacongone"}));
+    peer.send_reliable(strings(0x03, {"", "", "Channels: 1=Beacongone(1)"}));
+    REQUIRE(rig.until([&] { return conn.ping_status() == "ready"; }));
+    CHECK(conn.send_ping("bad\ntext") == "invalid payload");
+    REQUIRE(conn.send_ping("1 0 2 0 7 0 0 2 1.00 2.00 3.00").empty());
+    REQUIRE(rig.until([&] { return sent.size() >= 4; }));
+    CHECK(sent[3].data == strings(0x02, {"", "#BeaconGOne [HS1:beacon.ping] 1 0 2 0 7 0 0 2 1.00 2.00 3.00"}).data);
+
+    auto ping = [&](std::string_view from, std::string_view text) {
+        peer.send_reliable(strings(0x03, {"beacongone", from, text, "SPAM:0:"}));
+    };
+    ping("mock.Gennro", "[HS1:beacon.ping] echo");
+    ping("other.Lyra", "[HS1:beacon.ping] other world");
+    ping("mock.Lyra", "[HS1:other] unrelated");
+    ping("mock.Lyra", "[HS1:beacon.ping] queued");
+    auto ignored = strings(0x15, {"SOE.EQ.mock.LYRA"});
+    ignored.data.insert(ignored.data.begin(), std::byte{0});
+    peer.send_reliable(ignored);
+    ping("mock.Lyra", "[HS1:beacon.ping] ignored");
+    ping("SOE.EQ.mock.Kael", "[HS1:beacon.ping] 1 0 2 0 87 87 0 3 4.00 5.00 6.00");
+    ping("mock.Kael", "[HS1:beacon.ping] 1 0 2 0 87 87 0 3 4.00 5.00 6.00"); // adjacent duplicate
+    peer.send_reliable(strings(0x03, {"", "", "sync"}));
+    std::vector<ChatEvent> lines;
+    REQUIRE(rig.until([&] {
+        for (auto& line : rig.chat()) lines.push_back(std::move(line));
+        return has_line(lines, "sync");
+    }));
+    CHECK(lines.size() == 1);
+    CHECK(conn.is_ignored("Lyra"));
+    conn.set_ping_channel("BEACONGONE"); // same selection on the next frame retains the inbox
+    const auto received = conn.poll_ping();
+    REQUIRE(received);
+    CHECK(received->sender == "Kael");
+    CHECK(received->payload == "1 0 2 0 87 87 0 3 4.00 5.00 6.00");
+    CHECK_FALSE(conn.poll_ping());
+
+    // Ordinary group and raid callouts still use the game's ignore rules.
+    rig.server.chat("Lyra", 2, "ignored party");
+    rig.server.chat("Lyra", 15, "ignored raid");
+    rig.server.chat("Kael", 2, "ordinary");
+    lines.clear();
+    REQUIRE(rig.until([&] {
+        for (auto& line : rig.chat()) lines.push_back(std::move(line));
+        return has_line(lines, "GROUP Kael: ordinary");
+    }));
+    CHECK(lines.size() == 1);
+    conn.set_ping_channel({});
+    REQUIRE(rig.until([&] { return sent.size() >= 5; }));
+    CHECK(sent[4].data == strings(0x02, {"", "leave BeaconGOne"}).data);
+    CHECK(conn.ping_status() == "idle");
+}
+
+TEST_CASE("UCS native pings: readable group and raid copies honor ignore without hiding ordinary GM speech") {
+    auto config = MockConfig::standard();
+    config.send_chat_server = true;
+    auto gm = make_spawn("Lyra", 88, 0, 1, -288.0f, -142.0f, 3.5f);
+    gm.gm = true;
+    config.zones.at(2).spawns.push_back(gm);
+    Rig rig(std::move(config));
+    std::ofstream(rig.dir.path() / "eqstr_us.txt", std::ios::app) << "5112 RAID %1%2: %3\n";
+    rig.conn.reload_game_files();
+    REQUIRE(rig.to_zone());
+    REQUIRE(rig.until([&] { return !rig.server.ucs_log.empty(); }));
+    rig.server.ucs.send_reliable(mailbox_reply("SOE.EQ.mock.Gennro", 1));
+    for (const auto* name : {"SOE.EQ.mock.LYRA", "SOE.EQ.mock.Kael"}) {
+        auto ignored = strings(0x15, {name});
+        ignored.data.insert(ignored.data.begin(), std::byte{0});
+        rig.server.ucs.send_reliable(ignored);
+    }
+    REQUIRE(rig.until([&] { return rig.conn.is_ignored("Lyra") && rig.conn.is_ignored("Kael"); }));
+    rig.chat();
+    for (const auto* name : {"Lyra", "Kael", "Mira"}) {
+        rig.server.chat(name, 2, "[PING] Low mana");
+        rig.server.chat(name, 15, "[PING] Regroup");
+    }
+    rig.server.chat("Lyra", 2, "ordinary message");
+    rig.server.chat("Lyra", 15, "raid announcement");
+    std::vector<ChatEvent> lines;
+    REQUIRE(rig.until([&] {
+        for (auto& line : rig.chat()) lines.push_back(std::move(line));
+        return has_line(lines, "RAID Lyra: raid announcement");
+    }));
+    CHECK(lines.size() == 4);
+    CHECK(has_line(lines, "GROUP Mira: [PING] Low mana"));
+    CHECK(has_line(lines, "RAID Mira: [PING] Regroup"));
+    CHECK(has_line(lines, "GROUP Lyra: ordinary message"));
+}
+
+TEST_CASE("UCS native pings: independent subscription shares one room and send budget with add-ons") {
+    plugin::Hooks hooks;
+    auto options = quick_options();
+    options.hooks = &hooks;
+    auto config = MockConfig::standard();
+    config.send_chat_server = true;
+    Rig rig(std::move(config), options);
+    auto& conn = rig.conn;
+    auto& peer = rig.server.ucs;
+    auto& sent = rig.server.ucs_log;
+    REQUIRE(rig.to_zone());
+    REQUIRE(rig.until([&] { return !sent.empty(); }));
+    const auto owner = hooks.new_owner("beacon");
+    int deliveries = 0;
+    hooks.on_ucs(owner, [&](auto, auto, auto) { ++deliveries; }, "BeaconROne");
+    conn.set_ping_channel("BeaconROne");
+    conn.set_addon_ucs_settings({1});
+    peer.send_reliable(mailbox_reply("SOE.EQ.mock.Gennro", 1));
+    REQUIRE(rig.until([&] { return sent.size() >= 3; }));
+    CHECK(sent[2].data == strings(0x02, {"", "join BeaconROne"}).data);
+    peer.send_reliable(strings(0x02, {"BeaconROne"}));
+    REQUIRE(rig.until([&] { return conn.ping_status() == "ready"; }));
+    peer.send_reliable(strings(0x03, {"BeaconROne", "mock.Kael", "[HS1:beacon.ping] ping"}));
+    REQUIRE(rig.until([&] { return deliveries == 1; }));
+    SUBCASE("removing the add-on cannot unregister the native listener") {
+        hooks.remove(owner);
+        REQUIRE(conn.ucs_send("other", "first", "BeaconROne").empty());
+        CHECK(conn.send_ping("second") == "rate limited");
+        REQUIRE(conn.poll_ping());
+        REQUIRE(rig.until([&] { return sent.size() >= 4; }));
+        CHECK(sent[3].data == strings(0x02, {"", "#BeaconROne [HS1:other] first"}).data);
+        conn.set_addon_ucs_settings({0});
+        CHECK(conn.ping_status() == "disabled");
+    }
+    SUBCASE("disabling native pings leaves the add-on active and discards pending messages") {
+        REQUIRE(conn.send_ping("first").empty());
+        conn.set_ping_channel({});
+        CHECK_FALSE(conn.poll_ping());
+        CHECK(conn.ucs_send("other", "second", "BeaconROne") == "rate limited");
+        peer.send_reliable(strings(0x03, {"BeaconROne", "mock.Kael", "[HS1:beacon.ping] later"}));
+        REQUIRE(rig.until([&] { return deliveries == 2; }));
+        CHECK_FALSE(conn.poll_ping());
+        hooks.remove(owner);
+    }
+    REQUIRE(rig.until([&] { return sent.size() >= 5; }));
+    CHECK(sent[4].data == strings(0x02, {"", "leave BeaconROne"}).data);
+}
+
 TEST_CASE("UCS add-ons: the player's setting controls automatic membership, delivery and the shared send limit") {
     ManualClock clock;
     clock.hold();

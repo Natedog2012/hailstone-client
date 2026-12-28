@@ -486,6 +486,7 @@ void GameConnection::start(const WorldTicket& ticket) {
         handle_chat_server_event(event);
     }
     chat_server_.reset();
+    ping_channel_.clear();
     addon_ucs_ = {};
     addon_ucs_sends_ = {};
     chat_server_info_.reset();

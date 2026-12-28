@@ -564,6 +564,8 @@ std::size_t Automation::retry_required_addons() {
     return plugins + impl_->scripts->retry_required_addons();
 }
 
+bool Automation::legacy_beacon_active() const { return impl_->plugins && impl_->plugins->legacy_beacon_active(); }
+
 bool Automation::required_addons_ready(std::string* problem) const {
     if (problem) problem->clear();
     if (!impl_->plugins->required_addons_ready(problem)) return false;

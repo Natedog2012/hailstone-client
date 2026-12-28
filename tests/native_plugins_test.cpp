@@ -1397,6 +1397,87 @@ TEST_CASE("native plugins: AddCommand needs 'commands'") {
     CHECK(denied);
 }
 
+TEST_CASE("native plugins: built-in Beacon replaces only the optional player copy") {
+    Host h;
+    fs::path beacon = h.plugin_dir / "BeAcOn";
+    beacon.replace_extension(h.file.extension());
+    fs::rename(h.file, beacon); // the example library in this test's scratch directory
+    h.file = beacon;
+    h.approve(plugin::kCapAll);
+    const auto original = h.hash();
+    plugin::Ceiling entry{plugin::FileKind::Plugin, original, plugin::kCapAll, "beacon",
+                          "fryguy503/hailstone-beacon@v0.2.3", true, true, h.file};
+    h.policy.set_ceilings({entry});
+    REQUIRE(h.hooks.add_command(plugin::Hooks::kClient, "/beacon", [](std::string_view) {}));
+    SUBCASE("a host without the native command still loads the plugin") {
+        h.hooks.remove_command(plugin::Hooks::kClient, "/beacon");
+        h.plugins->policy_changed({"beacon"});
+        CHECK(h.plugins->loaded("beacon"));
+        CHECK_FALSE(h.plugins->legacy_beacon_active());
+    }
+    SUBCASE("managed autoload is quiet, a manual load explains the built-in command") {
+        const auto before = h.printed.size();
+        h.plugins->policy_changed({"beacon"});
+        CHECK_FALSE(h.plugins->loaded("beacon"));
+        CHECK_FALSE(h.plugins->legacy_beacon_active());
+        CHECK(h.printed.size() == before);
+        std::string why;
+        CHECK_FALSE(h.plugins->load("BEACON", &why));
+        CHECK(why.find("built into Hailstone") != std::string::npos);
+        CHECK(why.find("/beacon") != std::string::npos);
+        CHECK(h.printed_line("[Plugin] " + why));
+        CHECK(h.plugins->has_plugin("beacon"));
+        CHECK(h.hash() == original);
+    }
+    SUBCASE("a manual installation with wildcard autoload also yields to the native command") {
+        h.policy.set_ceilings({});
+        h.plugins->policy_changed({"*"});
+        CHECK_FALSE(h.plugins->loaded("beacon"));
+        CHECK(h.hash() == original);
+    }
+    SUBCASE("the same name from another managed source is unrelated") {
+        entry.addon_source = "another/beacon";
+        h.policy.set_ceilings({entry});
+        h.plugins->policy_changed({"*"});
+        CHECK(h.plugins->loaded("beacon"));
+        CHECK_FALSE(h.plugins->legacy_beacon_active());
+        h.server_plugin();
+        h.plugins->policy_changed({});
+        CHECK(h.plugins->loaded("beacon"));
+        CHECK_FALSE(h.plugins->legacy_beacon_active());
+    }
+    SUBCASE("the server's own library still loads") {
+        h.server_plugin();
+        h.plugins->policy_changed({});
+        CHECK(h.plugins->loaded("beacon"));
+        CHECK(h.plugins->legacy_beacon_active());
+        h.plugins->unload_all();
+        CHECK_FALSE(h.plugins->legacy_beacon_active());
+    }
+    SUBCASE("a server requirement still needs consent and retires only when no longer required") {
+        const fs::path profile = h.world.dir / "servers" / "required";
+        fs::create_directories(profile / "plugins");
+        h.plugins->set_server_dir(profile / "plugins");
+        auto rules = plugin::parse_server_cfg("[plugins]\nplayer = on\n[addons]\nenforce = on\n"
+                                              "required = fryguy503/hailstone-beacon\n");
+        rules.dir = profile;
+        h.policy.set(rules);
+        h.plugins->policy_changed({});
+        REQUIRE(h.plugins->consent());
+        CHECK_FALSE(h.plugins->required_addons_ready());
+        CHECK_FALSE(h.plugins->legacy_beacon_active());
+        h.plugins->answer_consent(true);
+        REQUIRE(h.plugins->loaded("beacon"));
+        CHECK(h.plugins->required_addons_ready());
+        CHECK(h.plugins->legacy_beacon_active());
+        h.approve(plugin::kCapAll);
+        h.plugins->policy_changed({"*"});
+        CHECK_FALSE(h.plugins->loaded("beacon"));
+        CHECK_FALSE(h.plugins->legacy_beacon_active());
+        CHECK(h.hash() == original);
+    }
+}
+
 TEST_CASE("native plugins: the server's own load by themselves and stay; an edited copy is the player's") {
     Host h;
     h.server_plugin();

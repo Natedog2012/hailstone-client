@@ -16,6 +16,11 @@ Players install them with the add-on manager on the login screen (docs/addons.md
 more than the capabilities its manifest declares. docs/scripting-reference.md lists every TLO, member, function, hook
 and struct; this page gives the rules.
 
+[Beacon pings](dev-ui.md) are built in. A client that owns `/beacon` skips the optional player copy of
+`fryguy503/hailstone-beacon` or a manually installed `beacon` library. Its files stay on disk. A different
+recorded source keeps its own identity. If the server supplies or requires Beacon, its active plugin takes
+over the controls so a single gesture cannot send twice.
+
 #### Where plugins and scripts keep their files
 
 The folders are in the Hailstone folder (`docs/layout.md`).

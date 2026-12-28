@@ -181,6 +181,12 @@ Short entries stay on one line.
 
 ## Social and friends
 
+- **Native ping relay.** `server`
+  - Unknown: whether the server will accept the proposed OP_HailstonePing allocation, capability and framing.
+  - Now: Hailstone exchanges Beacon v1 messages over UCS only. The proposed opcode and bit are inactive.
+  - Settle: agree on the server contract and test negotiated delivery, sender attribution, roster filtering and
+    fallback against an in-process peer before advertising the capability.
+
 - **`/who friends`.** `player`
   - Sends OP_FriendsWho built as Who_BuildAndSendRequest builds it (confirmed), and shows the server's ordinary who response.
   - Tested only against stock EQEmu's response as read from its source: online, anonymous and roleplaying friends shown, offline friends left out.

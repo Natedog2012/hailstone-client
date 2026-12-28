@@ -94,6 +94,11 @@ enum class ClientOption : std::uint8_t {
     HideCorpses,             // Hailstone HideCorpses (/hidecorpses, kept per character)
     ShowExtendedSpellData,   // Hailstone ShowExtendedSpellData (per character, on by default): Spell Info and the books'
                              // details add recovery, recast, range, effect slots and messages (game/spell_display.h)
+    PingEnabled,             // Beacon pings, per character
+    PingMute,
+    PingHideBar,
+    PingRadius,              // the wheel's radius in pixels
+    PingRaid,                // default audience: 0 group, 1 raid
     Count
 };
 

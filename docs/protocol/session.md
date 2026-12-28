@@ -225,6 +225,28 @@ Events accepted after login are delivered before the Disconnected event; late re
 
 Checked: `CEverQuest::ChatServerGiveTime` @0x5382d0.
 
+#### Beacon group and raid pings
+
+This Hailstone extension interoperates with Beacon 0.2.3. A group or raid call produces a readable
+`[PING]` line on channel 2 or 15. Marker data travels separately as `[HS1:beacon.ping]` on the quietly
+managed UCS channel `BeaconG<group leader>` or, while raided, `BeaconR<raid leader>`. The selected audience
+is still checked per call. Quiet channels are ordinary UCS channels and offer no privacy guarantee.
+The per-server Add-on UCS setting, shared send allowance, channel slots and server chat policy apply.
+If UCS is disabled, full, unavailable or throttled, only the readable call goes out. Nothing retries it.
+
+The v1 body uses space-separated ASCII fields in this order. Version 1, scope (0 group or 1 raid), zone ID,
+instance ID, sender spawn ID, actor ID (0 for a point), NPC tag (0 for players and points), kind (0 through
+5 clockwise from Alert, 6 clears a camp), Y, X and Z. Coordinates have two decimal places. The receiver
+matches the UCS sender to an in-zone player on the chosen roster, checks the zone and instance, and rejects
+self echoes, ignored senders, invalid targets and malformed data. Actor marks follow the local spawn until
+despawn or identity change. An unresolved NPC initially shows its last known position. Its ID and tag (raw
+name, race and class) must match before it can be followed. A local incarnation never travels over the wire.
+
+`GameConnection::send_ping` and `poll_ping` isolate the transport. The client provisionally reserves
+`OP_HailstonePing` (`0x1447`) and capability bit 5 in `net/ping_transport.h`. The hello omits that bit.
+No opcode handler or send is active. A future server relay must negotiate support, attribute the sender and
+route to the correct roster before it can replace UCS. See [known gaps](../unknowns.md).
+
 #### KeepAlive
 
 Once nothing has been sent for the keepalive delay (Params 0xe), `00 06` goes out at once, encoded with its CRC but bypassing the multi-buffer. EQEmu recognises it before the CRC check, counts it as traffic (`m_last_recv`), and sends its own after 9 s of silence.

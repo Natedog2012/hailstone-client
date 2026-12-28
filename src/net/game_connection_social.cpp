@@ -30,6 +30,7 @@
 #include "net/chat_server.h"
 #include "net/group_packets.h"
 #include "net/game_connection.h"
+#include "net/ping_transport.h"
 #include "core/process_serial.h"
 #include "plugin/hooks.h"
 #include "net/notice_packets.h"
@@ -177,6 +178,7 @@ bool GameConnection::other_deity_team(const game::Spawn& s) const {
 }
 
 void GameConnection::reset_social_for_zone() {
+    set_ping_channel({});
     social_.follow_id = 0;
     enhanced_follow_.reset();
     if (follow_generation_ != std::numeric_limits<std::uint64_t>::max()) ++follow_generation_;
@@ -1185,6 +1187,9 @@ void GameConnection::handle_channel_message(const ChannelMessage& m) {
     f.sender_ignored = std::any_of(social_.ignored.begin(), social_.ignored.end(),
                                    [&](const std::string& ig) { return iequals(after_last_dot(ig), m.sender); });
     if (!game::chat_line_shown(f, chat_filters_)) return;
+    // Hailstone extension: readable ping copies honor the same ignore list as their UCS markers.
+    // RoF2 normally exempts GM speech. Keep that exemption for everything except these party and raid copies.
+    if (f.sender_ignored && (m.channel == 2 || m.channel == 15) && m.message.starts_with("[PING] ")) return;
     if (m.channel == 20) {
         // the chat server's text as it is, in the colour the packet gives (ChatMessage +0xa4)
         // (Hailstone: "<name> tells <channel>:<n>, '...'" keeps its speaker, for the modern chat's name links)
@@ -2681,6 +2686,37 @@ void GameConnection::ignore_command(const std::string& args) {
     if (!chat_server_->send_command("ignoreplayer " + who)) system(4529);
 }
 
+// Beacon's UCS topic and payload are shared with the add-on. Each listener owns its selection
+// independently, including when the player or another listener already holds the same room.
+void GameConnection::set_ping_channel(std::string_view channel) {
+    if (!ucs_channel_ok(channel)) channel = {};
+    if (iequals(ping_channel_, channel)) return;
+    ping_channel_ = channel;
+    addon_ucs_.pings.clear();
+}
+
+std::string_view GameConnection::ping_status() const {
+    if (ping_channel_.empty()) return "idle";
+    return ucs_status(ping_channel_);
+}
+
+std::string_view GameConnection::send_ping(std::string_view payload) {
+    if (ping_channel_.empty()) return "idle";
+    return ucs_send(kPingTopic, payload, ping_channel_);
+}
+
+std::optional<GameConnection::PingMessage> GameConnection::poll_ping() {
+    auto& inbox = addon_ucs_.pings;
+    if (!inbox.empty() && ping_status() != "ready") inbox.clear();
+    while (!inbox.empty()) {
+        auto ping = std::move(inbox.front());
+        inbox.pop_front();
+        // /ignore can change after the message arrived but before the next frame draws it.
+        if (!is_ignored(ping.sender)) return ping;
+    }
+    return std::nullopt;
+}
+
 // Hailstone extension. Preserve the real UCS slot numbers, including when another channel
 // leaves. Sending by name (#name) keeps an in-flight renumbering from changing the audience.
 bool GameConnection::addon_ucs_joined(std::string_view channel) const {
@@ -2689,7 +2725,9 @@ bool GameConnection::addon_ucs_joined(std::string_view channel) const {
 }
 
 bool GameConnection::addon_ucs_selected(std::string_view channel, bool automatic) const {
-    if (!options_.hooks || !server_command_allowed("/join") || !server_command_allowed("/chat")) return false;
+    if (!server_command_allowed("/join") || !server_command_allowed("/chat")) return false;
+    if (!ping_channel_.empty() && iequals(channel, ping_channel_)) return true;
+    if (!options_.hooks) return false;
     for (const auto& route : options_.hooks->ucs_routes()) {
         if (automatic && route.joined_only) continue;
         if (iequals(channel, plugin::Hooks::ucs_channel_name(route.channel))) return true;
@@ -2754,7 +2792,8 @@ void GameConnection::addon_ucs_list(std::string_view list) {
 void GameConnection::update_addon_ucs() {
     if (!chat_server_connected() || !in_zone_before_exit()) return;
     auto& u = addon_ucs_;
-    const bool enabled = addon_ucs_settings_.limit() != 0 && options_.hooks && options_.hooks->has_ucs_hooks();
+    const bool enabled = addon_ucs_settings_.limit() != 0 &&
+                         (!ping_channel_.empty() || (options_.hooks && options_.hooks->has_ucs_hooks()));
     if (u.rooms.empty() && !enabled) return;
     const auto now = session_now_ms();
     using State = AddonUcs::Room::State;
@@ -2773,17 +2812,21 @@ void GameConnection::update_addon_ucs() {
         !server_command_allowed("/join") || !server_command_allowed("/chat")) return;
     // A shared selection owns one membership until its last automatic listener goes away.
     // Never request a channel the player already holds or evict another one to make space.
-    for (const auto& route : options_.hooks->ucs_routes()) {
-        if (route.joined_only) continue;
-        const auto name = plugin::Hooks::ucs_channel_name(route.channel);
+    const auto try_join = [&](std::string_view name) {
         if (!ucs_channel_ok(name) || addon_ucs_joined(name) ||
-            std::any_of(u.rooms.begin(), u.rooms.end(), [&](const auto& r) { return iequals(name, r.name); })) continue;
+            std::any_of(u.rooms.begin(), u.rooms.end(), [&](const auto& r) { return iequals(name, r.name); })) return false;
         if (chat_server_->send_command(std::format("join {}", name))) {
             u.rooms.push_back({std::string(name), State::Joining, now + 10000});
         }
         u.next_join = now + 1000;
-        break;
+        return true;
+    };
+    if (options_.hooks) {
+        for (const auto& route : options_.hooks->ucs_routes()) {
+            if (!route.joined_only && try_join(plugin::Hooks::ucs_channel_name(route.channel))) return;
+        }
     }
+    if (!ping_channel_.empty()) try_join(ping_channel_);
 }
 
 std::string_view GameConnection::ucs_send(std::string_view topic, std::string_view payload,
@@ -2793,7 +2836,7 @@ std::string_view GameConnection::ucs_send(std::string_view topic, std::string_vi
     const auto status = ucs_status(channel, joined_only);
     if (status != "ready") return status;
     if (chat_blocked_) return "chat blocked";
-    // Shared across scripts and plugins. No delayed sending after a zone change, policy change or unload.
+    // Shared across scripts, plugins and native pings. Never defer a send beyond a zone or policy change.
     const auto now = session_now_ms();
     int limit = addon_ucs_settings_.limit();
     if (addon_ucs_settings_.accepts_override()) {
@@ -2845,7 +2888,12 @@ bool GameConnection::receive_addon_ucs(const ChatServerEvent& e) {
     }
     if (addon_ucs_.received < 64) {
         ++addon_ucs_.received;
-        options_.hooks->ucs(name, topic, payload, e.channel);
+        // Bound work for a stalled consumer, even when the UCS session keeps draining.
+        auto& inbox = addon_ucs_.pings;
+        if (topic == kPingTopic && iequals(e.channel, ping_channel_) && inbox.size() < 32 &&
+            (inbox.empty() || !iequals(inbox.back().sender, name) || inbox.back().payload != payload))
+            inbox.push_back({std::string(name), std::string(payload)});
+        if (options_.hooks) options_.hooks->ucs(name, topic, payload, e.channel);
     }
     return true;
 }
@@ -2865,6 +2913,9 @@ void GameConnection::update_chat_server() {
                 chat_options.session.clock = options_.session.clock;
                 chat_server_ = std::make_unique<ChatServer>(std::move(chat_options));
             }
+            // A replaced endpoint drops its queued disconnect event. Its memberships and
+            // undelivered pings expire here too. Keep the desired routes and send limit.
+            addon_ucs_ = {};
             chat_server_->connect(info);
             autojoined_ = false;
         }
