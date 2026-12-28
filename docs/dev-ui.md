@@ -1157,6 +1157,14 @@ The main button's cascade menu keeps the game's rows and commands, laid out by `
 
 #### The Options window
 
+Choose **Graphics & Display → Camera Obstruction Fading** in Modern or **Camera** in Gamepad to change which
+models fade when they block your view. Your equipment and your character up close can fade by default.
+Mounts stay solid. The switches for group and raid members and for friendly pets and mercenaries start off.
+In first person, only those two switches affect which models can fade. The isometric camera keeps its
+own controls. **Minimum Opacity** sets how visible a fully faded model remains (5–80%, initially 15%). Switching
+fading off keeps these choices. Changes apply immediately and are saved per character. Settings Profiles lists
+them under **Graphics**. See [camera fading options](ui-api.md#camera-fading-options) for the keys.
+
 Modern's **Graphics & Display** and Gamepad's **Display** control [Streamer Mode](graphics.md#streamer-mode-vulkan-only).
 The main Vulkan client reports `streamer_supported` as 1. Only then are `streamer_mode`, `streamer_vitals`,
 `streamer_fps` and `streamer_resolution` available. The first two are switches. The last two use indices

@@ -2027,6 +2027,11 @@ TEST_CASE("UI packs: Options changes the Find trail style, Tab targeting and res
                 end
                 ui.SliderInt = function(label, value, low, high, fmt)
                     local newValue, changed = slider(label, value, low, high, fmt)
+                    if label == "##camera_fade_minimum" then
+                        assert(low == 5 and high == 80)
+                        local _, y0, x1, y1 = ui.GetItemRect()
+                        widgets["Minimum opacity"] = { x1 - 3, (y0 + y1) / 2 }
+                    end
                     if label == "##ui_refresh_fps" then
                         local x0, y0, x1, y1 = ui.GetItemRect()
                         widgets["refresh minimum"] = { x0 + 3, (y0 + y1) / 2 }
@@ -2058,6 +2063,8 @@ TEST_CASE("UI packs: Options changes the Find trail style, Tab targeting and res
                 ui.Checkbox = function(label, ...)
                     local value, changed = checkbox(label, ...)
                     if label == "##show_invis_undead" then record("Bracket Invis vs. Undead")
+                    elseif label == "##camera_fade_enabled" then record("Camera obstruction fading")
+                    elseif label == "##camera_fade_allies" then record("Fade group and raid members")
                     elseif label == "##streamer_mode" then record("Stream window")
                     elseif label == "##streamer_vitals" then record("Stream vitals")
                     elseif label == "##tab_target_through_walls" then record("Target through walls and doors")
@@ -2078,6 +2085,8 @@ TEST_CASE("UI packs: Options changes the Find trail style, Tab targeting and res
                     if label == "Streamer mode (Vulkan only)" then key = "Stream window" end
                     if label == "Show vitals on stream" then key = "Stream vitals" end
                     if key or label == "Display" or label == "Interface" or label == "Find trail" or label == "Bracket Invis vs. Undead"
+                        or label == "Camera" or label == "Camera obstruction fading"
+                        or label == "Fade group and raid members" or label == "Minimum opacity"
                         or label == "UI Refresh Rate"
                         or label == "Target through walls and doors" or label == "Target off-screen" then
                         local x, y = ...
@@ -2276,6 +2285,23 @@ TEST_CASE("UI packs: Options changes the Find trail style, Tab targeting and res
             }
             click(point("Stream window"));
             CHECK(changes["streamer_mode"] == std::vector<int>{1, 0});
+
+            settings["camera_fade_enabled"] = 1;
+            settings["camera_fade_allies"] = 0;
+            settings["camera_fade_minimum"] = 15;
+            if (modern) {
+                REQUIRE(luaL_dostring(L, "optionSearch = 'camera obstruction fading'") == LUA_OK);
+                s.frames(3);
+            } else {
+                click(point("Camera"));
+            }
+            click(point("Fade group and raid members"));
+            CHECK(settings.at("camera_fade_allies") == 1);
+            click(point("Minimum opacity"));
+            CHECK(settings.at("camera_fade_minimum") == (modern ? 80 : 20));
+            click(point("Camera obstruction fading"));
+            CHECK(settings.at("camera_fade_enabled") == 0);
+            CHECK(settings.at("camera_fade_allies") == 1);
             CHECK(ImGui::FindWindowByName("UI errors") == nullptr);
         }
     }

@@ -831,7 +831,8 @@ The experimental texture broker (docs/graphics.md "Shared GPU textures", docs/re
     the actor's scale was not read. The client applies that scale once, through the root actor's GetScaleFactor (taken
     as the spawn's model scale, +0x31c).
   - Opacity: the actor's GetAlpha (vtable +0x208, its point's +0xac / +0x80 getter) scales the particles' opacity; the
-    renderer fades no actor yet, so it is 1 in play.
+    actor's own alpha is 1 in play. Hailstone's [camera obstruction fading](graphics.md#camera-obstruction-fading)
+    is a separate multiplier for models and their attached effects. It leaves spell particles alone.
   - An actor's own emitters (CActor::vf126 @0x1003a950, the DLL's own caller of the creator) take the moddat.ini
     PESFactor of the point's actor.
   - Some equipment files name absent points or emitter definitions outside the installed actor table. The

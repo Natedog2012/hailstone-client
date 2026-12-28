@@ -1201,6 +1201,23 @@ The native editor owns the choices. Add-ons cannot read or apply them.
   `cancelCapture` also stops waiting for a key. `apply`, `revert` and `rescan` take no indices.
   Closing the window discards pending choices.
 
+## Camera fading options
+
+Use `hs.UI.settings.Option(name)` and `hs.UI.settings.SetOption(name, value)` to read and change the
+character's camera obstruction settings. A switch uses 1 for on and 0 for off.
+
+| Option | Default | What it controls |
+| --- | --- | --- |
+| `camera_fade_enabled` | 1 | Turns fading on or off while keeping the other choices. |
+| `camera_fade_equipment` | 1 | Your weapons, shield and attached helmet. |
+| `camera_fade_self` | 1 | Your character when the third-person camera gets close. |
+| `camera_fade_allies` | 0 | Other players in your group or raid. |
+| `camera_fade_pets` | 0 | Pets and mercenaries belonging to you or your group or raid. |
+| `camera_fade_minimum` | 15 | Minimum opacity, clamped to 5–80 percent. The player keeps 5 percentage points more and allies and companions keep 10 more. |
+
+Each option is saved under `camera.fade_*` in the character's `hailstone.ini`. For example,
+`camera_fade_equipment` sets `camera.fade_equipment`.
+
 ## Chat bubble settings
 
 UI API 1.19 adds `hs.UI.chat.BubbleSettings([revision[, into]])` and

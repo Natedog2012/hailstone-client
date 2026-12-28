@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Camera Obstruction Fading clears your view when the camera backs into your character, weapon, shield or attached helmet. You can also fade group and raid members and their companions. Mounts stay fully visible. Find it in Options under Graphics & Display or Gamepad's Camera. Clicks now pass through your mount in first person or when self click-through is on.
 - Windows: starting many clients at once after installing or updating a plugin no longer leaves some of them without it ("cannot write ..."). One client now writes the shared copy in `cache/plugins` and the others use it.
 - Turn on **Breadcrumb trail** in the map window to see your last 30 seconds of travel as fading blue dots on the map and minimap. It starts off for each character.
 - An add-on can ask for a line in `InGame.cfg`, such as `/mono e3`, once you install it. Hailstone shows the line and asks where to add it: for every character, the picked server or one character, or not at all. It adds nothing that is there already. **Add to InGame.cfg...** in My add-ons asks again later, and Remove offers to take the line out. Add-on authors: the manifest's `ingame` record (`make_addon.py --ingame`).

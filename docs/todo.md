@@ -1354,6 +1354,7 @@ The lists below name only what is still missing (checked against the registered 
     forced.
 
 - [ ] **The 60 Hz game clock in a live session.** Checked live 2026-11-18: jumps, falls and fall damage the same at 30, 60, 144 and uncapped; turning; a stalled zone load. Open: /follow and camera smoothness at each rate, strafing feel.
+- [x] **Camera obstruction fading** (docs/graphics.md). Fade the player's body at close range and individual attachments in the way. Group, raid and companion fades are optional.
 - [ ] **The cameras 1..5 in a live session** (docs/mechanics.md "Cameras"). Each one's place, the wall sweep and sitting (the tether's bone 0) checked live 2026-11-18. Open: mouse look and the camera keys in each, doors, riding.
 - [x] **Knockout and drunkenness cameras.** Knockout selects overhead and restores the saved camera on recovery; drunkenness at 70 and above selects first person and widens the FOV.
   - Open: live acceptance, missile camera 8 and camera restore after zoning.
