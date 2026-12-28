@@ -1,7 +1,7 @@
 # Changelog
 
 ## Unreleased
-- **Find My Cursor** lets you enlarge the pointer, add a high-contrast outline and press a hotkey to find it. It starts off. Turn it on and change the default Ctrl+Shift+L shortcut in Settings at login or Options > Accessibility in game (Gamepad uses More options and Options > Interface).
+- **Find My Cursor** lets you enlarge the pointer, add a high-contrast outline and press a hotkey to find it. It starts off. Turn it on and change the default Ctrl+Shift+L shortcut in Settings at login or Options > Accessibility > Cursor in game (Gamepad uses More options and Options > Interface).
 - Windows: starting many clients at once after installing or updating a plugin no longer leaves some of them without it ("cannot write ..."). One client now writes the shared copy in `cache/plugins` and the others use it.
 - Turn on **Breadcrumb trail** in the map window to see your last 30 seconds of travel as fading blue dots on the map and minimap. It starts off for each character.
 - An add-on can ask for a line in `InGame.cfg`, such as `/mono e3`, once you install it. Hailstone shows the line and asks where to add it: for every character, the picked server or one character, or not at all. It adds nothing that is there already. **Add to InGame.cfg...** in My add-ons asks again later, and Remove offers to take the line out. Add-on authors: the manifest's `ingame` record (`make_addon.py --ingame`).

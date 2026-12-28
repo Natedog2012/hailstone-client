@@ -2917,7 +2917,7 @@ return tostring(fillOnRow('BuffWindow', '295fbd', buffRects[2])
     ImGui::DestroyContext(ctx);
 }
 
-TEST_CASE("Find my cursor: Modern shares Accessibility settings with the login card") {
+TEST_CASE("Find my cursor: Modern restores its own Accessibility tab and shares settings with login") {
     test::ScratchDir scratch("ui_pack_find_cursor");
     const auto dir = scratch.path();
     fs::create_directories(dir / "game");
@@ -2944,7 +2944,7 @@ TEST_CASE("Find my cursor: Modern shares Accessibility settings with the login c
         else if (name == "cursor_hotkey" && value == 0) hotkey = "Ctrl+Shift+L";
         else game::set_accessibility_option(options, name, value);
     };
-    REQUIRE(s.lua.set_setting("options.section", "Accessibility"));
+    REQUIRE(s.lua.set_setting("options.section", "Cursor"));
     auto* L = s.lua.state();
     REQUIRE(luaL_dostring(L, R"lua(
         local checkbox, slider, button, text = ui.Checkbox, ui.SliderInt, ui.Button, ui.TextWrapped
@@ -2955,6 +2955,7 @@ TEST_CASE("Find my cursor: Modern shares Accessibility settings with the login c
         end
         ui.Button = function(label, ...)
             local clicked = button(label, ...)
+            if label == press then press = nil return true end
             if press and label:match("##(.+)$") == press then press = nil return true end
             return clicked
         end
@@ -2974,7 +2975,17 @@ TEST_CASE("Find my cursor: Modern shares Accessibility settings with the login c
         hs.ShowWindow("OptionsWindow", true)
     )lua") == LUA_OK);
     s.frames(3);
-    REQUIRE(luaL_dostring(L, "assert(seenSize == nil); toggle = 'find_cursor'") == LUA_OK);
+    REQUIRE(luaL_dostring(L, "assert(seenText['Find My Cursor'] and not seenText['Con Labels'] and seenSize == nil);"
+                             "press = 'General##options-access'") == LUA_OK);
+    s.frames(2);
+    CHECK(s.lua.setting("options.section") == "Accessibility");
+    REQUIRE(luaL_dostring(L, "seenText = {}") == LUA_OK);
+    s.frames(1);
+    REQUIRE(luaL_dostring(L, "assert(seenText['Con Labels'] and not seenText['Find My Cursor']);"
+                             "press = 'Cursor##options-access'") == LUA_OK);
+    s.frames(2);
+    CHECK(s.lua.setting("options.section") == "Cursor");
+    REQUIRE(luaL_dostring(L, "assert(seenText['Find My Cursor']); toggle = 'find_cursor'") == LUA_OK);
     s.frames(2);
     REQUIRE(game::accessibility_option(options, "find_cursor") == 1);
     REQUIRE(luaL_dostring(L, "assert(seenSize == 150); resize = true; toggle = 'cursor_outline'") == LUA_OK);
@@ -3251,6 +3262,8 @@ TEST_CASE("UI packs (modern): Options global search edits settings and finds nat
         assert(not labels["Field of View"])
     )lua");
     CHECK(volume_writes == std::vector<int>{53});
+    search("find my cursor");
+    run(R"lua(assert(headings["Cursor"] and labels["Find My Cursor"] and not labels["Con Labels"]))lua");
     search("wood elf");
     run(R"lua(assert(labels["Wood Elf Male"] and labels["Wood Elf Female"]))lua");
     search("new models");

@@ -1262,9 +1262,10 @@ Tests: `tests/qol_options_test.cpp`, `tests/qol_policy_test.cpp`, `tests/map_fil
 Hailstone's own presentation options (not RoF2 rules), the player's and not a character's (`hailstone.ini`
 `accessibility.*`, a shared key: docs/layout.md). The defaults change nothing. `game/accessibility.h` holds them;
 the client puts them in force for the process (`game::set_accessibility`) and the UI layer when they load or change.
-Modern groups them under Options > Accessibility. General has Con Labels, Minimum Text Size, Screen Effects and Find My Cursor.
-Color Vision has the preset and its four independent cues. Gamepad keeps these under Options > Interface. The client's own ImGui
-screens read the same settings.
+Modern groups them under Options > Accessibility. General has Con Labels, Minimum Text Size and Screen Effects.
+Color Vision has the preset and its four independent cues. Cursor has Find My Cursor, Cursor Size, High-Contrast
+Outline and Cursor Hotkey. Options remembers the last tab and searches all three. Gamepad keeps these settings
+under Options > Interface. The client's own ImGui screens read the same settings.
 
 | Option (`hs.Option`) | Key | Values | What it does |
 | --- | --- | --- | --- |

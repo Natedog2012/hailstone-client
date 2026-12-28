@@ -474,9 +474,6 @@ local MIN_TEXT_SIZES = { 0, 10, 11, 12, 13, 14, 16, 18, 20, 24 }
 local MIN_TEXT_NAMES = {}
 for i, v in ipairs(MIN_TEXT_SIZES) do MIN_TEXT_NAMES[i] = v == 0 and "Off" or (v .. " pt") end
 
-local drawCursorHotkey = dofile("lib/cursor_hotkey.lua")
-local function cursorHotkey() drawCursorHotkey(setOption) end
-
 local function displayTab()
   section("Window", function()
     combo("window_mode", "Display Mode", { "Windowed", "Borderless Fullscreen", "Fullscreen" },
@@ -688,13 +685,6 @@ local function displayTab()
     slider("screen_effects", "Screen Effects", 0, 100, pct,
       "Hailstone: how strongly full-screen effects show: the lightning's flash, the camera shaking and being drunk "
       .. "warping the view. 0 % turns them off.")
-    check("find_cursor", "Find My Cursor",
-      "Adjust the cursor size, high-contrast outline and locator hotkey at login and in game.")
-    if API.settings.Option("find_cursor") == 1 then
-      slider("cursor_size", "Cursor Size", 100, 300, pct, "Enlarge the pointer without changing its speed.")
-      check("cursor_outline", "High-Contrast Outline", "Keep the cursor visible on light and dark backgrounds.")
-      row("Cursor Hotkey", "Press this key to pulse around the cursor.", cursorHotkey, "cursor_hotkey")
-    end
   end)
   -- Hailstone's target ring settings (app/target_ring.cpp; docs/graphics.md "The target ring"): its color for each
   -- con (the color picker, hs.ClickChild TargetRingColor<n>), how opaque and how bright it is, and its cues.
@@ -2152,9 +2142,24 @@ local function accessVision()
     for _, cue in ipairs(vision.cues) do check(cue.key, cue.label, cue.tip) end
   end)
 end
+local drawCursorHotkey = dofile("lib/cursor_hotkey.lua")
+local function cursorHotkey() drawCursorHotkey(setOption) end
+local function cursorSettings()
+  check("find_cursor", "Find My Cursor",
+    "Adjust the cursor size, high-contrast outline and locator hotkey at login and in game.")
+  if API.settings.Option("find_cursor") ~= 1 then
+    note("Turn this on to change the cursor size, outline and locator hotkey.")
+    return
+  end
+  slider("cursor_size", "Cursor Size", 100, 300, pct, "Enlarge the pointer without changing its speed.")
+  check("cursor_outline", "High-Contrast Outline", "Keep the cursor visible on light and dark backgrounds.")
+  row("Cursor Hotkey", "Press this key to pulse around the cursor.", cursorHotkey, "cursor_hotkey")
+end
+local function accessCursor() section("Cursor", cursorSettings) end
 local accessViews = {
   { "General", "Accessibility", accessGeneral },
   { "Color Vision", "ColourVision", accessVision },
+  { "Cursor", "Cursor", accessCursor },
 }
 local function accessibilityPage()
   if search ~= "" then
