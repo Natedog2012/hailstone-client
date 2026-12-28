@@ -2778,7 +2778,12 @@ No lawn change happens at a line as the camera moves (`render::kLawnLods`, `lawn
   These distances, the steps below and the slopes' and filling layers' fade count from the player's
   feet (`FloraSelection::set_player`; from the camera outside the game): zooming out changes nothing round the player.
   Counting them from the camera less its zoom kept the grass whole round the camera too, and cost power even in first
-  person, where the height of the eyes counted (taken out 2026-12-26). **Close Grass Distance** is the 40 and **Far Start Distance** the 90, and the 250 stretches with that. **Far End Distance** is how far the grass is drawn at all, not how thick.
+  person, where the height of the eyes counted (taken out 2026-12-26).
+- The shader reads the three blade counts one by one (`lawn_standing` in `shaders/lawn_shape.glsl`). Read together as
+  `pc.counts.xyz` they left a bare circle round the player, as wide as Close Grass Distance, with Vulkan on Windows
+  (RX 7900 XT, 2026-12-28): the frame dump had the right counts going in, and pixels as if the first were 0. Linux
+  (RADV), Direct3D 12 and OpenGL drew the old form right. That it is the driver's fault is inferred, not proven.
+- **Close Grass Distance** is the 40 and **Far Start Distance** the 90, and the 250 stretches with that. **Far End Distance** is how far the grass is drawn at all, not how thick.
 - The patches are drawn in nine steps by distance (`render::kLawnSteps`: ends at 40, 52, 64, 76, 90, 130, 180 and
   250 units, and beyond). A step draws only the tufts that can stand at its near end (`lawn_step_blades`), so far less
   vertex work goes to tufts that have already shrunk away. Under classic lighting with Vulkan the shader does not have

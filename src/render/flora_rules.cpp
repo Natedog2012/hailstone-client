@@ -40,7 +40,7 @@ std::uint32_t lawn_lod_blades(std::size_t k, LawnDensity density) {
     return std::min(lawn_lod_blades(0, density), blades(density.far_off, 0.0f));
 }
 
-// lawn.vert's lawn_blades, line for line (the push block's counts are lawn_lod_blades').
+// lawn_shape.glsl's lawn_standing (the push block's counts are lawn_lod_blades').
 float lawn_blades(float d, LawnDensity density) {
     const auto n0 = static_cast<float>(lawn_lod_blades(0, density)), n1 = static_cast<float>(lawn_lod_blades(1, density)),
                n2 = static_cast<float>(lawn_lod_blades(2, density));

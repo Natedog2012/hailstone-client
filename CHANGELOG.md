@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Vulkan on Windows: grass no longer leaves a bare circle round you, as wide as Close Grass Distance (seen on an AMD Radeon RX 7900 XT).
 - Fireflies gather in small groups over the grass on clear nights, and in swamps, on Luclin and in some darker woods will-o-wisps drift there instead (modern lighting). The nearest groups light the ground faintly. **Fireflies and Wisps** in Options sets how many groups there are and how many are in each; 0% is none.
 - Windows: starting many clients at once after installing or updating a plugin no longer leaves some of them without it ("cannot write ..."). One client now writes the shared copy in `cache/plugins` and the others use it.
 - Turn on **Breadcrumb trail** in the map window to see your last 30 seconds of travel as fading blue dots on the map and minimap. It starts off for each character.
