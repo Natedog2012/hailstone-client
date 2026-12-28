@@ -4749,7 +4749,7 @@ drawn. The cover and water maps take their whole layers.
 
 Horizon AO uses the same packed output and half-size filter as spiral AO. Its horizon search samples full-resolution depth directly, so it skips the depth mip pass. Its visibility goes through the same bounce and darkness (`ao_tone_horizon`, 1.3) without the old gain of three (it multiplied by the intensity times 0.25), which turned ordinary corners black: at a corner of floor and tall wall the calculated visibility at 0.1, 0.5, 1 and 2 units from the wall is 0.51, 0.62, 0.77 and 0.96, where it was 0.15, 0.37, 0.52 and 0.94. Its solid falloff starts at half of the squared radius instead of a fifth (the grass falloff stays at a fifth). Temporal upscaling applies AO before indirect light and keeps reactive edge dilation independent of AO resolution.
 
-**Ground shade** (`shaders/ground_shade.vert`, `ground_shade.frag`, `ground_shade.glsl`, `render/ground_shade*`): with
+**Ground shade** (`shaders/ground_shade.vert`, `ground_shade.frag`, `ground_shade.glsl`, `ground_shade_hull.glsl`, `render/ground_shade*`): with
 AO on, Vulkan and Metal draw a soft shade on the ground under characters. They draw into a map the size of the AO
 image. The AO pass reads the map at binding 2 and multiplies it into the term. The model is two spheres in the body over level
 ground, sized from the body's rest box and posture: it reaches four sphere radii from the feet, fading from 60 % of that
@@ -4757,6 +4757,9 @@ reach, and lies only on surfaces near the feet's height. Its strength is fixed a
 not apply to it, so characters also stand on the ground indoors and up close. At most the 128 nearest shades in view are
 drawn, fading out from 120 to 150 units. There is none for the dead or for riders (their mount has one). It is drawn
 only when AO is on and at least one shade is in view; without its shader files a log line says so and no shade is drawn.
+Each shade is drawn over the octagonal prism its reach lies in (`shaders/ground_shade_hull.glsl`): 84 corners, 16 side
+triangles and two caps of six. Every face of the prism lies half an AO texel, taken at its far end, beyond what the shade
+can reach. Only the faces seen from inside are drawn, so a shade covers each pixel once, also with the eye inside the prism.
 
 **Other renderers and limits.** Direct3D 12 and OpenGL apply the same share from the scene's alpha (all of this except
 the ground shade). OpenGL with MSAA uses the colour's alpha as coverage (`kAlphaToCoverage`): there an opaque pixel
@@ -4767,9 +4770,9 @@ coverage, just like rings drawn as decals. Most additive
 particles do not hide the AO behind them: the modern ones use one premultiplied pipeline with alpha 0, which cannot
 lower the share (with SMAA's calm distance on, they lower it by 1/300, to take its mark). A character just outside the
 picture still shades the ground in it, as far as its shade reaches. Cost (3840 x 2053, Radeon RX 7900 GRE, the Bazaar
-with 60 characters near, half-size AO, zone viewer, mean of two runs, Dec 2026): 2.57 ms of GPU time a frame against
-2.32 before. The ground shade takes 0.11 of it, the share 0.09 in the characters' pass and 0.03 in the zone's, the AO
-pass 0.03. With the AO off the share is still worked out: 0.09 ms (one run each).
+with 60 characters near, half-size AO, zone viewer, mean of two runs, Dec 2026; before the prism): 2.57 ms of GPU
+time a frame against 2.32 before. The ground shade takes 0.11 of it, the share 0.09 in the characters' pass and 0.03
+in the zone's, the AO pass 0.03. With the AO off the share is still worked out: 0.09 ms (one run each).
 
 **Depth mips** (`shaders/ao_depth_mips.glsl`, after McGuire, Mara and Luebke, "Scalable Ambient Obscurance", HPG
 2012): at high resolutions the samples of neighbouring pixels land far apart in the full-size depth and nearly every
