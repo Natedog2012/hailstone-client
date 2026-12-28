@@ -2560,6 +2560,33 @@ TEST_CASE("grass tweaks: the presets, Default first, and Custom for sliders matc
     }
 }
 
+TEST_CASE("grass tweaks: a longer Flora Distance saved before the far grass had its own end carries over once") {
+    Config longer;
+    longer.set_int("display.flora_distance", 2400);
+    app::keep_grass_reach(longer, false);
+    CHECK(longer.get_int("display.grass_far_end", 0) == 2400);
+    app::follow_default_grass(longer); // Default chosen: not brought back at the next start
+    app::keep_grass_reach(longer, false);
+    CHECK_FALSE(longer.get("display.grass_far_end"));
+
+    Config tier; // a small computer's end, just added, gives way to the player's reach
+    tier.set_int("display.flora_distance", 1200);
+    tier.set_int("display.grass_far_end", 400);
+    app::keep_grass_reach(tier, false);
+    CHECK(tier.get_int("display.grass_far_end", 0) == 1200);
+
+    Config own; // the player's own end stays
+    own.set_int("display.flora_distance", 2400);
+    own.set_int("display.grass_far_end", 500);
+    app::keep_grass_reach(own, true);
+    CHECK(own.get_int("display.grass_far_end", 0) == 500);
+
+    Config shorter; // no farther than Default: Default's
+    shorter.set_int("display.flora_distance", 400);
+    app::keep_grass_reach(shorter, false);
+    CHECK_FALSE(shorter.get("display.grass_far_end"));
+}
+
 TEST_CASE("lawn: whoever is on the Default preset follows it, and a slider moved keeps its number") {
     using app::GrassTweaks;
     const auto key = [](std::string_view option) { return "display." + std::string(option); };

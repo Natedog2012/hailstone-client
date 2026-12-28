@@ -570,6 +570,9 @@ local function displayTab()
     check("iso_hover", "Highlight Under Cursor", "A ring under the character, door or item the mouse is over.")
   end)
   section("Interface", function()
+    row("Settings Profiles", "Save, copy or share settings. Review a code before importing it.", function()
+      if ui.Button("Open Settings Profiles", -1, 0) then API.chat.Submit(1, "/settingsprofiles") end
+    end)
     if API.layoutProfiles and API.layoutProfiles.List then
       row("Layout Profiles", "Save and switch between named window layouts and chat settings.", function()
         if ui.Button("Manage Profiles", -1, 0) then API.windows.Show("LayoutProfilesWindow", true) end

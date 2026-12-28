@@ -655,6 +655,7 @@ void ClientApp::unload_zone(bool gpu_reload) {
         soulmark_ui_ = {};
     }
     close_character_import();
+    close_settings_profiles(false);
     retire_world_geometry();
     if (zone_settling()) log::info("zone-in: the loading screen's wait cancelled (the zone unloaded)");
     zone_settle_.cancel();

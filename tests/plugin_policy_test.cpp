@@ -411,6 +411,10 @@ TEST_CASE("command catalog: recent commands retain their policy names and groups
     CHECK(layout->origin == plugin::CommandOrigin::Extended);
     CHECK(layout->groups == std::vector<std::string>{"non_rof2"});
     CHECK(groups.allowed("/layoutprofiles"));
+    const auto profiles = find("/settingsprofiles");
+    REQUIRE(profiles != rows.end());
+    CHECK(profiles->origin == plugin::CommandOrigin::Extended);
+    CHECK(profiles->groups == std::vector<std::string>{"non_rof2"});
 
     const auto explicit_names = plugin::parse_server_cfg("[commands]\nblock = /cast, /filter, /useitem\n").commands;
     for (const auto* name : {"/cast", "/filter", "/useitem"}) {

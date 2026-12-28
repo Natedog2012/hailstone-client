@@ -152,6 +152,17 @@ inline void follow_default_grass(Config& config, bool only_equal = false) {
     }
 }
 
+// Flora Distance was the lawn's reach too before Far End Distance: a character's saved one beyond Default's becomes its
+// Far End Distance, so its grass is not cut short. Once (kGrassReachKept), as Default takes the slider away again.
+// `had_end`: a far end was saved already, before complete_tier_grass added a small computer's.
+inline constexpr std::string_view kGrassReachKept = "display.grass_reach_kept";
+inline void keep_grass_reach(Config& config, bool had_end) {
+    if (config.get(kGrassReachKept)) return;
+    config.set_bool(kGrassReachKept, true);
+    const int reach = config.get_int("display.flora_distance", 0);
+    if (!had_end && reach > GrassTweaks{}.far_end) config.set_int("display.grass_far_end", render::grass_far_end(reach));
+}
+
 // The player's own sliders, kept while a preset is on (display.grass_custom): kGrassTweakFields' values, spaced. A
 // slider the text does not have yet takes its default; nullopt for anything else that is not such a list.
 inline std::string grass_tweaks_text(const GrassTweaks& values) {

@@ -85,6 +85,7 @@
 #include <imgui_internal.h> // /debug_hudstats: the windows' names
 
 #include "app/character_import_ui.h"
+#include "app/settings_profile_session.h"
 #include "core/file_writer.h"
 #include "core/character_import_source.h"
 #include "game/character_import.h"
@@ -1904,6 +1905,12 @@ private:
     bool client_command(std::string_view handler, const std::string& args);
     void open_character_import();
     void draw_character_import();
+    void open_settings_profiles();
+    void close_settings_profiles(bool leaving);
+    void draw_settings_profiles();
+    bool profiles_available() const;
+    void load_settings_profiles(std::optional<ProfileEvent> event);
+    void show_settings_profiles();
     void close_character_import();
     bool character_import_target_active() const;
     CharacterImportUi::Preview preview_character_import(const CharacterImportUi::Choice& choice);
@@ -2942,6 +2949,13 @@ private:
         bool inherited_layout = false;
     };
     CharacterImportUi character_import_ui_;
+    SettingsProfilesUi profiles_ui_;
+    ProfileEvents profile_events_;
+    std::vector<ProfileEvent> profile_queue_;
+    std::optional<SettingsProfileSession> profile_session_;
+    std::future<SettingsProfileSession> profile_load_;
+    std::future<SettingsProfileSession> profile_apply_;
+    std::vector<std::optional<std::string>> profile_before_;
     std::vector<CharacterImportSource> character_import_sources_;
     std::optional<PendingCharacterImport> pending_character_import_;
     std::filesystem::path character_import_root_;
