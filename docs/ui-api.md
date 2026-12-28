@@ -580,6 +580,28 @@ screen state.
   the latter two. These report a local request only. A prompt can be cancelled and the server may refuse
   a request. The outer actions gate can return nil.
 
+### Pet commands by name
+
+In `PetInfoWindow`, `PetCommand_<name>` addresses a command independently of the player's 14 saved
+`Pet<n>_Button` assignments. Use the command names `health`, `leader`, `attack`, `qattack`, `follow`, `guard`,
+`sit`, `stop`, `regroup`, `taunt`, `hold`, `ghold`, `spellhold`, `focus`, `feign`, `back`, `leave` and `target`.
+
+```lua
+local win = hs.UI.windows
+local enabled, checked = win.ChildState("PetInfoWindow", "PetCommand_follow")
+if enabled and ui.Button(checked and "Following" or "Follow") then
+  win.ClickChild("PetInfoWindow", "PetCommand_follow", "left")
+end
+```
+
+`ChildState` reports whether the focused pet's command menu allows the command and whether its
+toggle is on. Both values are false for an unavailable command or a missing pet. A left click uses
+the same `/pet` handler as the assigned buttons. A true return reports dispatch only. For
+`PetCommand_leave`, the third result of `ChildState` gives the focused pet's spawn ID when available.
+Ask for confirmation and check this ID again before dispatching. Cancel if it changed or is missing.
+`hs.UI.cursor.PickUp` can make a hot button only if the command already has a saved slot, since the
+hot button stores that slot. To change an assignment, right-click the numbered button.
+
 ### Window list conventions
 
 `windows.ListInfo(name, child)` returns row count, column count, selected row, labels and widths.

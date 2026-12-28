@@ -712,11 +712,12 @@ available in **Design**, **Arrange**, and **Presets & Copy**. The add-on owns it
 
 Player and Party can show exact values when available. Cast can stay attached to Player or use its own movable window. When a spell is interrupted, an always-visible cast bar returns to its empty state immediately. Extended Targets retains its server slot actions and add-on row hooks. Add-ons can [register their own managed windows](plugins.md#unit-frame-manager), including raid rosters. Use `--ui-demo unit-frames` to try the manager with sample data offline.
 
-Select **Pet** to customize its health and target bars, command-button columns, and buff icons. **Frame → Visibility**
+Select **Pet** to customize the Stock layout's health and target bars, command-button columns, and buff icons. **Frame → Visibility**
 controls hiding the frame when you have no pet, showing additional pets, and clicking a pet's health to target it.
 Use **Commands** to change the grid or hide it and **Effects** to dock, size, or filter buff icons. Exact pet HP
 uses the values supplied by the server when available. **Hailstone Default** restores the stock Pet layout and
-its saved Pet HP readout preference. Pet presets leave the frame's Arrange settings in place.
+its saved Pet HP readout preference. Pet presets leave the frame's Arrange settings in place. To see these
+design changes while using a dashboard, switch **Pet layout** back to **Stock**.
 
 **Value Ledger** puts current / maximum values in a shared column. Target and Extended Targets use the percentages and threat values the client actually receives. Party resources fall back to percentages when the server sends them without a current or maximum value. **Twin Rails** uses textured side rails around health. **Glass** uses gradients and top and bottom resource strips.
 
@@ -833,6 +834,21 @@ Each entry names the window and what is particular to it; the `hs.*` calls behin
   The Modern frame's right-click menu and Gamepad's **Options > Interface** let you choose **None**, **Percentage**, **Value** (current / maximum), or **Both** separately for member HP, mana, endurance (stamina), and group pet HP. Member HP defaults to Percentage. The other group readouts default to None.
 
 - **PetInfoWindow** has a separate HP readout with the same four modes, defaulting to Percentage. Right-click the Modern Pet frame or use **Options > Interface** in Gamepad. That Gamepad setting also controls the pet HUD readout.
+- **Options > Interface > Pet layout** switches the Pet window immediately. Modern also has **Pet layout**
+  in the frame's right-click menu and the dashboard's **...** menu. The choice is saved for each UI pack.
+  - **Stock** (default) keeps the original 14 button assignments and any Unit Frame Manager design.
+  - **Commands** puts Attack and Back off above the movement buttons and Taunt, Hold and Focus switches.
+    Choose **List** for effect names, then **Icons** to switch back.
+  - **Compact** keeps Attack, Back off, Follow, Guard, Taunt and Hold in two rows.
+  - **Pack view** adds clickable health bars for up to two additional pets if the server supplies them.
+    Clicking a pet targets it. Commands still go to the focused pet.
+  - On Modern the arrow folds the commands down to Attack and Back off. **...** includes the remaining
+    commands and asks before dismissing a pet. Unavailable commands are dimmed. A command already assigned
+    to a Stock button can be dragged onto a hotbar. Switch to Stock to change the assignments.
+    Right-click the frame to choose the dashboard HP readout (both values and percentage by default), hide
+    the decorative wolf emblem or hide the icon timers. The dashboard pages through up to 97 effects.
+    Click an effect for spell information or right-click for the usual pet buff menu.
+  - Gamepad adapts the layouts to the controller dialog. See [Gamepad](gamepad.md) for button assignments.
   Exact values appear when the server [supplies them](../server/README.md#group-and-pet-vitals). A percentage-only server still shows percentages in Percentage and Both. An unavailable value leaves its text blank. Choices are saved separately in each UI pack's settings.
 
 - **BuffWindow** and **ShortDurationBuffWindow**: the defaults are the compact horizontal icon trays with remaining time under each icon, a transparent background, and no title bar or drag resizing. Icons fill from right to left and pulse near expiry.

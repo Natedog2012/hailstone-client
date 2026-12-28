@@ -62,6 +62,7 @@
 #include "scratch_dir.h"
 #include "ui/lua/lua_host.h"
 #include "ui/lua/paint_tracking.h"
+#include "ui/ui_textures.h"
 
 using namespace hailstone;
 namespace fs = std::filesystem;
@@ -1571,6 +1572,148 @@ TEST_CASE("Unit Frame Manager: Pet presets and edits change the native Pet HUD a
     CHECK(r.run("return petText['No pet'] == true") == "true");
 }
 
+TEST_CASE("Modern Pet: dashboard layouts share the pet and keep the stock window intact") {
+    constexpr auto scene = "assets/e3bb14f8e43f3c542d9539767094d09c1b7be0228d8875ba81a9e61f5f802b17.png";
+    const auto decoded = ui::read_interface_content(scene, fs::path(__FILE__).parent_path().parent_path()
+                                                               / "ui" / "modern" / scene);
+    REQUIRE(decoded.has_value());
+    CHECK(decoded->width == 1248);
+    CHECK(decoded->height == 208);
+    RolePackRig r("modern", {"pet.lua"});
+    seed_pet_window(r);
+    REQUIRE(r.run(R"lua(
+      local hit, draw = ui.InvisibleButton, ui.DrawText
+      hits, labels = {}, {}
+      ui.InvisibleButton = function(id, ...)
+        local pressed = hit(id, ...)
+        hits[id] = true
+        if id == wanted then wanted = nil; return true end
+        return pressed
+      end
+      ui.DrawText = function(x,y,r,g,b,a,value,...)
+        labels[value] = true
+        return draw(x,y,r,g,b,a,value,...)
+      end
+      return true
+    )lua") == "true");
+    const auto draw = [&](std::string_view key, std::string_view hit = "") {
+        if (!key.empty()) REQUIRE(r.lua->set_setting("pet.layout", std::string(key)));
+        REQUIRE(r.run(std::format("hits, labels, wanted = {{}}, {{}}, '{}'; return true", hit)) == "true");
+        r.frames(3);
+        CHECK(r.run("return wanted == '' or wanted == nil") == "true");
+        const auto* window = ImGui::FindWindowByName("###modern.PetInfoWindow");
+        REQUIRE(window);
+        return window->Size;
+    };
+    const auto stock = draw("");
+    CHECK(stock.x == doctest::Approx(240));
+    CHECK(r.run("return hits['##Pet0_Button'] and not hits['##PetCommand_attack']") == "true");
+    // Pick the new layout through the same combo that Options uses, without closing the HUD.
+    REQUIRE(r.run(R"lua(
+      local picker = dofile('lib/pet_layout.lua')
+      local begin, item, finish = ui.BeginCombo, ui.Selectable, ui.EndCombo
+      ui.BeginCombo = function(_, current) return current == 'Stock' end
+      ui.Selectable = function(label) return label == 'Commands' end
+      ui.EndCombo = function() end
+      picker.Combo()
+      ui.BeginCombo, ui.Selectable, ui.EndCombo = begin, item, finish
+      return picker.Current() == 'Commands'
+    )lua") == "true");
+    const auto full = draw("");
+    CHECK(r.run(R"lua(
+      return hits['##PetCommand_attack'] and hits['##PetCommand_back'] and hits['##PetCommand_sit']
+        and hits['##PetCommand_focus'] and hits['##PetBuff0'] and not hits['##Pet2HPGauge']
+        and labels['Fixture Pet'] and labels['80%'] and labels['Fixture Target'] and labels['36%']
+    )lua") == "true");
+    draw("", "##petList");
+    CHECK(r.run("return labels['Fixture Ward'] and labels['Icons']") == "true");
+    const auto folded = draw("", "##petfold");
+    CHECK(folded.y < full.y);
+    REQUIRE(r.run("hits = {}; return true") == "true");
+    r.frames(1);
+    CHECK(r.run("return hits['##PetCommand_attack'] and hits['##PetCommand_back'] and not hits['##PetCommand_sit']") == "true");
+    draw("", "##petfold");
+    const auto compact = draw("Compact");
+    CHECK(compact.x < full.x);
+    CHECK(compact.y < full.y);
+    CHECK(r.run("return hits['##PetCommand_taunt'] and hits['##PetCommand_hold'] and not hits['##PetCommand_sit']") == "true");
+    CHECK(draw("Pack", "##Pet2HPGauge").x > full.x);
+    CHECK(r.t.conn.target() == 22);
+    CHECK(r.run("return select(2, hs.UI.windows.ChildState('PetInfoWindow', 'Pet2HPGauge'))") == "true");
+    CHECK(r.run("return labels['Other Pet'] and labels['55%'] and hits['##PetCommand_focus']") == "true");
+    draw("", "##pethp");
+    CHECK(r.t.conn.target() == 21);
+    CHECK(r.run("return select(2, hs.UI.windows.ChildState('PetInfoWindow', 'Pet2HPGauge'))") == "false");
+    net::BuffIcons effects;
+    effects.entity_id = 21;
+    effects.all_buffs = 1;
+    for (std::uint32_t slot = 0; slot < net::kPetBuffWindowSlots; ++slot)
+        effects.entries.push_back({slot, 11, 10, 0, "Caster"});
+    auto update = net::encode(effects, false);
+    update.opcode = net::to_wire(net::Op::PetBuffWindow);
+    r.t.conn.receive_zone_packet_for_test(update);
+    draw("", "##petPrevious");
+    CHECK(r.run("return labels['Effects  97'] and hits['##PetBuff96'] and labels['7 / 7']") == "true");
+    REQUIRE(r.run(R"lua(
+      local picker = dofile('lib/pet_layout.lua')
+      local begin, item, finish = ui.BeginMenu, ui.MenuItem, ui.EndMenu
+      ui.BeginMenu = function(label) return label == 'Pet layout' end
+      ui.MenuItem = function(label) return label == 'Stock' end
+      ui.EndMenu = function() end
+      picker.Menu()
+      ui.BeginMenu, ui.MenuItem, ui.EndMenu = begin, item, finish
+      return picker.Current() == 'Stock'
+    )lua") == "true");
+    CHECK(draw("").x == stock.x);
+    CHECK(r.run("return hits['##Pet0_Button'] and not hits['##PetCommand_attack']") == "true");
+    CHECK(draw("unrecognized").x == stock.x);
+}
+
+TEST_CASE("Gamepad Pet: the live dialog opens each dashboard with the expected commands and targets") {
+    RolePackRig r("gamepad", {"pet.lua"});
+    seed_pet_window(r);
+    r.frames(1); // Load the controller pack and its main menu's Pet action.
+    REQUIRE(r.run(R"lua(
+      assert(GPSTATE.openPet())
+      local button = ui.InvisibleButton
+      ui.InvisibleButton = function(id, w, h, ...)
+        petButtons[id] = true
+        return button(id, w, h, ...)
+      end
+      return true
+    )lua") == "true");
+    for (const auto* layout : {"Stock", "Commands", "Compact", "Pack"}) {
+        INFO(layout);
+        REQUIRE(r.lua->set_setting("pet.layout", layout));
+        REQUIRE(r.run("petButtons = {}; return true") == "true");
+        r.frames(15);
+        REQUIRE(ImGui::FindWindowByName("Pet"));
+        CHECK(r.run(R"lua(
+          local style = ui.GetSetting('pet.layout')
+          local stock = style == 'Stock'
+          return petButtons['##pethp'] and (not not petButtons['##Pet2HPGauge']) == (stock or style == 'Pack')
+            and (not not petButtons['##Pet0_Button']) == stock
+            and (stock or (petButtons['##PetCommand_attack'] and petButtons['##PetCommand_back']
+              and petButtons['##PetCommand_more'] and (not not petButtons['##PetCommand_sit']) == (style ~= 'Compact')))
+        )lua") == "true");
+        auto& bytes = core::frame_sections::current_bytes();
+        auto& times = core::frame_sections::current();
+        bytes.clear();
+        times.clear();
+        constexpr int frames = 180;
+        r.frames(frames);
+        const auto pet = [](const auto& row) { return row.first == std::string_view("Lua window Pet"); };
+        const auto allocation = std::find_if(bytes.begin(), bytes.end(), pet);
+        const auto time = std::find_if(times.begin(), times.end(), pet);
+        REQUIRE(allocation != bytes.end());
+        REQUIRE(time != times.end());
+        MESSAGE("Gamepad ", layout, " - ", static_cast<double>(allocation->second) / frames, " B/frame, ",
+                time->second / frames, " ms/frame");
+        bytes.clear();
+        times.clear();
+    }
+}
+
 TEST_CASE("Unit Frame Manager: warmed Pet HUD and editor draws reuse their Lua allocations") {
     RolePackRig r("modern", {"pet.lua", "unit_frame_manager.lua"});
     seed_pet_window(r);
@@ -1608,6 +1751,13 @@ TEST_CASE("Unit Frame Manager: warmed Pet HUD and editor draws reuse their Lua a
     REQUIRE(ImGui::FindWindowByName("###modern.PetInfoWindow"));
     sample("Stock Pet", pet_section);
     sample("Stock Pet with changing HP", pet_section, true);
+    for (const auto* layout : {"Commands", "Compact", "Pack"}) {
+        REQUIRE(r.lua->set_setting("pet.layout", layout));
+        r.frames(30);
+        sample(layout, pet_section);
+        sample(std::string(layout) + " with changing HP", pet_section, true);
+    }
+    REQUIRE(r.lua->set_setting("pet.layout", "Stock"));
     REQUIRE(r.run("dofile('lib/unit_frames.lua').Open('Player'); return true") == "true");
     r.frames(30);
     REQUIRE(ImGui::FindWindowByName("Unit Frame Manager##hailstone"));

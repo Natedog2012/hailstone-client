@@ -18,6 +18,7 @@ local T = dofile("lib/theme.lua")
 local snap = dofile("lib/snap.lua")
 local esc = dofile("lib/escape.lua")
 local interfaceStatus = dofile("lib/interface_status.lua")
+local petLayout = dofile("lib/pet_layout.lua")
 local OptionContributions = dofile("lib/option_contributions.lua")
 local C = T.color
 local WINDOW = "OptionsWindow"
@@ -622,6 +623,8 @@ local function displayTab()
         end
       end)
     end
+    row("Pet layout", "Stock uses your Unit Frame Manager design. Pack view shows additional pets when available.",
+      petLayout.Combo)
     -- The original's General page font button and list (the system's faces; /fontface).
     local fonts = API.settings.OptionChoices("font_face")
     if fonts and #fonts > 0 then
