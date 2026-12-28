@@ -740,6 +740,69 @@ TEST_CASE("UI packs (modern): a hotbar colour still draws without allocation aft
     CHECK(bar->second < 128 * samples);
 }
 
+TEST_CASE("UI packs: target health and hate patterns and warnings follow Color Vision independently") {
+    for (const std::string_view pack : {"modern", "gamepad"}) {
+        CAPTURE(pack);
+        test::ScratchDir scratch("ui_pack_target_cues");
+        const auto dir = scratch.path();
+        fs::create_directories(dir / "game");
+        fs::copy(fs::path(__FILE__).parent_path().parent_path() / "ui" / pack, dir / pack, fs::copy_options::recursive);
+        std::unique_ptr<ImGuiContext, decltype(&ImGui::DestroyContext)> ctx(ImGui::CreateContext(), ImGui::DestroyContext);
+        ImGui::GetIO().IniFilename = nullptr;
+        ImGui::GetIO().BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+        Session s(dir, std::string(pack));
+        if (pack == "modern") s.lua.set_entry_scripts({"target.lua"});
+        else s.lua.set_entry_scripts({"hud.lua", "hudextras.lua"});
+        lua_State* L = s.lua.state();
+        auto run = [&](const char* code) {
+            if (luaL_dostring(L, code) != LUA_OK) FAIL(lua_tostring(L, -1));
+        };
+        run(R"lua(
+            local gauge, label, option, draw = hs.Gauge, hs.Label, hs.Option, ui.DrawLine
+            local hp, hate, settings = 18, 92, {}
+            hs.WindowShown = function(w) return w == "TargetWindow" or w == "AggroMeterWnd" end
+            hs.TargetIdentity = function() return 10, true end
+            hs.Gauge = function(id, ...)
+              if id == 6 then return hp / 100, "Target", hp end
+              if id == 149 then return hate / 100, "", hate end
+              return gauge(id, ...)
+            end
+            hs.Label = function(id, ...)
+              if id == 28 then return "Target" end
+              if id == 29 then return tostring(hp) end
+              if id == 305 then return tostring(hate) end
+              return label(id, ...)
+            end
+            hs.Option = function(key) return settings[key] or option(key) end
+            function sample(mode, patterns, symbols, health, share)
+              settings.colour_vision, settings.vision_patterns, settings.vision_symbols = mode, patterns, symbols
+              hp, hate, strokes = health, share, 0
+              ui.SetSetting("test.target.cues", tostring(mode) .. patterns .. symbols)
+            end
+            ui.DrawLine = function(x, y, x2, y2, ...)
+              if y ~= y2 then strokes = strokes + 1 end
+              return draw(x, y, x2, y2, ...)
+            end
+            sample(0, 1, 1, 18, 92)
+        )lua");
+        s.frames(2);
+        auto check = [&](const char* sample, const char* assertion) {
+            run(sample);
+            s.frames(1);
+            REQUIRE(s.lua.load_status().errors.empty());
+            run(assertion);
+        };
+        check("sample(0, 1, 1, 18, 92)", "baseline = strokes");
+        check("sample(1, 0, 0, 18, 92)", "assert(strokes == baseline)");
+        check("sample(1, 1, 0, 18, 0)", "assert(strokes > baseline)");
+        check("sample(1, 1, 0, 0, 92)", "assert(strokes > baseline)");
+        check("sample(1, 0, 1, 25, 75)", "assert(strokes == baseline)");
+        check("sample(1, 0, 1, 24, 75)", "assert(strokes > baseline)");
+        check("sample(1, 0, 1, 25, 76)", "assert(strokes > baseline)");
+        check("sample(0, 1, 1, 18, 92)", "assert(strokes == baseline)");
+    }
+}
+
 TEST_CASE("UI packs: clicking the target of target health bar requests and applies the new target") {
     using namespace std::chrono_literals;
 

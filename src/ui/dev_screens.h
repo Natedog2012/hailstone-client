@@ -764,6 +764,20 @@ struct ChatLine {
     std::string group_label() const;
 };
 
+// The effective display overrides for both chat renderers. The chat cache compares these when reusing old lines.
+struct ChatVision {
+    std::array<std::uint32_t, 4> colors{}; // raid, group, tell, guild. Zero keeps the player's colour.
+    bool symbols = false;
+    bool operator==(const ChatVision&) const = default;
+
+    struct Style {
+        std::uint32_t rgb = 0;
+        std::string_view tag;
+    };
+    Style style(const ChatLine& line, bool short_tag = false) const;
+};
+ChatVision chat_vision();
+
 // A chronological chat log, with stable positions so retiring the oldest line of one tab does not
 // move other tabs' lines. The UI assigns each pending line to a tab before applying its history limit.
 class ChatLines {

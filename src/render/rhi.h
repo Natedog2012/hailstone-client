@@ -173,7 +173,7 @@ inline constexpr std::uint32_t kWarmReflection = 1, kWarmSunAtlas = 2, kWarmLamp
 struct Ring {
     float feet[4];  // xyz the feet, w the radius
     float color[4]; // display colour and alpha, 0..1
-    float shape[4]; // x the half width, y the spin, z the facing, w the height range round the feet
+    float shape[4]; // x the half width, y spin + 8 * pattern, z the facing, w the height range round the feet
     float cues[4];  // x the pulse, y the sweep, z the x-ray, w the glow
 };
 struct Rings {

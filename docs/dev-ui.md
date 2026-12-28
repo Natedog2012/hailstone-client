@@ -1236,25 +1236,39 @@ Tests: `tests/qol_options_test.cpp`, `tests/qol_policy_test.cpp`, `tests/map_fil
 Hailstone's own presentation options (not RoF2 rules), the player's and not a character's (`hailstone.ini`
 `accessibility.*`, a shared key: docs/layout.md). The defaults change nothing. `game/accessibility.h` holds them;
 the client puts them in force for the process (`game::set_accessibility`) and the UI layer when they load or change.
-Modern shows them under Options > Accessibility and Gamepad under Options > Interface. The client's own ImGui
+Modern groups them under Options > Accessibility. General has Con Labels, Minimum Text Size and Screen Effects.
+Color Vision has the preset and its four independent cues. Gamepad keeps these under Options > Interface. The client's own ImGui
 screens read the same settings.
 
 | Option (`hs.Option`) | Key | Values | What it does |
 | --- | --- | --- | --- |
-| `colour_vision` | `accessibility.colour_vision` | 0 off, 1 deuteranopia, 2 protanopia, 3 tritanopia (`option_choices("colour_vision")` names them) | The con colours from a colour-blind-safe set, everywhere `game::con_rgb` is used: the target window, con-coloured names, the map's spawns, the consider message and chat's con colours, extended targets. The packs lay the mode's meaning colours over the palette (`colourVision` in `lib/palettes.lua`). |
-| `con_labels` | `accessibility.con_labels` | 0 / 1 | The target's con colour in words ("Red") beside its name: the host gives the target box (`A_TargetBoxStaticAnim*`) the name as its tooltip, which the packs' target windows read (`hs.ChildTooltip`); the ImGui target screen writes it too. Nameplates and extended targets also show the word. The extended target gauge tooltip supplies it without changing the name used for targeting. |
+| `colour_vision` | `accessibility.colour_vision` | 0 off, 1 deuteranopia, 2 protanopia, 3 tritanopia, 4 high contrast | Changes con colors wherever `game::con_rgb` is used, including targets, names, map spawns and consider messages. The UI packs also change their health, good and bad colors. |
+| `vision_chat` | `accessibility.vision_chat` | 0 / 1 | Use the preset for raid, group, tell and guild lines, including scrollback. |
+| `vision_ring` | `accessibility.vision_ring` | 0 / 1 | Use the con palette for the personal target ring. |
+| `vision_patterns` | `accessibility.vision_patterns` | 0 / 1 | Mark [target difficulty](graphics.md#the-target-ring) on the outer band. Stripe target health diagonally and divide aggro into segments. |
+| `vision_symbols` | `accessibility.vision_symbols` | 0 / 1 | Add chat channel tags, a low-health warning and high-aggro chevrons. |
+| `con_labels` | `accessibility.con_labels` | 0 / 1 | The target's con color in words ("Red") beside its name: the host gives the target box (`A_TargetBoxStaticAnim*`) the name as its tooltip, which the packs' target windows read (`hs.ChildTooltip`); the ImGui target screen writes it too. Nameplates and extended targets also show the word. The extended target gauge tooltip supplies it without changing the name used for targeting. |
 | `min_text_size` | `accessibility.min_text_size` | 0 off, else 10..24 points at 100 % display scale | No UI text smaller than this (`ui/text_floor.h`). |
 | `screen_effects` | `accessibility.screen_effects` | 0..100 %, 100 default | Scales the lightning's flash (`WeatherLook::flash`), OP_CameraEffect's shake (`game::scaled_shake`) and drunkenness' field-of-view widening. |
 
-Colour sets:
+**Enable Color Vision** starts off. While off, the Modern preset buttons change only the sample. **Original**
+and **Grayscale** affect only the preview. The four cue switches configure the chosen preset and stay inactive
+while the mode is off. A new player gets all four when first enabling the mode. A player already using a
+con palette keeps the previous behaviour until they select the extra cues. The same switches apply across presets.
+
+Switching off restores the player's colors from Chat & Social > Colors and the Target Ring pickers. Chat tags
+are drawn only in the UI. Messages, links, logs and chat routing keep their original contents.
+
+Color sets:
 
 - Deuteranopia and protanopia: Okabe and Ito's Color Universal Design set (Okabe & Ito 2008). The cons are grey,
   bluish green `#009E73`, sky blue `#56B4E9`, blue `#0072B2`, white, yellow `#F0E442` and vermillion `#D55E00`. The
-  packs' health and bad colours are vermillion, low health reddish purple `#CC79A7`, good sky blue and pet / ready
+  packs' health and bad colors are vermillion, low health reddish purple `#CC79A7`, good sky blue and pet / ready
   bluish green.
 - Tritanopia: Paul Tol's "vibrant" scheme (Tol 2021, SRON/EPS/TN/09-002). The cons are grey `#BBBBBB`, teal
   `#009988`, cyan `#33BBEE`, blue `#0077BB`, white, orange `#EE7733` and red `#CC3311`. Health and bad are red, low
   health and good cyan. Under tritanopia the three cool cons differ mostly in lightness; Con Labels names them.
+- High contrast uses bright text on dark chat backgrounds, with yellow and orange for the hardest cons.
 - Every pack palette keeps its WCAG checks with each mode laid over it (`tests/lua_scripts_test.cpp`).
 
 The minimum text size has no ImGui hook, so it is held where text gets its size. The UI and name plate fonts are

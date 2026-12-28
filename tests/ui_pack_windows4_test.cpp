@@ -5,6 +5,7 @@
 
 #include "app/lua_ui_menu.h"
 #include "core/frame_sections.h"
+#include "game/accessibility.h"
 #include "platform/window.h"
 #include "ui/text_floor.h"
 #include "ui_pack_session.h"
@@ -2887,6 +2888,103 @@ return tostring(fillOnRow('BuffWindow', '295fbd', buffRects[2])
         CHECK(ImGui::FindWindowByName("UI errors") == nullptr);
     }
     ImGui::DestroyContext(ctx);
+}
+
+TEST_CASE("UI packs (modern): Accessibility opens Color Vision without enabling it") {
+    test::ScratchDir scratch("ui_pack_colour_vision");
+    const auto dir = scratch.path();
+    fs::create_directories(dir / "game");
+    fs::copy(fs::path(__FILE__).parent_path().parent_path() / "ui" / "modern", dir / "modern",
+             fs::copy_options::recursive);
+    std::unique_ptr<ImGuiContext, decltype(&ImGui::DestroyContext)> ctx(ImGui::CreateContext(),
+                                                                      ImGui::DestroyContext);
+    ImGui::GetIO().IniFilename = nullptr;
+    ImGui::GetIO().BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+    using Mode = game::ColourVision;
+    auto options = game::load_accessibility(Config{});
+    int writes = 0;
+    Session s(dir, "modern");
+    s.host.find_option = [&](std::string_view name) { return game::accessibility_option(options, name); };
+    s.host.set_option = [&](std::string_view name, int value) {
+        if (game::set_accessibility_option(options, name, value)) ++writes;
+    };
+    REQUIRE(s.lua.set_setting("options.section", "ColourVision"));
+    auto* L = s.lua.state();
+    auto run = [&](const char* code) {
+        const auto rc = luaL_dostring(L, code);
+        INFO((rc == LUA_OK ? "" : lua_tostring(L, -1)));
+        REQUIRE(rc == LUA_OK);
+    };
+    // Draw the shipped controls, supplying one activation at a time independent of the panel's scroll position.
+    run(R"lua(
+        local button, checkbox, selectable = ui.Button, ui.Checkbox, ui.Selectable
+        local function activate(label)
+            if press and label:gsub("##.*$", "") == press then press = nil return true end
+        end
+        ui.Selectable = function(label, selected, ...)
+            if label == "Accessibility##options-page" then onAccessibility = selected end
+            return selectable(label, selected, ...)
+        end
+        ui.Button = function(label, ...)
+            local clicked = button(label, ...)
+            return activate(label) or clicked
+        end
+        ui.Checkbox = function(label, value, ...)
+            if label:find("Enable Color Vision", 1, true) then enabled = value end
+            if label == "##con_labels" then sawGeneral = true end
+            local current, changed = checkbox(label, value, ...)
+            if activate(label) then return not value, true end
+            return current, changed
+        end
+        hs.ShowWindow("OptionsWindow", true)
+    )lua");
+    auto press = [&](const char* label) {
+        CAPTURE(label);
+        lua_pushstring(L, label);
+        lua_setglobal(L, "press");
+        s.frames(2);
+        run("assert(press == nil)");
+    };
+    s.frames(3);
+    run("assert(onAccessibility and enabled == false and not sawGeneral)");
+    press("General");
+    CHECK(s.lua.setting("options.section") == "Accessibility");
+    run("assert(sawGeneral); enabled = nil");
+    press("Color Vision");
+    CHECK(s.lua.setting("options.section") == "ColourVision");
+    // Comparing the sample and choosing a preset while off must not change any setting.
+    press("Original");
+    press("Grayscale");
+    press("Tritanopia");
+    run("assert(enabled == false)");
+    CHECK(writes == 0);
+    CHECK(options.colour_vision == Mode::Off);
+
+    press("Enable Color Vision");
+    run("assert(enabled)");
+    CHECK(options.colour_vision == Mode::Tritanopia);
+    for (const auto& [label, mode] : {std::pair{"Protanopia", Mode::Protanopia},
+                                      std::pair{"Tritanopia", Mode::Tritanopia},
+                                      std::pair{"High contrast", Mode::HighContrast},
+                                      std::pair{"Deuteranopia", Mode::Deuteranopia}}) {
+        press(label);
+        CHECK(options.colour_vision == mode);
+    }
+    press("Chat colors");
+    CHECK_FALSE(options.vision_chat);
+    CHECK(options.vision_ring);
+    press("Target ring colors");
+    CHECK_FALSE(options.vision_ring);
+    press("Ring and bar patterns");
+    CHECK_FALSE(options.vision_patterns);
+    CHECK(options.vision_symbols);
+    press("Channel and status symbols");
+    CHECK_FALSE(options.vision_symbols);
+    CHECK(options.colour_vision == Mode::Deuteranopia);
+    press("Enable Color Vision");
+    CHECK(options.colour_vision == Mode::Off);
+    run("assert(enabled == false)");
+    CHECK(ImGui::FindWindowByName("UI errors") == nullptr);
 }
 
 TEST_CASE("UI packs (modern): Options global search edits settings and finds native editor rows") {

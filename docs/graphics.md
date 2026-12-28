@@ -2924,6 +2924,13 @@ Options > Interface > Target Ring also sets each con's colour, Gray to Red, in t
 colours return). The free-target sections are not the player's to colour. **Opacity** is 25 .. 200 % of the section's
 alpha (`display.target_ring_opacity`, at most opaque).
 
+Options > Accessibility > Color Vision can use the active preset's con colors on the personal ring. The color
+pickers still show and edit the player's own colors, which return when the option is off. Opacity and Glow still
+apply. A separate pattern option marks the band by difficulty, even when the player keeps their own colors.
+From Trivial to Deadly the marks are dots, short dashes, long dashes, alternating dots and dashes, a solid band,
+a double band and eight pointed segments. They stay aligned with the facing chevron while the inner track turns.
+Neither option affects raid assists or movement markers.
+
 **Max Size** (`display.target_ring_max_size`, 4 .. 40 units, 0 off, the default) is a deliberate difference. It caps
 the radius so a giant's or dragon's ring (AvatarHeight times the model's scale) does not fill the screen; band, dashes
 and chevron follow the capped radius (`game::cap_ring_radius`). Off, the personal ring keeps the original radius.

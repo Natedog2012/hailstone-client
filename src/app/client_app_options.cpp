@@ -19,6 +19,7 @@
 #include "audio/individual_sounds.h"
 #include "core/ascii_case.h"
 #include "core/path_utf8.h"
+#include "core/ui_revision.h"
 #include "core/extensions.h"
 #include "game/appearance.h"
 #include "mq/calc.h"
@@ -468,6 +469,10 @@ void ClientApp::apply_font_size() {
 }
 
 void ClientApp::apply_accessibility() {
+    const auto& old = game::accessibility();
+    if (old.colour_vision != accessibility_.colour_vision || old.vision_chat != accessibility_.vision_chat ||
+        old.vision_symbols != accessibility_.vision_symbols)
+        core::ui_revision::bump(core::ui_revision::Source::Chat);
     game::set_accessibility(accessibility_);
     ui_.set_min_text_size(static_cast<float>(accessibility_.min_text_size));
 }
@@ -797,7 +802,7 @@ std::optional<int> ClientApp::option_value(std::string_view o) const {
         if (o == "qol_map_target_line") return mq::map_target_line_on(filters) ? 1 : 0;
         if (o == "qol_map_held") return mq::map_filters_held(filters) ? 1 : 0;
     }
-    // Hailstone: colour_vision, con_labels, min_text_size, screen_effects (game/accessibility.h).
+    // Hailstone's shared presentation settings (game/accessibility.h).
     if (auto v = game::accessibility_option(accessibility_, o)) return v;
     if (o == "plate_font_face") {
         if (plate_style_.face.empty()) return 0;
