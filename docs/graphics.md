@@ -2349,6 +2349,18 @@ Hailstone (not in the original): an actor none of whose particles could show emi
 The Actor Particle Density setting changes running emitters' counts in place, keeping their particles. Off stops them
 until turned on again, when they are made afresh.
 
+#### Particles: the floor
+
+Hailstone (not in the original: its particle step has no floor test): a particle of an actor emitter or a WLD cloud
+whose definition falls (`gravity > 0`) vanishes when its drawn lower edge passes the floor below its point, instead of
+sinking through it (`game::ParticleSystem`, `app::ActorEmitters::floor_at`). Spell particles, and anything without a
+floor, keep falling as before. Only a particle moving down is stopped: one born below the floor keeps falling, and
+one rising through it is not stopped. The floor is the zone collision's `floor_below`, which ignores passable and transparent
+triangles (water, glass, effects); lifts and boats are not part of it. A particle keeps the floor it was born over,
+unless its emitter follows its attachment and then it follows the floor of the moment. The floor is asked at most once
+per visible emitter with falling particles each frame, on the main thread, and the answer is cached per attachment
+until its point moves more than a unit across or half a unit up or down.
+
 #### Particles: spell stages and range
 
 A spell's stages play for every caster, players and NPCs alike: the cast stage on OP_BeginCast, the impact stage when
