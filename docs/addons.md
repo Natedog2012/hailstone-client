@@ -1161,8 +1161,10 @@ Not checked yet:
 - **Suggested add-ons live.** Checked in memory and drawn in tests; a first login to a real server that lists a
   suggested world has not been tried.
 - **macOS.** No plugin add-on has been installed there.
-- **Hosted add-ons live.** Checked on disk with made-up assemblies; no hosted add-on or host offering a slot has been
-  released or installed from GitHub, and HSMono has not loaded one installed this way.
-- **InGame.cfg lines live.** Checked on disk and drawn in tests; no released add-on asks for one yet.
+- **Hosted add-ons live.** E3 was installed on Windows and ran in HSMono. Updating and removing a hosted add-on are
+  checked on disk only, with made-up assemblies.
+- **InGame.cfg lines live.** E3 was installed on Windows, the login screen asked where its line goes, and E3 started
+  at world entry from the server's `InGame.cfg`. A line for every character or for one character, an update that changes the line, and Remove taking it out are checked
+  on disk in tests only.
 - **Dependencies live.** The records, the cards one after another and the waiting are checked in memory and with the
   test hosts; no add-on with a `requires` has been released or installed from GitHub yet.

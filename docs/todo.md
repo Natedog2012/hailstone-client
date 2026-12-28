@@ -128,7 +128,8 @@ Server-dependent systems stock EQEmu never sends keep their live checks open pas
   - Needs a load-time check that its files are the ones a signed manifest named.
   - The client keeps neither the signed manifest nor per-file signed hashes, so naming a repository grants no capabilities for now.
 - [x] An add-on can ask for `InGame.cfg` lines, with the player's yes and choice of place (docs/addons.md "InGame.cfg lines").
-  - [ ] Try it live with an E3 release whose manifest has `ingame /mono e3`: the question, the line, E3 starting at world entry.
+  - [x] Live on Windows (MSVC, 2026-12-27): E3 installed, the login screen asked where its line goes, the server's `InGame.cfg` ran it at world entry, and E3 started in HSMono.
+  - [ ] Not tried live: a line for every character or for one character, an update that changes the line, and Remove taking it out.
 - [x] Minimum versions on required add-ons (`required = owner/repo:1.0.0-preview.4`, SemVer order, highest minimum wins, malformed = invalid policy). From fryguy503's PR #93.
 - [x] **Decided at the zone-in by its own rules.**
   - The cached copy only informs the login screen.
