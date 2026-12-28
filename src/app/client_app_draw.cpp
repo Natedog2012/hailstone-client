@@ -28,8 +28,9 @@
 namespace hailstone::app::client_internal {
 
 void ClientApp::draw_group_indicators(const glm::mat4& view_proj) {
-    if (!group_indicator_options_.enabled || ui_host_.group_indicator_pins.empty() || !conn_) return;
-    const auto indicators = group_indicators(ui_host_, view_proj, feet_, hidden_spawn(), market_hidden_);
+    if (!group_indicator_options_.enabled || !conn_) return;
+    const auto indicators = group_indicators(ui_host_, view_proj, feet_, hidden_spawn(), market_hidden_,
+                                             group_indicator_options_.all);
     if (indicators.count)
         paint_group_indicators(*ui_.world_draw_list(), indicators, group_indicator_options_,
                                {view_area_.x, view_area_.y, view_area_.w, view_area_.h}, ui_.scale());

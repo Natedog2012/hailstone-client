@@ -16,6 +16,10 @@ local push, pop, button, drawText = ui.PushID, ui.PopID, ui.InvisibleButton, ui.
 ui.PushID = function(id, ...) idStack[#idStack + 1] = id return push(id, ...) end
 ui.PopID = function(...) idStack[#idStack] = nil return pop(...) end
 ui.InvisibleButton = function(id, ...)
+  if id == "##row" and focusKey and idStack[#idStack] == focusKey then
+    ui.SetKeyboardFocusHere()
+    focusKey = nil
+  end
   local hit = button(id, ...)
   if forcedId == id then forcedId = nil return true end
   if id == "##row" and forcedKey ~= nil and idStack[#idStack] == forcedKey then forcedKey = nil return true end
@@ -117,6 +121,15 @@ struct PackFixture {
         s->frames(1);
         ImGui::GetIO().AddMouseWheelEvent(0, notches);
         s->frames(2);
+    }
+    // An Interface section can extend below the visible rows. Only a real row, once visible, takes the press.
+    void scroll_click(const std::string& key) {
+        INFO(key);
+        click_row(key);
+        if (run("return forcedKey") == "") return;
+        wheel(20);
+        for (int i = 0; i < 10 && run("return forcedKey") != ""; ++i) wheel(-1);
+        REQUIRE(run("return forcedKey") == "");
     }
     // ImGui's own navigation one row down (the pad's D-pad down, as the backend sends it).
     void nav_down() {
@@ -415,30 +428,145 @@ TEST_CASE("UI packs (gamepad): Options > Interface opens the colour picker on a 
     CHECK(f.no_errors());
 }
 
-TEST_CASE("UI packs (gamepad): Options > Interface changes offscreen group indicators") {
+TEST_CASE("UI packs (gamepad): Interface changes group indicator arrows, members and labels") {
     PackFixture f({{"options.section", "Interface"}});
-    f.options = {{"group_indicators", 0}, {"group_indicator_numbers", 1}, {"group_indicator_compact", 0},
-                 {"group_indicator_height", 4}, {"group_indicator_inset", 10}};
+    f.options = {{"group_indicators", 0}, {"group_indicator_all", 0}, {"group_indicator_placement", 0},
+                 {"group_indicator_shape", 0}, {"group_indicator_size", 100}, {"group_indicator_inset", 10},
+                 {"group_indicator_background", 1}, {"group_indicator_name", 1}, {"group_indicator_compact", 0},
+                 {"group_indicator_rear", 1}, {"group_indicator_distance", 0}, {"group_indicator_health", 0},
+                 {"group_indicator_elevation", 1}, {"group_indicator_numbers", 1}, {"group_indicator_height", 4}};
     f.s->api.show("OptionsWindow", true);
     f.s->frames(3);
     REQUIRE(f.no_errors());
     REQUIRE(f.drew("Offscreen group indicators"));
+    CHECK_FALSE(f.drew("Customize indicators"));
     CHECK(f.options["group_indicators"] == 0);
-    f.click_row("setting:group_indicators");
-    CHECK(f.options["group_indicators"] == 1);
-    if (!f.drew("Arrow edge inset")) f.wheel(-2); // the interface status rows can push the last controls below the fold
-    REQUIRE(f.drew("Arrow edge inset"));
-    f.click_row("setting:group_indicator_numbers");
-    f.click_row("setting:group_indicator_compact");
-    f.click_row("setting:group_indicator_height");
-    f.click_row("setting:group_indicator_inset");
+    f.scroll_click("setting:group_indicators");
+    REQUIRE(f.options["group_indicators"] == 1);
+    f.scroll_click("setting:group_indicator_all");
+    f.scroll_click("setting:group_indicator_placement");
+    f.scroll_click("setting:group_indicator_shape");
+    f.scroll_click("setting:group_indicator_size");
+    f.scroll_click("setting:group_indicator_inset");
+    f.scroll_click("setting:group_indicator_background");
+    CHECK(f.options["group_indicator_all"] == 1);
+    CHECK(f.options["group_indicator_placement"] == 1);
+    CHECK(f.options["group_indicator_shape"] == 1);
+    CHECK(f.options["group_indicator_size"] == 105);
+    CHECK(f.options["group_indicator_inset"] == 11);
+    CHECK(f.options["group_indicator_background"] == 0);
+
+    f.scroll_click("group_indicator_view");
+    ImGui::GetIO().BackendFlags |= ImGuiBackendFlags_HasGamepad;
+    f.run("focusKey = 'group_indicator_view'");
+    f.s->frames(3);
+    REQUIRE(f.drew("Labels"));
+    f.press("left");
+    REQUIRE(f.drew("Arrows"));
+    f.press("right");
+    REQUIRE(f.drew("Labels"));
+    f.scroll_click("setting:group_indicator_compact");
+    f.scroll_click("setting:group_indicator_name");
+    f.scroll_click("setting:group_indicator_rear");
+    f.scroll_click("setting:group_indicator_distance");
+    f.scroll_click("setting:group_indicator_health");
+    f.scroll_click("setting:group_indicator_numbers");
+    f.scroll_click("setting:group_indicator_elevation");
+    f.scroll_click("setting:group_indicator_height");
+    CHECK(f.options["group_indicator_name"] == 0);
+    CHECK(f.options["group_indicator_rear"] == 0);
+    CHECK(f.options["group_indicator_distance"] == 1);
+    CHECK(f.options["group_indicator_health"] == 1);
+    CHECK(f.options["group_indicator_elevation"] == 0);
     CHECK(f.options["group_indicator_numbers"] == 0);
     CHECK(f.options["group_indicator_compact"] == 1);
     CHECK(f.options["group_indicator_height"] == 5);
-    CHECK(f.options["group_indicator_inset"] == 11);
-    f.wheel(20);
-    f.click_row("setting:group_indicators");
+    f.scroll_click("setting:group_indicators");
     CHECK(f.options["group_indicators"] == 0);
+    f.s->frames(3);
+    CHECK_FALSE(f.drew("Customize indicators"));
+    CHECK(f.options["group_indicator_all"] == 1);
+    CHECK(f.no_errors());
+}
+
+TEST_CASE("UI packs (gamepad): group indicator scale supports dragging and D-pad steps on one row") {
+    PackFixture f({{"options.section", "Interface"}});
+    f.options = {{"group_indicators", 1}, {"group_indicator_size", 100}};
+    auto& io = ImGui::GetIO();
+    io.BackendFlags |= ImGuiBackendFlags_HasGamepad;
+    f.s->api.show("OptionsWindow", true);
+    f.run(R"lua(
+        local circle = ui.DrawCircleFilled
+        ui.DrawCircleFilled = function(x, y, ...)
+            if idStack[#idStack] == "setting:group_indicator_size" then scaleX, scaleY = x, y end
+            return circle(x, y, ...)
+        end
+    )lua");
+    f.s->frames(3);
+    for (int i = 0; i < 12 && !f.drew("Indicator scale"); ++i) f.wheel(-1);
+    f.run("focusKey = 'setting:group_indicator_size'");
+    f.s->frames(3);
+    REQUIRE(f.drew("Indicator scale"));
+    REQUIRE(f.options["group_indicator_size"] == 100);
+    f.press("left");
+    CHECK(f.options["group_indicator_size"] == 95);
+    f.press("right");
+    CHECK(f.options["group_indicator_size"] == 100);
+    REQUIRE(f.run("return scaleX") != "");
+    const float x = std::stof(f.run("return scaleX"));
+    const float y = std::stof(f.run("return scaleY"));
+    io.AddMousePosEvent(x, y);
+    f.s->frames(2);
+    io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+    f.s->frames(2);
+    io.AddMousePosEvent(x + 400, y);
+    f.s->frames(2);
+    CHECK(f.options["group_indicator_size"] == 180);
+    io.AddMousePosEvent(x - 400, y);
+    f.s->frames(2);
+    CHECK(f.options["group_indicator_size"] == 60);
+    io.AddMousePosEvent(x, y);
+    f.s->frames(2);
+    io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+    f.s->frames(2);
+    CHECK(f.options["group_indicator_size"] == 100);
+    CHECK(f.no_errors());
+}
+
+TEST_CASE("UI packs (gamepad): group indicator fading and colours use their own controls and reset") {
+    PackFixture f({{"options.section", "Interface"}});
+    f.options = {{"group_indicators", 1}, {"group_indicator_opacity", 80}, {"group_indicator_fade", 0},
+                 {"group_indicator_fade_span", 100}, {"group_indicator_fade_min", 25},
+                 {"group_indicator_color_above", 0x445566}, {"group_indicator_color_panel", 0x223344},
+                 {"target_ring_color_0", 0x808080}};
+    auto& s = *f.s;
+    s.api.show("OptionsWindow", true);
+    s.frames(3);
+    f.scroll_click("group_indicator_view");
+    f.scroll_click("group_indicator_view");
+    f.scroll_click("setting:group_indicator_opacity");
+    CHECK_FALSE(f.drew("Fade distance"));
+    f.scroll_click("setting:group_indicator_fade");
+    f.scroll_click("setting:group_indicator_fade_span");
+    f.scroll_click("setting:group_indicator_fade_min");
+    CHECK(f.options["group_indicator_opacity"] == 85);
+    CHECK(f.options["group_indicator_fade"] == 10);
+    CHECK(f.options["group_indicator_fade_span"] == 110);
+    CHECK(f.options["group_indicator_fade_min"] == 30);
+    f.scroll_click("group_indicator_view");
+    f.scroll_click("setting:group_indicator_color_panel");
+    REQUIRE(s.api.shown("ColorPickerWnd"));
+    REQUIRE(s.host.color_pick);
+    CHECK(s.host.color_pick->rgb == 0x223344u);
+    REQUIRE(s.api.click_child("ColorPickerWnd", "CPW_TC14Button"));
+    REQUIRE(s.api.click_child("ColorPickerWnd", "CPW_Accept_Button"));
+    CHECK(f.options["group_indicator_color_panel"] == 0);
+    CHECK(f.options["group_indicator_color_above"] == 0x445566);
+    s.frames(3);
+    f.scroll_click("group_indicator_color_default");
+    CHECK(f.options["group_indicator_color_above"] == -1);
+    CHECK(f.options["group_indicator_color_panel"] == -1);
+    CHECK(f.options["target_ring_color_0"] == 0x808080);
     CHECK(f.no_errors());
 }
 

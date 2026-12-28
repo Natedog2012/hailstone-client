@@ -960,22 +960,57 @@ Rules: docs/mechanics.md "Group roles". The controls use the GroupWindow / Playe
 **Show Offscreen Arrows** and click the pin on a Modern group card, or right-click a member's name and choose
 **Show offscreen arrow**. On Gamepad, press Y on the member in Group. Anyone can pin another member.
 Selecting a pin leaves your target and group roles alone. A filled pin stays on the card while the member
-is in view. The edge labels themselves take no clicks.
+is in view. The edge labels themselves take no clicks. **Show All Members** hides the pins and tracks
+everyone eligible. Turn it off to use your previous selections again.
 
 An arrow shows which way to turn from the camera. **Behind** means the member is behind the camera.
-Blue with an up chevron means higher, amber with a down chevron means lower, and green with an equals sign
+By default, blue with an up chevron means higher, amber with a down chevron means lower, and green with an equals sign
 means level. Height compares the members' feet in world units. A small difference counts as level even
 when the models are different sizes. This is a bearing, with no path or floor detection.
 
-The character's `hailstone.ini` stores the following display options.
+Use **Customize Indicators** in either pack to choose what you see.
+
+- **Arrows** lets you pick a shape, change the inset, or remove the label background. Drag **Indicator Scale**
+  to resize arrows and labels together from 60% to 180% of their normal size at your UI scale. Auto puts
+  each arrow where the bearing meets the edge. Restricting the edges moves the arrows without changing
+  where they point.
+- **Labels** lets you combine a name or F-key, Behind, elevation, 3D distance between feet and HP
+  percentage when known. Turn off all five for arrows alone. The arrow colour still shows elevation.
+- **Opacity and Fade** can dim distant members. For example, start at 50 units with a fade distance of
+  100 and a minimum of 25%. At 100 units an indicator retains 62.5% of its opacity. At 150 units and
+  beyond it retains 25%. A minimum of zero hides it at the end of the fade.
+- **Colors** opens the picker for each height cue, the main text and the background. **Default Colors**
+  resets just these five colours.
+
+The character's `hailstone.ini` stores the following display options. Colour values are decimal RGB
+integers in the file, shown here in hexadecimal.
 
 | Setting | Default | Effect |
 | --- | --- | --- |
-| `display.group_indicators` | 0 | Show pin controls and arrows in both packs |
+| `display.group_indicators` | 0 | Enable the overlay and its controls |
+| `display.group_indicator_all` | 0 | Show all eligible members instead of individual pins |
+| `display.group_indicator_placement` | 0 | Auto, sides, top/bottom, left, right, top or bottom (0–6) |
+| `display.group_indicator_shape` | 0 | Arrow, chevron or triangle (0–2) |
+| `display.group_indicator_size` | 100 | Scale arrows and text together (60–180%) |
 | `display.group_indicator_height` | 4 | Count differences up to this many world units as level (0–30) |
 | `display.group_indicator_inset` | 10 | Space from the 3D view's edge in scaled UI pixels (4–80) |
+| `display.group_indicator_background` | 1 | Draw a panel behind each label |
+| `display.group_indicator_name` | 1 | Identify members by name or key |
+| `display.group_indicator_elevation` | 1 | Show the elevation symbol and text |
 | `display.group_indicator_numbers` | 1 | Show the amount above or below |
 | `display.group_indicator_compact` | 0 | Label by the member's F2–F6 key instead of name |
+| `display.group_indicator_rear` | 1 | Label members behind the camera |
+| `display.group_indicator_distance` | 0 | Show 3D distance in world units |
+| `display.group_indicator_health` | 0 | Show known HP percentages |
+| `display.group_indicator_opacity` | 100 | Base opacity (20–100%) |
+| `display.group_indicator_fade` | 0 | Distance to start fading (0 off, up to 2000 units) |
+| `display.group_indicator_fade_span` | 100 | Additional distance to reach the minimum (10–1000 units) |
+| `display.group_indicator_fade_min` | 25 | Percentage of base opacity retained (0–100%) |
+| `display.group_indicator_color_above` | `#82D2FF` | Higher members |
+| `display.group_indicator_color_level` | `#B1EFD8` | Level members |
+| `display.group_indicator_color_below` | `#FFBD85` | Lower members |
+| `display.group_indicator_color_text` | `#F1F7FF` | Name, Behind, HP and distance |
+| `display.group_indicator_color_panel` | `#0E121B` | Label background |
 
 Pins last for the current group, follow names across row changes and are cleared when leaving the character.
 A missing, dead, offline, invisible or out-of-zone member has no arrow. The map's marker permission and vanilla

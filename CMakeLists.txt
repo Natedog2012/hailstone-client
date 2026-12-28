@@ -943,6 +943,7 @@ add_library(hailstone_engine STATIC
   src/app/chat_tab_bar.cpp
   src/app/chat_bubble_feed.cpp
   src/app/chat_bubble_renderer.cpp
+  src/app/group_indicator_options.cpp
   src/app/group_indicators.cpp
   src/app/chat_tabs_command.cpp
   src/app/lua_ui_spellbook.cpp

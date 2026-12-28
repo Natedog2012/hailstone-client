@@ -35,17 +35,10 @@ local ARROW_HIT = 14   -- half the side of an arrow's click target, unscaled pix
 local TEST_CHIP_W = 80 -- the Test chip's width, unscaled pixels
 local CHIP_INSET = 8   -- the chip's gap above and below, unscaled pixels
 local TEST_LABEL = "Test"
-local GROUP_INDICATORS = {
-  { "Offscreen group indicators", "group_indicators", "bool" },
-  { "Show height difference", "group_indicator_numbers", "bool" },
-  { "Use F-key labels", "group_indicator_compact", "bool" },
-  { "Level within", "group_indicator_height", { 0, 30, 1, " units" } },
-  { "Arrow edge inset", "group_indicator_inset", { 4, 80, 1, " px" } },
-}
 
 local function contributedRows(rows, targets)
   local groups, result = {}, {}
-  local ringHeld = false
+  local heldColors = {}
   local activate = API.Supports("contributions", "Activate") and API.contributions.Activate or nil
   if API.Supports("contributions", "List") then
     for _, item in ipairs(API.contributions.List(OW)) do
@@ -75,9 +68,9 @@ local function contributedRows(rows, targets)
       local group = r.option and groups["setting:" .. r.option]
       if group and group.disabled then
         r.disabled, r[3] = true, nil
-        if r.option:find("^target_ring_color_") then ringHeld = true end
+        if r.colorGroup then heldColors[r.colorGroup] = true end
       end
-      if r.ringDefault then r.disabled = ringHeld end -- (puts every colour back: not while one is held)
+      if r.colorDefault then r.disabled = heldColors[r.colorDefault] end -- keep the reset off while a colour is held
       result[#result + 1] = r
       addNotices(group)
     end
@@ -403,25 +396,113 @@ local function textureStudioRow()
     press = function() API.settings.SetOption("texture_studio", 1) end }
 end
 
--- The target ring's con sections (game::kTargetIndicatorSections 0..6), each with its colour: A opens this pack's
--- colour picker on it (the window's TargetRingColor<n> children, app/lua_ui_dialogs.cpp), the last row puts all
--- seven back.
+-- A opens the pack's colour picker. Reset affects just the colours in this group.
 local RING_CONS = { "Gray con", "Green con", "Light blue con", "Dark blue con", "White con", "Yellow con", "Red con" }
-local function addRingColorRows(rows)
+local INDICATOR_COLORS = { "Above", "Level", "Below", "Text", "Panel" }
+local function addColorRows(rows, parts, title, prefix, child)
   local any = false
-  for i, con in ipairs(RING_CONS) do
-    local name = "target_ring_color_" .. (i - 1)
+  for i, part in ipairs(parts) do
+    local key = parts == RING_CONS and (i - 1) or part
+    local name = prefix .. tostring(key):lower()
     local rgb = API.settings.Option(name)
     if rgb then
       any = true
-      rows[#rows + 1] = { "Target ring colour: " .. con, ("#%06X"):format(rgb), ext = true, option = name,
-        valueColor = { (rgb >> 16 & 0xff) / 255, (rgb >> 8 & 0xff) / 255, (rgb & 0xff) / 255, 1 },
-        press = function() API.windows.ClickChild(OW, "TargetRingColor" .. (i - 1)) end }
+      rows[#rows + 1] = { title .. " colour: " .. part, ("#%06X"):format(rgb), ext = true, option = name,
+        colorGroup = prefix, swatch = rgb, valueColor = C.text,
+        press = function() API.windows.ClickChild(OW, child .. key) end }
     end
   end
   if any then
-    rows[#rows + 1] = { "Target ring default colours", "Press A", ext = true, key = "target_ring_color_default",
-      ringDefault = true, press = function() API.windows.ClickChild(OW, "TargetRingColorDefault") end }
+    rows[#rows + 1] = { title .. " default colours", "Press A", ext = true, key = prefix .. "default",
+      colorDefault = prefix, press = function() API.windows.ClickChild(OW, child .. "Default") end }
+  end
+end
+
+-- Keep the view selector in place so the D-pad can switch between short lists without losing focus.
+local INDICATOR_VIEWS = { "Arrows", "Labels", "Opacity and fade", "Colours" }
+local INDICATOR_EDGES = { "Auto", "Left/right edges", "Top/bottom edges", "Left only", "Right only", "Top only", "Bottom only" }
+local INDICATOR_SHAPES = { "Arrow", "Chevron", "Triangle" }
+local INDICATOR_SCALE = { 60, 180, 5, " %" }
+local indicatorView = 1
+
+-- The list row remains the only navigation target. Pad and arrow presses still step the value.
+local draggingScale = false
+local function indicatorScaleSlider(row, x0, x1, y)
+  local lo, hi = INDICATOR_SCALE[1], INDICATOR_SCALE[2]
+  local value = API.settings.Option(row.option)
+  local mx = ui.GetMousePos()
+  if ui.IsMouseClicked(ui.Mouse.Left) then
+    draggingScale = ui.IsItemActive() and mx >= x0 - T.px(8) and mx <= x1 + T.px(8)
+  end
+  if draggingScale and ui.IsItemActive() and ui.IsMouseDown(ui.Mouse.Left) then
+    local t = math.max(0, math.min(1, (mx - x0) / (x1 - x0)))
+    local nextValue = math.floor(lo + t * (hi - lo) + 0.5)
+    if nextValue ~= value then API.settings.SetOption(row.option, nextValue) end
+  end
+  if not ui.IsMouseDown(ui.Mouse.Left) then
+    row.scaleRelease = draggingScale
+    draggingScale = false
+  end
+  local thumb = x0 + (x1 - x0) * (value - lo) / (hi - lo)
+  local h = T.px(4)
+  T.rect(x0, y - h, x1, y + h, C.sunken, 1, h)
+  T.rect(x0, y - h, thumb, y + h, C.accent, 1, h)
+  local c = draggingScale and C.text or C.accent
+  ui.DrawCircleFilled(thumb, y, T.px(9), c[1], c[2], c[3], 1)
+end
+
+local function addIndicatorRows(rows)
+  local enabled = optionRow("Offscreen group indicators", "group_indicators", "bool")
+  if not enabled then return end
+  enabled.ext = true
+  rows[#rows + 1] = enabled
+  if API.settings.Option("group_indicators") == 0 then return end
+  local function add(label, name, choices)
+    local r = optionRow(label, "group_indicator_" .. name, choices or "bool")
+    if r then
+      r.ext = true
+      rows[#rows + 1] = r
+    end
+    return r
+  end
+  add("Show all members", "all")
+  rows[#rows + 1] = { note = API.settings.Option("group_indicator_all") == 1
+    and "Pins are hidden. Switch this off to use your pins again."
+    or "Press " .. pad.label("y") .. " on a member in Group to pin their arrow." }
+  rows[#rows + 1] = { "Customize indicators", INDICATOR_VIEWS[indicatorView], function(dir)
+    indicatorView = (indicatorView - 1 + dir) % #INDICATOR_VIEWS + 1
+  end, key = "group_indicator_view" }
+  if indicatorView == 1 then
+    add("Arrow placement", "placement", INDICATOR_EDGES)
+    add("Arrow shape", "shape", INDICATOR_SHAPES)
+    add("Indicator scale", "size", INDICATOR_SCALE)
+    add("Arrow edge inset", "inset", { 4, 80, 1, " px" })
+    add("Label background", "background")
+  elseif indicatorView == 2 then
+    add("Show name", "name")
+    if API.settings.Option("group_indicator_name") ~= 0 then add("Use F-key labels", "compact") end
+    add("Show Behind", "rear")
+    add("Show distance", "distance")
+    add("Show health percentage", "health")
+    add("Show elevation label", "elevation")
+    if API.settings.Option("group_indicator_elevation") ~= 0 then
+      add("Show height difference", "numbers")
+    end
+    add("Level within", "height", { 0, 30, 1, " units" })
+  elseif indicatorView == 3 then
+    add("Indicator opacity", "opacity", { 20, 100, 5, " %" })
+    local start = add("Start fading at", "fade", { 0, 2000, 10, " units" })
+    if start then
+      if API.settings.Option("group_indicator_fade") == 0 then
+        start[2] = "Off"
+      else
+        add("Fade distance", "fade_span", { 10, 1000, 10, " units" })
+        add("Minimum opacity", "fade_min", { 0, 100, 5, " %" })
+        rows[#rows + 1] = { note = "The minimum is a share of your opacity. At 0%, distant indicators disappear." }
+      end
+    end
+  else
+    addColorRows(rows, INDICATOR_COLORS, "Indicator", "group_indicator_color_", "GroupIndicatorColor")
   end
 end
 
@@ -886,16 +967,7 @@ local PAGES = {
         rows[#rows + 1] = x
       end
     end
-    for _, o in ipairs(GROUP_INDICATORS) do
-      local x = optionRow(o[1], o[2], o[3])
-      if x then
-        x.ext = true
-        rows[#rows + 1] = x
-        if o[2] == "group_indicators" then
-          rows[#rows + 1] = { note = "Press " .. pad.label("y") .. " on a member in Group to pin their arrow." }
-        end
-      end
-    end
+    addIndicatorRows(rows)
     -- The name plates' text (game/nameplate_style.h).
     local faces = API.settings.OptionChoices("plate_font_face")
     if faces and #faces > 0 then
@@ -921,7 +993,7 @@ local PAGES = {
     sizeNames[#sizeNames + 1] = "Off"; sizeValues[#sizeValues + 1] = 0
     local x = optionRow("Target ring max size", "target_ring_max_size", sizeNames, sizeValues)
     if x then rows[#rows + 1] = x end
-    addRingColorRows(rows)
+    addColorRows(rows, RING_CONS, "Target ring", "target_ring_color_", "TargetRingColor")
     vitals.addOptions(rows)
     local modes = API.chat.HitModes()
     local function addHitMode(h)
@@ -1469,6 +1541,12 @@ ui.window("Options", function()
           if red then G.swatch(vx1 - T.px(36), midY - T.px(14), vx1, midY + T.px(14), red, green, blue) end
           return
         end
+        if r.swatch then -- keep the hex value readable even when the chosen colour matches the background
+          local rgb = r.swatch
+          G.swatch(vx1 - T.px(36), midY - T.px(14), vx1, midY + T.px(14),
+            (rgb >> 16 & 0xff) / 255, (rgb >> 8 & 0xff) / 255, (rgb & 0xff) / 255)
+          vx1 = vx1 - T.px(50)
+        end
         local geo = rowGeometry[i] or {}
         rowGeometry[i] = geo
         geo.chipX0, geo.chipX1, geo.leftX, geo.rightX = nil, nil, nil, nil
@@ -1488,6 +1566,11 @@ ui.window("Options", function()
         if r[3] then
           geo.leftX = vx1 - tw - T.px(16)
           T.triangle("left", geo.leftX, midY, T.px(7), focused and C.accent or C.dim, 1)
+          if r.option == "group_indicator_size" then
+            local last = math.min(rx1 - T.px(164), geo.leftX - T.px(36))
+            local first = math.max(labelRight, last - T.px(320))
+            if last - first >= T.px(60) then indicatorScaleSlider(r, first, last, midY) end
+          end
         end
         if focused and r[3] then
           if pad.menuPressed("left") then r[3](-1) end
@@ -1506,6 +1589,7 @@ ui.window("Options", function()
         -- a click on it.
         local mx, my = ui.GetMousePos()
         local byMouse = ui.IsMouseReleased(ui.Mouse.Left) and V.overRow(rowGeometry[i], mx, my)
+        if byMouse and r.scaleRelease then return end -- a drag must not also advance the row
         local target = byMouse and V.clickTarget(rowGeometry[i], mx, T.px(ARROW_HIT)) or nil
         V.perform(r, V.activation(r, byMouse and "mouse" or "pad", target), API.settings.PlaySoundTest)
       end, function(i)

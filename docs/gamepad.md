@@ -345,7 +345,11 @@ for the roles the server confirmed.
 - Turn on **Offscreen group indicators** under **Options > Interface** to pin group members. In **Group**,
   press Y on another member, choose **Show offscreen arrow** and press A. Repeat to unpin. You can do this
   without being the leader. The HUD shows the pin beside the name and an arrow when the member is out of
-  view. See [Offscreen group indicators](dev-ui.md#offscreen-group-indicators) for height and label settings.
+  view. **Show all members** hides pins and shows everyone eligible. Switch it off to return to your pins.
+- In **Options > Interface**, move left or right on **Customize indicators** to choose Arrows, Labels,
+  Opacity and fade, or Colours. Under Arrows, drag **Indicator scale** or use left and right to resize
+  arrows and labels in 5% steps. Press A on a colour to open the picker. See
+  [Offscreen group indicators](dev-ui.md#offscreen-group-indicators) for the per-character settings.
 
 ### Main menu
 

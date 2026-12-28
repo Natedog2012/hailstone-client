@@ -134,14 +134,16 @@ bool member_role(const game::GroupMember& m, int role) {
     return role == 1 ? m.main_tank : role == 2 ? m.main_assist : m.puller;
 }
 
-bool group_indicators_enabled(const UiHost& host) {
+bool group_pins_enabled(const UiHost& host) {
     // A headless box owns its Group window but has no local world overlay to draw these pins.
-    return !host.display_presents && host.get_option && host.get_option("group_indicators") > 0;
+    // Showing everyone hides the controls without changing the viewer's individual selections.
+    return !host.display_presents && host.get_option && host.get_option("group_indicators") > 0 &&
+           host.get_option("group_indicator_all") == 0;
 }
 
 // A pin belongs to the viewer, independent of the server's role assignments and the current target.
 bool set_group_pin(UiHost& host, const std::string& name, bool on) {
-    if (!host.conn || !group_indicators_enabled(host)) return false;
+    if (!host.conn || !group_pins_enabled(host)) return false;
     const auto& group = host.conn->group();
     if (!group.active || !group.has_member(name) || iequals(name, self_name(*host.conn))) return false;
     host.group_indicator_pins.retain(group);
@@ -204,7 +206,7 @@ std::vector<UiHost::MenuRow> group_role_rows(UiHost& host, const std::string& na
 bool open_member_roles(UiHost& host, const std::string& name, float x, float y) {
     auto rows = group_role_rows(host, name);
     if (rows.empty()) return false;
-    if (group_indicators_enabled(host) && !iequals(name, self_name(*host.conn))) {
+    if (group_pins_enabled(host) && !iequals(name, self_name(*host.conn))) {
         UiHost::MenuRow pin;
         pin.text = "Show offscreen arrow";
         pin.check = host.group_indicator_pins.pinned(name);
@@ -463,7 +465,7 @@ public:
             return;
         }
         if (const int n = index_after(id, "Hailstone_GroupPin"); n >= 1 && n <= 5) {
-            const auto* m = group_indicators_enabled(host) ? other_member(c, n - 1) : nullptr;
+            const auto* m = group_pins_enabled(host) ? other_member(c, n - 1) : nullptr;
             out.enabled = out.shown = m != nullptr;
             if (m) out.checked = host.group_indicator_pins.pinned(m->name);
             return;

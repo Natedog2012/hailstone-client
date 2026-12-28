@@ -1,10 +1,14 @@
 #include <doctest/doctest.h>
 
 #include <array>
+#include <chrono>
 #include <cmath>
+#include <format>
 #include <functional>
 #include <limits>
 #include <memory>
+
+#include <imgui_internal.h>
 
 #include "app/group_indicator_options.h"
 #include "app/group_indicators.h"
@@ -141,6 +145,45 @@ TEST_CASE("Group indicators: a stationary member still has a bearing until the a
     CHECK(scene.collect().count == 0);
 }
 
+TEST_CASE("Group indicators: all members respects permissions and uses known HP and 3D foot distance") {
+    IndicatorScene scene;
+    scene.host.group_indicator_pins.clear();
+    scene.actor().position = {-2, 9, 22}; // 3, 4, 12 units from the player
+    scene.actor().hp_percent = 83;
+    scene.actor().hp_known = false;
+    const auto all = [&] { return app::group_indicators(scene.host, scene.vp, {1, 5, 6}, 0, {}, true); };
+    const auto marks = all();
+    REQUIRE(marks.count == 1);
+    CHECK(marks.members[0].range == doctest::Approx(13));
+    CHECK(marks.members[0].hp == -1);
+    scene.actor().hp_known = true;
+    CHECK(all().members[0].hp == 83);
+    scene.actor().hp_percent = 255;
+    CHECK(all().members[0].hp == -1);
+    CHECK(scene.collect().count == 0); // changing mode left the pins alone
+    scene.filter->deny = true;
+    CHECK(all().count == 0);
+    scene.filter->deny = false;
+    scene.filters.set_vanilla_enabled(true);
+    CHECK(all().count == 0);
+}
+
+TEST_CASE("Group indicators: fade is optional and relative to the selected opacity") {
+    app::GroupIndicatorOptions o;
+    o.opacity = 80;
+    CHECK(o.alpha(10000) == doctest::Approx(0.8));
+    o.fade = 50;
+    o.fade_span = 200;
+    o.fade_min = 25;
+    CHECK(o.alpha(10) == doctest::Approx(0.8));
+    CHECK(o.alpha(50) == doctest::Approx(0.8));
+    CHECK(o.alpha(150) == doctest::Approx(0.5));
+    CHECK(o.alpha(250) == doctest::Approx(0.2));
+    CHECK(o.alpha(300) == doctest::Approx(0.2));
+    o.fade_min = 0;
+    CHECK(o.alpha(250) == 0);
+}
+
 TEST_CASE("Group indicators: a visibility callback cannot authorize a replacement actor or roster") {
     IndicatorScene scene;
     scene.filter->on_marker = [&] { ++scene.actor().incarnation; };
@@ -195,5 +238,132 @@ TEST_CASE("Group indicators: the live draw respects viewport, HUD space, stacked
     CHECK(top[2] > 490);
     CHECK(top[2] < 590);
     ImGui::EndFrame();
+}
+
+TEST_CASE("Group indicators: fixed edges, pointer-only mode, custom colour, opacity and label data") {
+    using O = app::GroupIndicatorOptions;
+    std::unique_ptr<ImGuiContext, decltype(&ImGui::DestroyContext)> ctx(ImGui::CreateContext(), ImGui::DestroyContext);
+    auto& io = ImGui::GetIO();
+    io.IniFilename = nullptr;
+    io.DisplaySize = {1000, 600};
+    io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+    ImGui::NewFrame();
+    auto& list = *ImGui::GetBackgroundDrawList();
+    app::GroupIndicators sample;
+    sample.members[0] = {"Liora", 3, {0, 1}, -12, true, 150, 84};
+    sample.count = 1;
+    O options;
+    options.enabled = true;
+    options.name = options.rear = options.elevation = false;
+    options.color_below = 0x345678;
+    options.opacity = 80;
+    options.fade = 100;
+    options.fade_min = 0;
+    // A directly rearward bearing is parallel to either side. Its position must remain finite.
+    const auto draw = [&] {
+        const int first = list.VtxBuffer.Size;
+        app::paint_group_indicators(list, sample, options, {0, 0, 1000, 600}, 1);
+        REQUIRE(list.VtxBuffer.Size > first);
+        ImRect bounds(list.VtxBuffer[first].pos, list.VtxBuffer[first].pos);
+        bool tinted = false;
+        for (int i = first; i < list.VtxBuffer.Size; ++i) {
+            const auto& v = list.VtxBuffer[i];
+            bounds.Add(v.pos);
+            if (v.col == IM_COL32(0x34, 0x56, 0x78, 102)) tinted = true;
+        }
+        CHECK(tinted);
+        return bounds;
+    };
+    for (const int shape : {O::Arrow, O::Triangle, O::Chevron}) {
+        options.shape = shape;
+        options.placement = O::Left;
+        const auto left = draw();
+        CHECK(left.Min.x >= 0);
+        CHECK(left.Max.x < 50);
+        CHECK(left.Min.y > 540);
+        CHECK(left.Max.y <= 600);
+        options.placement = O::Right;
+        CHECK(draw().Min.x > 950);
+        options.placement = O::Top;
+        CHECK(draw().Max.y < 50);
+        options.placement = O::TopBottom;
+        CHECK(draw().Min.y > 550);
+    }
+    options.placement = O::Sides;
+    sample.members[0].direction = {-1, 0};
+    const auto plain = draw();
+    CHECK(plain.Max.x < 50);
+    options.size = 160;
+    CHECK(draw().GetWidth() > plain.GetWidth() * 1.4f);
+    options.health = true;
+    const auto hp = draw();
+    CHECK(hp.GetWidth() > 90);
+    options.distance = true;
+    CHECK(draw().GetWidth() > hp.GetWidth());
+    options.background = false;
+    options.name = options.elevation = options.rear = true;
+    CHECK(draw().GetHeight() > hp.GetHeight());
+    sample.members[0].range = 200;
+    const int before = list.VtxBuffer.Size;
+    app::paint_group_indicators(list, sample, options, {0, 0, 1000, 600}, 1);
+    CHECK(list.VtxBuffer.Size == before);
+    // A wide compass blocks the nearest point. Top only should use the space beside it first.
+    ImGui::SetNextWindowPos({240, 0});
+    ImGui::SetNextWindowSize({520, 50});
+    ImGui::Begin("Compass");
+    ImGui::End();
+    options.placement = O::Top;
+    sample.members[0].direction = {0, -1};
+    sample.members[0].range = 150;
+    options.size = 100;
+    const auto beside = draw();
+    CHECK(beside.Min.y < 35);
+    CHECK((beside.Max.x < 240 || beside.Min.x > 760));
+    ImGui::EndFrame();
+}
+
+TEST_CASE("Group indicators: warmed five-member overlay reuses ImGui buffers as bearings and data change") {
+    std::unique_ptr<ImGuiContext, decltype(&ImGui::DestroyContext)> ctx(ImGui::CreateContext(), ImGui::DestroyContext);
+    auto& io = ImGui::GetIO();
+    io.IniFilename = nullptr;
+    io.DisplaySize = {1600, 900};
+    io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+    app::GroupIndicators sample;
+    sample.count = sample.members.size();
+    app::GroupIndicatorOptions options;
+    options.enabled = options.health = options.distance = true;
+    options.fade = 80;
+    const auto frame = [&](int step) {
+        for (std::size_t i = 0; i < sample.count; ++i) {
+            const float angle = static_cast<float>(i) * 1.2f + static_cast<float>(step) * 0.025f;
+            sample.members[i] = {"Member", static_cast<int>(i) + 2, {std::cos(angle), std::sin(angle)},
+                                 7.0f * static_cast<float>(i) - 14.0f, i == 2, 40.0f + static_cast<float>(step),
+                                 100 - step % 60};
+        }
+        ImGui::NewFrame();
+        auto& list = *ImGui::GetBackgroundDrawList();
+        const int allocs = ctx->DebugAllocInfo.TotalAllocCount;
+        const auto start = std::chrono::steady_clock::now();
+        app::paint_group_indicators(list, sample, options, {0, 0, 1600, 900}, 1);
+        const auto draw = std::chrono::steady_clock::now() - start;
+        const int added = ctx->DebugAllocInfo.TotalAllocCount - allocs;
+        REQUIRE_FALSE(list.VtxBuffer.empty());
+        ImGui::EndFrame();
+        return std::pair{added, std::chrono::duration<double, std::micro>(draw).count()};
+    };
+    constexpr int frames = 120;
+    for (int i = 0; i < frames; ++i) frame(i);
+    for (const bool moving : {false, true}) {
+        int allocations = 0;
+        double us = 0;
+        for (int i = 0; i < frames; ++i) {
+            const auto [count, elapsed] = frame(moving ? i : 0);
+            allocations += count;
+            us += elapsed;
+        }
+        MESSAGE(std::format("Five indicators {}: {} ImGui allocations over {} frames, {:.3f} us/frame",
+                            moving ? "changing" : "steady", allocations, frames, us / frames));
+        CHECK(allocations == 0);
+    }
 }
 } // namespace

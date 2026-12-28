@@ -474,6 +474,116 @@ local MIN_TEXT_SIZES = { 0, 10, 11, 12, 13, 14, 16, 18, 20, 24 }
 local MIN_TEXT_NAMES = {}
 for i, v in ipairs(MIN_TEXT_SIZES) do MIN_TEXT_NAMES[i] = v == 0 and "Off" or (v .. " pt") end
 
+local function colorButton(name, rgb, id, child)
+  local r, g, b = (rgb >> 16 & 0xff) / 255, (rgb >> 8 & 0xff) / 255, (rgb & 0xff) / 255
+  ui.PushStyleColor(ui.Col.Button, r, g, b, 1)
+  ui.PushStyleColor(ui.Col.ButtonHovered, r, g, b, 0.85)
+  ui.PushStyleColor(ui.Col.ButtonActive, r, g, b, 0.7)
+  if ui.Button(id, 60 * U, 0) and canChange(name) then API.windows.ClickChild(WINDOW, child) end
+  ui.PopStyleColor(3)
+end
+
+local INDICATOR_VIEWS = { "Arrows", "Labels", "Opacity and Fade", "Colors" }
+local INDICATOR_EDGES = { "Auto", "Left/right edges", "Top/bottom edges", "Left only", "Right only", "Top only", "Bottom only" }
+local INDICATOR_SHAPES = { "Arrow", "Chevron", "Triangle" }
+local INDICATOR_COLORS = { "Above", "Level", "Below", "Text", "Panel" }
+local indicatorView = 1
+
+local function indicatorDistance(name, label, lo, hi, tooltip)
+  local v = API.settings.Option(name)
+  if v == nil then return end
+  row(label, tooltip, function()
+    local text = v == 0 and "Off" or v .. " units"
+    local step, changed = ui.SliderInt("##" .. name, v // 10, lo // 10, hi // 10, text)
+    if changed then setOption(name, step * 10) end
+  end, name)
+end
+
+local function indicatorOptions()
+  check("group_indicators", "Show Offscreen Arrows",
+    "Show the direction of group members outside your view in this zone, where map markers are allowed.")
+  -- Search all four views, even when the arrows are off. Changing a detail never enables the overlay.
+  local searching = search ~= ""
+  if not searching and API.settings.Option("group_indicators") ~= 1 then return end
+  check("group_indicator_all", "Show All Members",
+    "Show all eligible group members. Turn this off to use your current pins again.")
+  if API.settings.Option("group_indicator_all") == 1 then
+    note("Pins are hidden while showing everyone. Your selections are kept.")
+  else
+    note("Pin a member in the Group window or right-click their name to switch their arrow on or off.")
+  end
+  if not searching then
+    row("Customize Indicators", nil, function()
+      if ui.BeginCombo("##group_indicator_view", INDICATOR_VIEWS[indicatorView]) then
+        for i, title in ipairs(INDICATOR_VIEWS) do
+          if ui.Selectable(title, i == indicatorView) then indicatorView = i end
+        end
+        ui.EndCombo()
+      end
+    end)
+  end
+  if searching or indicatorView == 1 then
+    combo("group_indicator_placement", "Placement", INDICATOR_EDGES,
+      "Choose which screen edges can hold arrows. Each arrow still points toward its member.")
+    combo("group_indicator_shape", "Arrow Shape", INDICATOR_SHAPES, "Choose an arrow, chevron or triangle.")
+    slider("group_indicator_size", "Indicator Scale", 60, 180, pct,
+      "Scale the arrows and their labels together. 100% is the normal size at your current UI scale.")
+    slider("group_indicator_inset", "Edge Inset", 4, 80, function(v) return v .. " px" end,
+      "Leave at least this much space between the arrows and the edge of the view.")
+    check("group_indicator_background", "Label Background", "Show a panel behind the text.")
+  end
+  if searching or indicatorView == 2 then
+    check("group_indicator_name", "Show Name", "Identify the member by name or group slot.")
+    if searching or API.settings.Option("group_indicator_name") ~= 0 then
+      check("group_indicator_compact", "Use F-Key Labels", "Use the group slot (F2 to F6) in place of the member's name.")
+    end
+    check("group_indicator_rear", "Show Behind", "Add Behind to the label for members behind the camera.")
+    check("group_indicator_distance", "Show Distance", "Show the distance to each member in world units, including height.")
+    check("group_indicator_health", "Show Health", "Show each member's HP percentage when available.")
+    check("group_indicator_elevation", "Show Elevation Label",
+      "Show whether each member is above, below or level with you. Arrow colors still show elevation when this is off.")
+    if searching or API.settings.Option("group_indicator_elevation") ~= 0 then
+      check("group_indicator_numbers", "Show Height Difference",
+        "Show the number of units above or below you alongside the elevation cue.")
+    end
+    slider("group_indicator_height", "Level Within", 0, 30, function(v) return v .. " units" end,
+      "Treat members this many units above or below your feet as level with you.")
+  end
+  if searching or indicatorView == 3 then
+    slider("group_indicator_opacity", "Opacity", 20, 100, pct, "How solid the arrows and their labels look before fading.")
+    indicatorDistance("group_indicator_fade", "Start Fading At", 0, 2000,
+      "Fade distant indicators beyond this distance. Set to zero to turn fading off.")
+    if searching or (API.settings.Option("group_indicator_fade") or 0) > 0 then
+      indicatorDistance("group_indicator_fade_span", "Fade Distance", 10, 1000,
+        "How far beyond the start the indicator reaches its minimum opacity.")
+      slider("group_indicator_fade_min", "Minimum Opacity", 0, 100, pct,
+        "Percentage of the chosen opacity left after the fade. Zero hides distant indicators completely.")
+    end
+  end
+  if searching or indicatorView == 4 then
+    local any, canReset = false, true
+    for _, part in ipairs(INDICATOR_COLORS) do
+      local name = "group_indicator_color_" .. part:lower()
+      local rgb = API.settings.Option(name)
+      if rgb then
+        any, canReset = true, canReset and canChange(name)
+        row(part .. " Color", "Click to choose a color.", function()
+          colorButton(name, rgb, "##" .. name, "GroupIndicatorColor" .. part)
+        end, name)
+      end
+    end
+    if any then
+      row("", "Restore the default group indicator colors.", function()
+        if not canReset then ui.BeginDisabled() end
+        if ui.Button("Default Colors##group_indicators") and canReset then
+          API.windows.ClickChild(WINDOW, "GroupIndicatorColorDefault")
+        end
+        if not canReset then ui.EndDisabled() end
+      end)
+    end
+  end
+end
+
 local function displayTab()
   section("Window", function()
     combo("window_mode", "Display Mode", { "Windowed", "Borderless Fullscreen", "Fullscreen" },
@@ -674,19 +784,7 @@ local function displayTab()
     check("offer_layout_copy", "Offer Layouts to New Characters",
       "Hailstone: a character's first time in the world opens Copy Layout, to start from another character's windows, hot buttons and settings.")
   end)
-  section("Offscreen Group Indicators", function()
-    check("group_indicators", "Show Offscreen Arrows",
-      "Show the direction and height of pinned group members outside your view in this zone, where map markers are allowed.")
-    note("Pin a member in the Group window or right-click their name to switch their arrow on or off.")
-    check("group_indicator_numbers", "Show Height Difference",
-      "Show the number of units above or below you alongside the elevation cue.")
-    check("group_indicator_compact", "Use F-Key Labels",
-      "Use the group slot (F2 to F6) in place of the member's name.")
-    slider("group_indicator_height", "Level Within", 0, 30, function(v) return v .. " units" end,
-      "Treat members this many units above or below your feet as level with you.")
-    slider("group_indicator_inset", "Edge Inset", 4, 80, function(v) return v .. " px" end,
-      "Leave at least this much space between the arrows and the edge of the view.")
-  end)
+  section("Offscreen Group Indicators", indicatorOptions)
   -- Hailstone's accessibility options (game/accessibility.h; docs/dev-ui.md "Accessibility"), the player's own
   -- (hailstone.ini accessibility.*, shared by every character).
   section("Accessibility", function()
@@ -726,14 +824,7 @@ local function displayTab()
       if rgb then
         canResetColours = canResetColours and canChange(name)
         row(con[1], "Hailstone: the ring's color for a target that cons " .. con[2] .. ". Click to change it.", function()
-          local r, g, b = (rgb >> 16 & 0xff) / 255, (rgb >> 8 & 0xff) / 255, (rgb & 0xff) / 255
-          ui.PushStyleColor(ui.Col.Button, r, g, b, 1)
-          ui.PushStyleColor(ui.Col.ButtonHovered, r, g, b, 0.85)
-          ui.PushStyleColor(ui.Col.ButtonActive, r, g, b, 0.7)
-          if ui.Button("##ringcolor" .. i, 60 * U, 0) and canChange(name) then
-            API.windows.ClickChild(WINDOW, "TargetRingColor" .. (i - 1))
-          end
-          ui.PopStyleColor(3)
+          colorButton(name, rgb, "##ringcolor" .. i, "TargetRingColor" .. (i - 1))
         end, name)
       end
     end

@@ -24,6 +24,8 @@ struct GroupIndicator {
     glm::vec2 direction{};
     float elevation = 0;
     bool behind = false;
+    float range = 0;
+    int hp = -1;
 };
 
 struct GroupIndicators {
@@ -32,7 +34,8 @@ struct GroupIndicators {
 };
 
 GroupIndicators group_indicators(const UiHost& host, const glm::mat4& view_proj, glm::vec3 feet,
-                                 std::uint32_t hidden, const std::unordered_set<std::uint32_t>& invisible);
+                                 std::uint32_t hidden, const std::unordered_set<std::uint32_t>& invisible,
+                                 bool all_members = false);
 void paint_group_indicators(ImDrawList& list, const GroupIndicators& group, const GroupIndicatorOptions& options,
                             ImVec4 viewport, float scale);
 

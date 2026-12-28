@@ -1293,6 +1293,43 @@ TEST_CASE("Group indicator pins: Modern stock and custom card pin clicks do not 
     CHECK(r.run("return pinChecked") == "false");
 }
 
+TEST_CASE("Group indicator pins: showing everyone hides pin controls and preserves selections in both packs") {
+    for (const bool pad : {false, true}) {
+        RolePackRig r(pad ? "gamepad" : "modern", {pad ? "hud.lua" : "group.lua"});
+        r.group("Leader");
+        r.t.api->show("GroupWindow", true);
+        bool all = false;
+        r.t.host.get_option = [&](std::string_view key) {
+            return key == "group_indicators" || (key == "group_indicator_all" && all) ? 1 : 0;
+        };
+        REQUIRE(r.t.api->click_child("GroupWindow", "Hailstone_GroupPin1"));
+        r.frames(3);
+        const auto check = [&] {
+            return r.run("local _, pin = hs.UI.windows.ChildState('GroupWindow', 'Hailstone_GroupPin1'); "
+                         "return tostring(pin)");
+        };
+        REQUIRE(check() == "true");
+        REQUIRE(r.t.api->click_child("GroupWindow", "Gauge1", "right"));
+        REQUIRE(r.t.host.menus.size() == 1);
+        REQUIRE(r.t.host.menus[0].rows.size() == 6);
+        REQUIRE(r.t.host.menus[0].rows[1].check);
+
+        all = true;
+        REQUIRE(r.t.api->menu_click(0, 1)); // an old menu must not clear the saved selection
+        CHECK_FALSE(r.t.api->click_child("GroupWindow", "Hailstone_GroupPin1"));
+        CHECK_FALSE(r.t.api->child_shown("GroupWindow", "Hailstone_GroupPin1").value_or(true));
+        r.frames(2);
+        CHECK(check() == "nil"); // false would draw an unselected pin
+        REQUIRE(r.t.api->click_child("GroupWindow", "Gauge1", "right"));
+        REQUIRE(r.t.host.menus.size() == 1);
+        REQUIRE(r.t.host.menus[0].rows.size() == 5);
+        CHECK(r.t.host.menus[0].rows[1].text == "Main Tank");
+        all = false;
+        r.frames(2);
+        CHECK(check() == "true");
+    }
+}
+
 TEST_CASE("Group indicator pins: warmed group HUDs reuse their Lua storage in both packs") {
     for (const bool pad : {false, true}) {
         const auto* pack = pad ? "gamepad" : "modern";
@@ -1313,25 +1350,34 @@ TEST_CASE("Group indicator pins: warmed group HUDs reuse their Lua storage in bo
         const std::string_view section = pad ? "Lua window HUD Group" : "Lua window Group";
         auto& bytes = core::frame_sections::current_bytes();
         auto& times = core::frame_sections::current();
-        const auto sample = [&] {
-            r.frames(30);
+        const auto sample = [&](bool changing) {
+            auto& actor = conn.world_for_test().spawns.at(20);
+            int step = 0;
+            const auto update = [&] {
+                actor.hp_percent = static_cast<std::uint8_t>(changing ? 90 + (step++ % 10) : 95);
+            };
+            r.frames(30, update);
             bytes.clear();
             times.clear();
-            r.frames(frames);
+            r.frames(frames, update);
             const auto by_name = [&](const auto& entry) { return entry.first == section; };
             const auto alloc = std::find_if(bytes.begin(), bytes.end(), by_name);
             const auto time = std::find_if(times.begin(), times.end(), by_name);
             REQUIRE(alloc != bytes.end());
             REQUIRE(time != times.end());
-            MESSAGE(pack, (enabled ? " pinned " : " off "), static_cast<double>(alloc->second) / frames,
-                    " B/frame, ", time->second / frames, " ms/frame");
+            MESSAGE(std::format("{} {} {} {} B/frame, {} ms/frame", pack, enabled ? "pinned" : "off",
+                                changing ? "HP changing" : "steady",
+                                static_cast<double>(alloc->second) / frames, time->second / frames));
             return alloc->second;
         };
-        const auto off = sample();
+        const auto off = sample(false);
+        const auto off_changing = sample(true);
         enabled = true;
         REQUIRE(r.t.api->click_child("GroupWindow", "Hailstone_GroupPin1"));
-        const auto on = sample();
+        const auto on = sample(false);
+        const auto on_changing = sample(true);
         CHECK(on <= off + 32 * frames);
+        CHECK(on_changing <= off_changing + 32 * frames);
         bytes.clear();
         times.clear();
     }
@@ -4744,6 +4790,42 @@ TEST_CASE("Options window: the Colors page saves a user colour to the character'
         CHECK(std::string(std::istreambuf_iterator<char>(in), {}) == eqclient);
     }
     fs::remove_all(root);
+}
+
+TEST_CASE("Options window: group indicator colours pick independent RGB values and reset just their palette") {
+    test::ScratchDir scratch("ui_windows_group_colors");
+    GameDir game(scratch.path());
+    Harness t(game);
+    static constexpr std::pair<const char*, const char*> colors[] = {
+        {"GroupIndicatorColorAbove", "group_indicator_color_above"},
+        {"GroupIndicatorColorLevel", "group_indicator_color_level"},
+        {"GroupIndicatorColorBelow", "group_indicator_color_below"},
+        {"GroupIndicatorColorText", "group_indicator_color_text"},
+        {"GroupIndicatorColorPanel", "group_indicator_color_panel"}};
+    std::map<std::string, int, std::less<>> options{{"qol_color_label", 0x445566}};
+    t.host.find_option = [&](std::string_view key) -> std::optional<int> {
+        const auto found = options.find(key);
+        return found == options.end() ? std::nullopt : std::optional<int>(found->second);
+    };
+    t.host.set_option = [&](std::string_view key, int value) { options[std::string(key)] = value; };
+    CHECK(t.api->click_child("OptionsWindow", "GroupIndicatorColorAbove")); // no such option yet
+    CHECK_FALSE(t.host.color_pick);
+    for (const auto& [id, key] : colors) {
+        options[key] = 0x112233;
+        REQUIRE(t.api->click_child("OptionsWindow", id));
+        REQUIRE(t.host.color_pick);
+        CHECK(t.host.color_pick->rgb == 0x112233u);
+        t.host.color_pick->done(0xff00aa55u);
+        CHECK(options[key] == 0x00aa55);
+        t.host.color_pick.reset();
+    }
+    CHECK_FALSE(t.api->click_child("OptionsWindow", "GroupIndicatorColorText", "right"));
+    CHECK(t.api->click_child("OptionsWindow", "GroupIndicatorColorUnknown"));
+    CHECK_FALSE(t.host.color_pick);
+    REQUIRE(t.api->click_child("OptionsWindow", "GroupIndicatorColorDefault"));
+    for (const auto& color : colors) CHECK(options[color.second] == -1);
+    CHECK(options["qol_color_label"] == 0x445566);
+    CHECK(options.size() == 6);
 }
 
 TEST_CASE("Options window: the target ring's colour buttons pick a con's colour and put them all back") {
