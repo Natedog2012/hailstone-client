@@ -308,6 +308,30 @@ TEST_CASE("UI packs (gamepad): Options > Display has the frame caps, resolution,
     CHECK(f.no_errors());
 }
 
+TEST_CASE("Streamer mode: Gamepad changes the output frame limit and opens its window at login") {
+    PackFixture f({{"options.section", "Display"}});
+    f.options = {{"streamer_supported", 1}, {"streamer_mode", 0}, {"streamer_fps", 1}, {"window_mode", 0}};
+    auto& s = *f.s;
+    s.api.show("OptionsWindow", true);
+    s.frames(3);
+    f.click_row("setting:streamer_fps");
+    CHECK(f.options["streamer_fps"] == 2);
+    f.click_row("setting:streamer_fps");
+    CHECK(f.options["streamer_fps"] == 0);
+    s.api.show("OptionsWindow", false);
+    s.host.in_game = s.host.ui_ready = false;
+    f.run("hs.InGame = function() return false end; hs.UI.session.InGame = hs.InGame; ui.SetSetting('test.login', 'more')");
+    ui::LoginView login;
+    login.game_folders = {{"/games/rof2", false, true}};
+    s.host.login = &login;
+    s.frames(3);
+    f.click("##streamer_mode");
+    CHECK(f.options["streamer_mode"] == 0); // Show the capture warning before turning it on.
+    f.click_row("pick:2");
+    CHECK(f.options["streamer_mode"] == 1);
+    CHECK(f.no_errors());
+}
+
 TEST_CASE("UI packs (gamepad): Options > Display says Texture Studio is switched off in Add-ons") {
     PackFixture f({{"options.section", "Display"}});
     f.options = {{"window_mode", 0}, {"resolution", 0}, {"renderer", 0}, {"max_fps", 0}, {"background_fps", 0}, {"fov", 63},

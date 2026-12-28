@@ -3014,7 +3014,11 @@ int InterfaceStatus(lua_State* L) {
 // hs.SetOption(name, value)   -- changes, applies and saves a client option
 int SetOption(lua_State* L) {
     auto& m = Impl::of(L);
-    if (m.host.set_option) m.host.set_option(luaL_checkstring(L, 1), held_int(luaL_checkinteger(L, 2)));
+    if (!m.host.set_option) return 0;
+    const std::string_view name = luaL_checkstring(L, 1);
+    // Only Hailstone's own UI may change the output that a recording or stream can see.
+    if (name.starts_with("streamer_") && (!m.host.trusted_ui || !ui::lua::pack_code(L))) return 0;
+    m.host.set_option(name, held_int(luaL_checkinteger(L, 2)));
     return 0;
 }
 

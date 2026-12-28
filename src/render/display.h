@@ -18,6 +18,7 @@
 #include "render/renderer.h"
 #include "render/renderer_choice.h"
 #include "render/scene_options.h"
+#include "render/stream_readback.h"
 
 namespace hailstone::render {
 
@@ -120,6 +121,10 @@ public:
     void screenshot_generated(bool on);
     bool request_screenshot(std::filesystem::path path, std::uint32_t max_width = 0,
                             ScreenshotMode mode = ScreenshotMode::File);
+    // Once per acquired frame, before any overlay. Drain a completed world-only frame from the same epoch
+    // even when skipping this capture. Epoch zero discards and frees each buffer on its next turn.
+    bool stream_supported() const;
+    bool stream_frame(const FrameTarget& target, bool capture, std::uint64_t epoch, const StreamConsumer& consume);
 
     // Acquisition, recording and presentation form one transaction. No
     // drawing callback runs on a skipped frame.

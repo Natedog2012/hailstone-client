@@ -270,6 +270,24 @@ TEST_CASE("hs.LoginScreen, LoginSet and LoginDo: nothing for an interface Hailst
     CHECK(ui("return hs.LoginScreen().password") == "secret");
 }
 
+TEST_CASE("Streamer mode: only a shipped pack can change the stream through hs.SetOption") {
+    Ui ui;
+    std::vector<std::string> changes;
+    ui.host.set_option = [&](std::string_view name, int) { changes.emplace_back(name); };
+    const auto change = "hs.SetOption('streamer_mode', 1) hs.UI.settings.SetOption('streamer_vitals', 0) "
+                        "hs.SetOption('streamer_fps', 2) return 'ran'";
+    CHECK(ui(change) == "ran"); // a script outside the UI pack
+    CHECK(changes.empty());
+    lua_pushboolean(ui.L, 1);
+    lua_setfield(ui.L, LUA_REGISTRYINDEX, ui::lua::kPackStateKey);
+    ui.host.trusted_ui = false;
+    CHECK(ui(change) == "ran");
+    CHECK(changes.empty());
+    ui.host.trusted_ui = true;
+    CHECK(ui(change) == "ran");
+    CHECK(changes == std::vector<std::string>{"streamer_mode", "streamer_vitals", "streamer_fps"});
+}
+
 TEST_CASE("hs.LoginSet: only a valid add-on UCS limit changes the server draft") {
     test::ScratchDir dir("lua_login_ucs_limit");
     Ui ui;

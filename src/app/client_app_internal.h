@@ -12,6 +12,9 @@
 #include "app/client_restart.h"
 #include "app/updater.h"
 #include "app/frame_pace.h"
+#include "app/stream_options.h"
+#include "app/stream_session.h"
+#include "platform/stream_window.h"
 #include "app/config_save_debounce.h"
 #include "app/debug_hide.h"
 #include "assets/animation_packs.h"
@@ -2529,6 +2532,13 @@ private:
     platform::Window window_;
     std::string window_title_; // what update_window_title() set last
     render::Display display_;
+    StreamOptions stream_options_;
+    StreamSession stream_session_;
+    platform::StreamWindow stream_window_;
+    void update_stream_output(bool in_world, bool pre_game, bool minimized);
+    void record_stream_output(const render::FrameTarget& target, Clock::time_point tick);
+    void blank_stream_output();
+    void stop_stream_output(std::string_view problem);
     std::unique_ptr<render::PortableZone> portable_zone_;
     // What a renderer module may let go in the zone in play (rhi::Effects::let_go, render/sun_shadow_need.h
     // module_let_go), worked out each frame in run().

@@ -207,6 +207,12 @@ void Display::wait_idle() { if (scene_) scene_->vk().wait_idle(); }
 void Display::reset_history() { if (scene_) scene_->vk().reset_history(); }
 void Display::screenshot_generated(bool on) { if (scene_) scene_->vk().screenshot_generated(on); }
 
+bool Display::stream_supported() const { return scene_ && scene_->vk().stream_supported(); }
+
+bool Display::stream_frame(const FrameTarget& target, bool capture, std::uint64_t epoch, const StreamConsumer& consume) {
+    return scene_ && target.recording && scene_->vk().stream_frame(*target.recording, capture, epoch, consume);
+}
+
 void Display::set_vsync(Vsync mode) {
     if (scene_) scene_->vk().set_vsync(mode);
     else if ((mode == Vsync::Off) != (vsync_ == Vsync::Off)) vsync_changed_ = true;

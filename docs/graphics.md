@@ -24,6 +24,33 @@ If you see flicker, freezes or crashes, disable one overlay or capture feature a
 restart Hailstone and repeat the same steps. Include the log and which change helped when reporting the issue.
 Hailstone does not disable overlays or change driver settings.
 
+## Streamer Mode (Vulkan only)
+
+Streamer Mode is off by default. It opens a second window called **Hailstone Stream Output**. You keep the normal
+game window, including names, tells and controls. Hailstone neither detects a live broadcast nor starts one.
+
+1. Run the main client with Vulkan and turn off Frame Generation. In Modern, open **Options → Graphics & Display →
+   Streamer Mode (Vulkan only)** and check **Open Stream Output**. Gamepad has the switch on **Options → Display**.
+   You can also open the output from **Settings** at login (**More** with Gamepad).
+2. In OBS, add a [Window Capture](https://obsproject.com/kb/window-capture-sources) source for **Hailstone Stream
+   Output**. On Windows set *Window Match Priority* to *Window title must match*. Capturing the main game window or
+   desktop exposes your private UI. Remove those sources from the scene and preview it before going live.
+3. Check that opening chat and your inventory changes only your own view. At login, character selection, loading,
+   zoning and while the game is minimized, expect a black picture. If you close the output, the option switches off.
+   Check your capture again after changing sources or restarting the client.
+
+The stream gets the 3D world before Hailstone draws the UI. This leaves out account and server screens, the entire
+HUD, all chat including tells, nameplates, maps, tooltips and add-on windows. **Show Vitals on Stream** adds three
+unlabelled bars for health, mana and endurance when available (on by default). Character appearance, equipment,
+landmarks, effects and any geometry an add-on draws in the world are still visible. These can identify a player or
+location. Streamer Mode has no effect on audio, logs, ordinary screenshots or other applications.
+
+The output starts at 1280 × 720. Resize it to fit your layout. The picture keeps its proportions. **Stream Frame
+Limit** offers 15, 30 (default) or 60 FPS. Each copy reads the full game resolution back from the GPU and scales it
+on the CPU. Lower the limit to reduce the cost. Output follows game rendering and may freeze if background drawing
+is paused. It requires a copyable 8-bit RGBA or BGRA Vulkan surface. If that copy cannot be made, the output stops.
+It never falls back to a frame containing the UI.
+
 ## Renderer modules
 
 The client loads a renderer module before it opens its window. The default is `renderers/hailstone_vulkan`.

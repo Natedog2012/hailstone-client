@@ -750,6 +750,10 @@ entries join More through `hs.PluginMenu` (docs/plugins.md "Plugin windows").
 
 ### Options page
 
+On **Display**, [Streamer Mode](graphics.md#streamer-mode-vulkan-only) opens a separate Vulkan output for
+window capture. Choose whether to show your vitals and set the stream frame limit here. The **More** page
+at login also has the on/off switch. The controller continues to operate the main game window.
+
 Gamepad rows have no tooltips, so an option that is Hailstone's own rather than the original's (Modern's tooltip for
 it starts "Hailstone:") shows a dim **Hailstone** tag after its label: on the Interface page, the name plate,
 targeting, spell, item comparison, context menu, hot button and layout options; on the Game page, riding while

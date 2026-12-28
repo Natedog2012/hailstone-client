@@ -64,6 +64,7 @@ platform::DisplayMode parse_resolution(const std::string& s) {
 } // namespace
 
 std::optional<int> ClientApp::video_option(std::string_view name) const {
+    if (name.starts_with("streamer_")) return stream_options_.option(name);
     if (name == "window_mode") return static_cast<int>(window_.mode());
     if (name == "resolution") {
         // The display mode the window is at: the fullscreen mode (the desktop's when none is chosen, as borderless),
@@ -213,6 +214,8 @@ bool ClientApp::set_video_option(std::string_view name, int value) {
     } else if (name == "restart_renderer") {
         // The Options window's restart, after its warning: this client closes, another starts with the new renderer.
         if (value != 0) restart_client();
+    } else if (name.starts_with("streamer_")) {
+        if (!stream_options_.set(config_, name, value)) return true;
     } else if (name == "vsync") {
         int v = std::clamp(value, 0, 2);
         config_.set("display.vsync", kVsyncModes[v]);
@@ -291,6 +294,7 @@ void ClientApp::apply_hero_forge_filter() {
 }
 
 void ClientApp::apply_video_options() {
+    stream_options_ = StreamOptions::load(config_, choice_.name(), opts_.box_child);
     int mode = index_of(kWindowModes, 3, config_.get_string("display.window_mode", "windowed"), 0);
     // Screenshot runs stay in a window of the size asked for.
     if (mode != 0 && opts_.screenshot.empty())

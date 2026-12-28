@@ -729,6 +729,7 @@ add_library(hailstone_engine STATIC
   src/assets/gltf_character.cpp
   src/assets/legacy_particles.cpp
   src/platform/window.cpp
+  src/platform/stream_window.cpp
   src/platform/pumped_work.cpp
   src/platform/mouse_capture.cpp
   src/platform/open_folder.cpp
@@ -1351,6 +1352,7 @@ endif()
 
 add_executable(hailstone src/app/main.cpp src/app/client_app.cpp src/app/client_app_ui.cpp src/app/client_app_draw.cpp src/app/target_ring.cpp src/app/client_app_input.cpp src/app/client_app_testdrive.cpp src/app/client_app_pick.cpp src/app/client_app_iso.cpp src/app/client_app_items.cpp src/app/client_app_player.cpp src/app/client_app_zone.cpp src/app/client_app_device.cpp src/app/client_app_pregame.cpp src/app/client_app_options.cpp src/app/client_app_commands.cpp src/app/client_app_info.cpp src/app/client_app_web.cpp src/app/client_app_login.cpp src/app/client_app_login_scene.cpp src/app/client_app_gamepad.cpp src/app/client_app_bugreport.cpp src/app/client_app_update.cpp src/app/client_app_addons.cpp src/app/client_app_server_index.cpp src/app/client_app_addon_upscaler.cpp src/app/client_app_perf_gather.cpp src/app/input_script.cpp src/app/model_viewer.cpp src/app/model_viewer_vulkan.cpp src/app/portable_model.cpp src/app/model_batch.cpp src/app/model_batch_spells.cpp ${HAILSTONE_WIN_MANIFEST} ${HAILSTONE_WIN_CLIENT_RESOURCES})
 target_sources(hailstone PRIVATE src/app/client_app_chat_bubbles.cpp
+  src/app/client_app_stream.cpp
   src/app/client_app_vulkan.cpp src/app/client_app_portable.cpp
   src/app/zone_viewer.cpp src/app/zone_viewer_vulkan.cpp)
 target_sources(hailstone PRIVATE src/app/client_app_import.cpp)
@@ -1493,6 +1495,7 @@ if(APPLE)
 endif()
 
 set(volk_probes
+    tests/stream_readback_test.cpp
     tests/vulkan_render_test.cpp tests/far_depth_test.cpp tests/renderer_lifecycle_test.cpp tests/visibility_probe_test.cpp
     tests/vulkan_failure_test.cpp tests/vulkan_swapchain_test.cpp src/render/tsnc_probe.cpp src/render/visibility_probe.cpp
     src/platform/gpu_external_memory_export.cpp tools/gpu_share_probe.cpp tools/gpu_asset_probe.cpp
@@ -1827,6 +1830,10 @@ if(HAILSTONE_BUILD_TESTS)
     tests/portable_sky_test.cpp
     tests/portable_weather_test.cpp
     tests/vulkan_render_test.cpp
+    tests/stream_readback_test.cpp
+    tests/stream_session_test.cpp
+    tests/stream_window_test.cpp
+    tests/stream_options_test.cpp
     tests/far_depth_test.cpp
     tests/vulkan_swapchain_test.cpp
     tests/vulkan_failure_test.cpp
