@@ -9,7 +9,6 @@
 #include "game/pings.h"
 #include "game/social.h"
 #include "game/world_state.h"
-#include "net/handshake_packets.h"
 #include "net/opcodes.h"
 #include "net/ping_transport.h"
 
@@ -109,7 +108,6 @@ TEST_CASE("pings interoperate with Beacon v1 and carry only numbers in loc order
     Party p;
     CHECK(net::kPingTopic == "beacon.ping");
     CHECK(net::from_wire(net::kOpHailstonePing) == net::Op::Unknown);
-    CHECK((net::ClientHello{}.caps & net::kCapHailstonePing) == 0);
     Ping ping{Kind::Danger, Scope::Group, 5, 9, 0, {-10.25f, 20.5f, 3}, "never on the wire"};
     CHECK(encode(ping, 88) == ground);
     const auto received = p.receive(ground, "lyRA");

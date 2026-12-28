@@ -3407,13 +3407,13 @@ public:
     std::string_view ucs_status(std::string_view channel = {}, bool joined_only = false) const;
     std::string_view ucs_send(std::string_view topic, std::string_view payload,
                               std::string_view channel = {}, bool joined_only = false); // empty on success
-    // Hailstone extension. Keep the caller independent of UCS so a future negotiated transport can
-    // reuse the same send and receive boundary. Stock servers only see ordinary UCS commands.
+    // Hailstone extension. A zone offer selects the relay. Only the UCS fallback needs a leader name.
     struct PingMessage {
         std::string sender, payload;
     };
-    // Select again after zoning, even for the same team. Empty releases the native subscription.
-    void set_ping_channel(std::string_view channel);
+    // Select again after zoning, even for the same team.
+    void set_ping_sharing(bool enabled, std::string_view ucs_channel = {});
+    bool using_ping_relay() const { return ping_relay_offered_ && ping_sharing_ && !ping_paused_; }
     std::string_view ping_status() const;
     std::string_view send_ping(std::string_view payload); // empty on success, never retries a rejected send
     std::optional<PingMessage> poll_ping();
@@ -4297,6 +4297,10 @@ private:
     void numbered_channel(int n, const std::string& text);
     void update_chat_server();
     void update_addon_ucs();
+    void offer_ping_relay(bool offered);
+    void sync_ping_subscription();
+    void handle_ping_relay(const AppPacket& p);
+    void queue_ping(std::string_view sender, std::string_view payload);
     bool receive_addon_ucs(const struct ChatServerEvent& e);
     bool addon_ucs_joined(std::string_view channel) const;
     bool addon_ucs_selected(std::string_view channel, bool automatic = false) const;
@@ -5038,8 +5042,10 @@ private:
     std::unique_ptr<ChatServer> chat_server_;
     std::optional<ChatServerInfo> chat_server_info_; // OP_SetChatServer2, until the zone is up
     bool chat_server_refresh_requested_ = false;
-    // The native listener has no plugin owner. Its selection survives a UCS reconnect, the inbox does not.
+    // A UCS reconnect must not discard a relay message or its zone subscription.
+    std::deque<PingMessage> ping_inbox_;
     std::string ping_channel_;
+    bool ping_sharing_ = false, ping_relay_offered_ = false, ping_subscribed_ = false;
     bool ping_paused_ = false; // retain membership until the new zone's roster confirms the audience
     struct AddonUcs {
         struct Room {
@@ -5049,7 +5055,6 @@ private:
             std::int64_t deadline;
         };
         std::vector<Room> rooms; // only memberships initiated here may be released by the client
-        std::deque<PingMessage> pings;
         std::int64_t autojoin_deadline = 0;
         std::int64_t next_join = 0;
         bool quiet_summary = false;

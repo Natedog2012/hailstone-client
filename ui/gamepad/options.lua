@@ -710,7 +710,7 @@ local pingSettings = {
   { "Hide quick controls", "ping_hide_bar", "bool" },
   { "Wheel radius", "ping_radius", { 64, 120, 1, " px" } },
 }
-local pingHelp = { note = "Tap G for Alert or hold, flick and release. Group and Raid use a UCS slot and send a visible [PING] chat line." }
+local pingHelp = { note = "Tap G for Alert or hold, flick and release. Group and Raid post a [PING] chat line and use a UCS slot if the zone has no relay." }
 local function pingRows()
   local rows = {}
   for _, entry in ipairs(pingSettings) do

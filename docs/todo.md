@@ -849,7 +849,7 @@ Fog, weather, sky, EQG surfaces, lighting and spell particles are a look-and-fee
 
 ### Group and raid pings
 - [x] Built-in Beacon wheel, bindings, per-character options, ignore handling and compatible UCS delivery.
-- [ ] Agree on OP_HailstonePing and its capability with the server and verify the negotiated relay and UCS fallback.
+- [x] Offer OP_HailstonePing in the Lua encounter and test same-zone delivery and quiet UCS fallback.
 
 ### Add-ons (docs/addons.md)
 - [x] Per-server add-on UCS controls in Modern and Gamepad. A server extension can suggest a shared default of up to 1,000 sends per rolling minute. Off, fixed limits and the player's override lock take priority.

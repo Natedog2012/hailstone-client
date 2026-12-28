@@ -213,7 +213,8 @@ and keeps the seven shortcuts local. A saved key takes precedence over a conflic
   Outside the selected audience a ping stays local.
 - Calls last seven seconds. A camp stays put until replaced, cleared by its sender with `/ping clear`, or lost
   on leaving the audience or zone. Ignoring a sender also retires their active markers and banner.
-  Three calls are allowed in eight seconds per sender. The [UCS data limit](protocol/session.md) applies separately.
+  Three calls are allowed in eight seconds per sender. Marker data uses the [zone relay](protocol/session.md)
+  where offered. Elsewhere the UCS fallback can use a channel slot and its separate send allowance.
 
 The live world pass positions markers with nameplates and draws ground rings in spare slots after target,
 assist and movement indicators. The controls ask the cached HUD to refresh during a gesture and when a charge

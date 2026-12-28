@@ -180,8 +180,9 @@ bool GameConnection::other_deity_team(const game::Spawn& s) const {
 void GameConnection::reset_social_for_zone() {
     // The UCS session can span several zones. Keep the room, but discard old and in-flight
     // pings until the client selects a channel from the new zone's roster.
-    addon_ucs_.pings.clear();
-    ping_paused_ = !ping_channel_.empty();
+    ping_inbox_.clear();
+    ping_paused_ = ping_sharing_;
+    ping_relay_offered_ = ping_subscribed_ = false;
     social_.follow_id = 0;
     enhanced_follow_.reset();
     if (follow_generation_ != std::numeric_limits<std::uint64_t>::max()) ++follow_generation_;
@@ -2689,30 +2690,72 @@ void GameConnection::ignore_command(const std::string& args) {
     if (!chat_server_->send_command("ignoreplayer " + who)) system(4529);
 }
 
-// Beacon's UCS topic and payload are shared with the add-on. Each listener owns its selection
-// independently, including when the player or another listener already holds the same room.
-void GameConnection::set_ping_channel(std::string_view channel) {
-    if (!ucs_channel_ok(channel)) channel = {};
+// Only one native transport can deliver in a zone. A late offer retires our UCS membership
+// without disturbing another listener or a room the player joined manually.
+void GameConnection::offer_ping_relay(bool offered) {
+    if (ping_relay_offered_ == offered) return;
+    ping_relay_offered_ = offered;
+    ping_inbox_.clear();
+    // A withdrawn offer also withdraws permission to use the opcode.
+    if (!offered) ping_subscribed_ = false;
+    else sync_ping_subscription();
+}
+
+void GameConnection::sync_ping_subscription() {
+    if (!ping_relay_offered_ || ping_paused_ || ping_subscribed_ == ping_sharing_ ||
+        !in_zone_before_exit() || zone_change_pending_) return;
+    const bool subscribe = ping_sharing_;
+    if (send_zone(encode_ping_subscription(subscribe))) ping_subscribed_ = subscribe;
+}
+
+void GameConnection::set_ping_sharing(bool enabled, std::string_view channel) {
+    if (!enabled || !ucs_channel_ok(channel)) channel = {};
+    const bool same_channel = iequals(ping_channel_, channel);
+    if (!ping_paused_ && ping_sharing_ == enabled && same_channel) return;
     ping_paused_ = false;
-    if (iequals(ping_channel_, channel)) return;
-    ping_channel_ = channel;
-    addon_ucs_.pings.clear();
+    ping_sharing_ = enabled;
+    if (!same_channel) ping_channel_ = channel;
+    ping_inbox_.clear();
+    sync_ping_subscription();
 }
 
 std::string_view GameConnection::ping_status() const {
     if (ping_paused_) return "offline";
+    if (using_ping_relay())
+        return ping_subscribed_ && in_zone_before_exit() && !zone_change_pending_ ? "ready" : "offline";
     if (ping_channel_.empty()) return "idle";
     return ucs_status(ping_channel_);
 }
 
 std::string_view GameConnection::send_ping(std::string_view payload) {
     if (ping_paused_) return "offline";
+    if (using_ping_relay()) {
+        if (ping_status() != "ready") return "offline";
+        if (chat_blocked_) return "chat blocked";
+        const auto request = encode_ping_request(payload);
+        if (!request.opcode) return "invalid payload";
+        return send_zone(request) ? "" : "offline";
+    }
     if (ping_channel_.empty()) return "idle";
     return ucs_send(kPingTopic, payload, ping_channel_);
 }
 
+void GameConnection::handle_ping_relay(const AppPacket& p) {
+    if (!using_ping_relay() || ping_status() != "ready") return;
+    auto message = decode_ping_relay(p);
+    if (!message || iequals(message->sender, character_) || is_ignored(message->sender)) return;
+    queue_ping(message->sender, message->payload);
+}
+
+void GameConnection::queue_ping(std::string_view sender, std::string_view payload) {
+    // Bound work for a stalled consumer. Ignore adjacent repeats on either transport.
+    auto& inbox = ping_inbox_;
+    if (inbox.size() < 32 && (inbox.empty() || !iequals(inbox.back().sender, sender) || inbox.back().payload != payload))
+        inbox.push_back({std::string(sender), std::string(payload)});
+}
+
 std::optional<GameConnection::PingMessage> GameConnection::poll_ping() {
-    auto& inbox = addon_ucs_.pings;
+    auto& inbox = ping_inbox_;
     if (!inbox.empty() && ping_status() != "ready") inbox.clear();
     while (!inbox.empty()) {
         auto ping = std::move(inbox.front());
@@ -2732,7 +2775,7 @@ bool GameConnection::addon_ucs_joined(std::string_view channel) const {
 
 bool GameConnection::addon_ucs_selected(std::string_view channel, bool automatic) const {
     if (!server_command_allowed("/join") || !server_command_allowed("/chat")) return false;
-    if (!ping_channel_.empty() && iequals(channel, ping_channel_)) return true;
+    if (!ping_relay_offered_ && !ping_channel_.empty() && iequals(channel, ping_channel_)) return true;
     if (!options_.hooks) return false;
     for (const auto& route : options_.hooks->ucs_routes()) {
         if (automatic && route.joined_only) continue;
@@ -2799,7 +2842,8 @@ void GameConnection::update_addon_ucs() {
     if (!chat_server_connected() || !in_zone_before_exit()) return;
     auto& u = addon_ucs_;
     const bool enabled = addon_ucs_settings_.limit() != 0 &&
-                         (!ping_channel_.empty() || (options_.hooks && options_.hooks->has_ucs_hooks()));
+                         ((!ping_relay_offered_ && !ping_channel_.empty()) ||
+                          (options_.hooks && options_.hooks->has_ucs_hooks()));
     if (u.rooms.empty() && !enabled) return;
     const auto now = session_now_ms();
     using State = AddonUcs::Room::State;
@@ -2832,7 +2876,7 @@ void GameConnection::update_addon_ucs() {
             if (!route.joined_only && try_join(plugin::Hooks::ucs_channel_name(route.channel))) return;
         }
     }
-    if (!ping_paused_ && !ping_channel_.empty()) try_join(ping_channel_);
+    if (!ping_relay_offered_ && !ping_paused_ && !ping_channel_.empty()) try_join(ping_channel_);
 }
 
 std::string_view GameConnection::ucs_send(std::string_view topic, std::string_view payload,
@@ -2894,11 +2938,8 @@ bool GameConnection::receive_addon_ucs(const ChatServerEvent& e) {
     }
     if (addon_ucs_.received < 64) {
         ++addon_ucs_.received;
-        // Bound work for a stalled consumer, even when the UCS session keeps draining.
-        auto& inbox = addon_ucs_.pings;
-        if (!ping_paused_ && topic == kPingTopic && iequals(e.channel, ping_channel_) && inbox.size() < 32 &&
-            (inbox.empty() || !iequals(inbox.back().sender, name) || inbox.back().payload != payload))
-            inbox.push_back({std::string(name), std::string(payload)});
+        if (!ping_relay_offered_ && !ping_paused_ && topic == kPingTopic && iequals(e.channel, ping_channel_))
+            queue_ping(name, payload);
         if (options_.hooks) options_.hooks->ucs(name, topic, payload, e.channel);
     }
     return true;
@@ -2921,6 +2962,7 @@ void GameConnection::update_chat_server() {
             }
             // A replaced endpoint drops its queued disconnect event. Its memberships and
             // undelivered pings expire here too. Keep the desired routes and send limit.
+            if (!ping_relay_offered_) ping_inbox_.clear();
             addon_ucs_ = {};
             chat_server_->connect(info);
             autojoined_ = false;
@@ -2950,6 +2992,7 @@ void GameConnection::handle_chat_server_event(const ChatServerEvent& e) {
         // the proxy's too, so with no proxy nothing is ignored. Friends, ignores and mail all go with the session.
         social_.friends.clear();
         social_.ignored.clear();
+        if (!ping_relay_offered_) ping_inbox_.clear();
         addon_ucs_ = {};
         autojoined_ = false;
         core::ui_revision::bump(core::ui_revision::Source::Chat); // the manager's joined channel choices may go away

@@ -16,6 +16,8 @@
 #include "manual_clock.h"
 #include "mock_server/harness.h"
 #include "net/chat_server.h"
+#include "net/ping_transport.h"
+#include "net/settings_packets.h"
 #include "plugin/hooks.h"
 
 using namespace hailstone;
@@ -748,9 +750,9 @@ TEST_CASE("UCS native pings: stock wire format, quiet delivery and ignore withou
     REQUIRE(rig.to_zone());
     REQUIRE(rig.until([&] { return !sent.empty(); }));
     CHECK(conn.send_ping("orphan") == "idle");
-    conn.set_ping_channel("BeaconGOne,General");
+    conn.set_ping_sharing(true, "BeaconGOne,General");
     CHECK(conn.ping_status() == "idle");
-    conn.set_ping_channel("BeaconGOne");
+    conn.set_ping_sharing(true, "BeaconGOne");
     CHECK(conn.ping_status() == "offline");
     peer.send_reliable(mailbox_reply("SOE.EQ.mock.Gennro", 1));
     REQUIRE(rig.until([&] { return sent.size() >= 3; }));
@@ -786,7 +788,7 @@ TEST_CASE("UCS native pings: stock wire format, quiet delivery and ignore withou
     }));
     CHECK(lines.size() == 1);
     CHECK(conn.is_ignored("Lyra"));
-    conn.set_ping_channel("BEACONGONE"); // same selection on the next frame retains the inbox
+    conn.set_ping_sharing(true, "BEACONGONE"); // same selection on the next frame retains the inbox
     const auto received = conn.poll_ping();
     REQUIRE(received);
     CHECK(received->sender == "Kael");
@@ -803,10 +805,122 @@ TEST_CASE("UCS native pings: stock wire format, quiet delivery and ignore withou
         return has_line(lines, "GROUP Kael: ordinary");
     }));
     CHECK(lines.size() == 1);
-    conn.set_ping_channel({});
+    conn.set_ping_sharing(false);
     REQUIRE(rig.until([&] { return sent.size() >= 5; }));
     CHECK(sent[4].data == strings(0x02, {"", "leave BeaconGOne"}).data);
     CHECK(conn.ping_status() == "idle");
+}
+
+TEST_CASE("native pings: a zone offer selects the relay even without UCS or a leader name") {
+    Rig rig;
+    auto& conn = rig.conn;
+    REQUIRE(rig.to_zone());
+    const auto count = [&] { return std::ranges::count(rig.server.zone_log, kOpHailstonePing, &AppPacket::opcode); };
+    const auto offer = encode(HailstoneSettings{kServerPingRelay});
+    constexpr std::string_view body = "1 0 2 0 87 87 0 3 4.00 5.00 6.00";
+    const auto incoming = encode_ping_relay("Kael", body);
+    conn.receive_zone_packet_for_test(incoming);
+    CHECK_FALSE(conn.poll_ping());
+    conn.receive_zone_packet_for_test(offer);
+    CHECK_FALSE(conn.using_ping_relay());
+    CHECK(conn.send_ping(body) == "idle");
+    conn.receive_zone_packet_for_test(incoming);
+    CHECK_FALSE(conn.poll_ping());
+
+    conn.set_ping_sharing(true);
+    REQUIRE(conn.using_ping_relay());
+    conn.receive_zone_packet_for_test(offer); // a second settings response must not subscribe twice
+    CHECK(conn.ping_status() == "ready");
+    CHECK(conn.send_ping("bad\ntext") == "invalid payload");
+    REQUIRE(conn.send_ping(body).empty());
+    conn.receive_zone_packet_for_test(encode_ping_relay(conn.character_name(), body));
+    conn.receive_zone_packet_for_test(encode_ping_request(body));
+    CHECK_FALSE(conn.poll_ping());
+    conn.receive_zone_packet_for_test(incoming);
+    conn.receive_zone_packet_for_test(incoming);
+    const auto received = conn.poll_ping();
+    REQUIRE(received);
+    CHECK(received->sender == "Kael");
+    CHECK(received->payload == body);
+    CHECK_FALSE(conn.poll_ping());
+    conn.receive_zone_packet_for_test(incoming);
+    conn.set_ping_sharing(false);
+    conn.receive_zone_packet_for_test(incoming);
+    CHECK_FALSE(conn.poll_ping());
+    CHECK(conn.send_ping(body) == "idle");
+    REQUIRE(rig.until([&] { return count() >= 3; }));
+    std::vector<AppPacket> sent;
+    for (const auto& packet : rig.server.zone_log)
+        if (packet.opcode == kOpHailstonePing) sent.push_back(packet);
+    REQUIRE(sent.size() == 3);
+    CHECK(sent[0].data == encode_ping_subscription(true).data);
+    CHECK(sent[1].data == encode_ping_request(body).data);
+    CHECK(sent[2].data == encode_ping_subscription(false).data);
+}
+
+TEST_CASE("native pings: switching from UCS to the zone relay releases the slot and respects ignore") {
+    ManualClock clock;
+    clock.hold();
+    auto options = quick_options();
+    options.session.clock = clock.source();
+    auto config = MockConfig::standard();
+    config.send_chat_server = true;
+    Rig rig(std::move(config), options);
+    auto& conn = rig.conn;
+    auto& peer = rig.server.ucs;
+    auto& sent = rig.server.ucs_log;
+    REQUIRE(rig.to_zone());
+    REQUIRE(rig.until([&] { return !sent.empty(); }));
+    conn.set_ping_sharing(true, "BeaconGOne");
+    peer.send_reliable(mailbox_reply("SOE.EQ.mock.Gennro", 1));
+    REQUIRE(rig.until([&] { return sent.size() >= 3; }));
+    CHECK(sent[2].data == strings(0x02, {"", "join BeaconGOne"}).data);
+    peer.send_reliable(strings(0x02, {"BeaconGOne"}));
+    REQUIRE(rig.until([&] { return conn.ping_status() == "ready"; }));
+    CHECK_FALSE(conn.using_ping_relay());
+    const auto count = [&] { return std::ranges::count(rig.server.zone_log, kOpHailstonePing, &AppPacket::opcode); };
+    CHECK(count() == 0);
+    rig.server.zone.send_reliable(encode(HailstoneSettings{kServerPingRelay}));
+    REQUIRE(rig.until([&] { return count() == 1 && sent.size() >= 4; }));
+    CHECK(conn.using_ping_relay());
+    CHECK(sent[3].data == strings(0x02, {"", "leave BeaconGOne"}).data);
+    peer.send_reliable(strings(0x02, {""}));
+    auto ignored = strings(0x15, {"SOE.EQ.mock.LYRA"});
+    ignored.data.insert(ignored.data.begin(), std::byte{0});
+    peer.send_reliable(ignored);
+    REQUIRE(rig.until([&] { return conn.is_ignored("Lyra"); }));
+    constexpr std::string_view body = "1 0 2 0 87 87 0 3 4.00 5.00 6.00";
+    rig.server.zone.send_reliable(encode_ping_relay("Lyra", body));
+    rig.server.zone.send_reliable(encode_ping_relay("Kael", body));
+    std::optional<GameConnection::PingMessage> message;
+    REQUIRE(rig.until([&] { return (message = conn.poll_ping()).has_value(); }));
+    CHECK(message->sender == "Kael");
+    REQUIRE(conn.send_ping(body).empty());
+    REQUIRE(rig.until([&] { return count() == 2; }));
+    CHECK(sent.size() == 4); // no duplicate UCS send
+
+    SUBCASE("the zone withdraws support") {
+        conn.receive_zone_packet_for_test(encode_ping_relay("Kael", body));
+        rig.server.zone.send_reliable(encode(HailstoneSettings{}));
+        REQUIRE(rig.until([&] { return !conn.using_ping_relay(); }));
+    }
+    SUBCASE("the next zone is stock") {
+        rig.server.request_zone_change(1, 20.0f, 10.0f, 3.0f);
+        REQUIRE(rig.until([&] { return rig.server.zone_entries == 2 && conn.state() == ConnectionState::InZone; }));
+        CHECK_FALSE(conn.using_ping_relay());
+        CHECK(conn.ping_status() == "offline");
+        conn.set_ping_sharing(true, "BeaconGOne");
+    }
+    CHECK_FALSE(conn.poll_ping());
+    clock.advance(2s);
+    REQUIRE(rig.until([&] { return sent.size() >= 5; }));
+    CHECK(sent[4].data == strings(0x02, {"", "join BeaconGOne"}).data);
+    peer.send_reliable(strings(0x02, {"BeaconGOne"}));
+    REQUIRE(rig.until([&] { return conn.ping_status() == "ready"; }));
+    REQUIRE(conn.send_ping(body).empty());
+    REQUIRE(rig.until([&] { return sent.size() >= 6; }));
+    CHECK(sent[5].data == strings(0x02, {"", "#BeaconGOne [HS1:beacon.ping] 1 0 2 0 87 87 0 3 4.00 5.00 6.00"}).data);
+    CHECK(count() == 2);
 }
 
 TEST_CASE("UCS native pings: zoning retains the room but waits for the new roster before delivering pings") {
@@ -827,7 +941,7 @@ TEST_CASE("UCS native pings: zoning retains the room but waits for the new roste
     // A joined-only add-on observes delivery without keeping this room joined on its own.
     int received = 0;
     hooks.on_ucs(hooks.new_owner("observer"), [&](auto, auto, auto) { ++received; }, "BeaconGOne", true);
-    conn.set_ping_channel("BeaconGOne");
+    conn.set_ping_sharing(true, "BeaconGOne");
     peer.send_reliable(mailbox_reply("SOE.EQ.mock.Gennro", 1));
     const auto command = [&](std::size_t index, std::string_view expected) {
         REQUIRE(rig.until([&] { return sent.size() > index; }));
@@ -846,7 +960,7 @@ TEST_CASE("UCS native pings: zoning retains the room but waits for the new roste
     CHECK(conn.send_ping("early") == "offline");
     peer.send_reliable(strings(0x03, {"BeaconGOne", "mock.Kael", "[HS1:beacon.ping] settling"}));
     REQUIRE(rig.until([&] { return received == 2; }));
-    conn.set_ping_channel("BEACONGONE");
+    conn.set_ping_sharing(true, "BEACONGONE");
     REQUIRE(conn.ping_status() == "ready");
     CHECK_FALSE(conn.poll_ping());
     REQUIRE(conn.send_ping("resumed").empty());
@@ -858,12 +972,12 @@ TEST_CASE("UCS native pings: zoning retains the room but waits for the new roste
     CHECK(fresh->payload == "fresh");
 
     clock.advance(1s);
-    conn.set_ping_channel("BeaconRTwo");
+    conn.set_ping_sharing(true, "BeaconRTwo");
     command(4, "leave BeaconGOne");
     command(5, "join BeaconRTwo");
     peer.send_reliable(strings(0x02, {"BeaconRTwo"}));
     REQUIRE(rig.until([&] { return conn.ping_status() == "ready"; }));
-    conn.set_ping_channel({});
+    conn.set_ping_sharing(false);
     command(6, "leave BeaconRTwo");
     CHECK(conn.ping_status() == "idle");
 }
@@ -919,7 +1033,7 @@ TEST_CASE("UCS native pings: independent subscription shares one room and send b
     const auto owner = hooks.new_owner("beacon");
     int deliveries = 0;
     hooks.on_ucs(owner, [&](auto, auto, auto) { ++deliveries; }, "BeaconROne");
-    conn.set_ping_channel("BeaconROne");
+    conn.set_ping_sharing(true, "BeaconROne");
     conn.set_addon_ucs_settings({1});
     peer.send_reliable(mailbox_reply("SOE.EQ.mock.Gennro", 1));
     REQUIRE(rig.until([&] { return sent.size() >= 3; }));
@@ -940,7 +1054,7 @@ TEST_CASE("UCS native pings: independent subscription shares one room and send b
     }
     SUBCASE("disabling native pings leaves the add-on active and discards pending messages") {
         REQUIRE(conn.send_ping("first").empty());
-        conn.set_ping_channel({});
+        conn.set_ping_sharing(false);
         CHECK_FALSE(conn.poll_ping());
         CHECK(conn.ucs_send("other", "second", "BeaconROne") == "rate limited");
         peer.send_reliable(strings(0x03, {"BeaconROne", "mock.Kael", "[HS1:beacon.ping] later"}));

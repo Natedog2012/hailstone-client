@@ -52,7 +52,7 @@ void ClientApp::update_pings() {
                    ? conn_->world().player() : nullptr;
     // The authenticated UCS session can outlive this zone. Drop the old scene immediately,
     // but wait for the new roster before changing an existing room.
-    if (conn_ && !enabled) conn_->set_ping_channel({});
+    if (conn_ && !enabled) conn_->set_ping_sharing(false);
     if (p.player && (!me || p.epoch != world_epoch_ || p.player != me->id)) {
         p.suspend();
         repaint();
@@ -75,7 +75,7 @@ void ClientApp::update_pings() {
         p.raided = raid.active;
         p.leader = leader;
         p.sharing = sharing;
-        conn_->set_ping_channel(sharing ? game::pings::teamChannel(group, raid) : std::string{});
+        conn_->set_ping_sharing(sharing, sharing ? game::pings::teamChannel(group, raid) : std::string{});
         repaint();
     }
     const auto now = now_ms();
@@ -398,9 +398,10 @@ void ClientApp::draw_ping_controls() {
                         draw->AddCircleFilled({pos.x + 18.5f + static_cast<float>(n) * 10, pos.y + 27}, 2.8f,
                                               n < charges ? IM_COL32(245,214,154,255) : IM_COL32(85,91,99,255), 4);
                     if (hovered)
-                        ImGui::SetTooltip("%d of 3 ready  ·  UCS %s", charges, std::string(conn_->ping_status()).c_str());
+                        ImGui::SetTooltip("%d of 3 ready  ·  %s", charges, !p.sharing ? "Local" :
+                            conn_->using_ping_relay() ? "Zone relay" : std::format("UCS {}", conn_->ping_status()).c_str());
                 } else if (hovered) {
-                    ImGui::SetTooltip("%s", i == 1 ? "Cycle Local / Group / Raid. Sharing uses a UCS slot and posts to chat." : "Ping settings");
+                    ImGui::SetTooltip("%s", i == 1 ? "Cycle Local / Group / Raid. Sharing posts to chat and may use a UCS slot." : "Ping settings");
                 }
                 if (click) {
                     if (i == 0) ping_command(p.active() ? "cancel" : "wheel cursor");

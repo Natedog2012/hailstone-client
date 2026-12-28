@@ -4,6 +4,7 @@
 #include "net/notice_packets.h"
 #include "net/player_packets.h"
 #include "net/select_message_packets.h"
+#include "net/ping_transport.h"
 #include "net/session_packets.h"
 #include "net/settings_packets.h"
 #include "net/spell_packets.h"
@@ -486,7 +487,8 @@ void GameConnection::start(const WorldTicket& ticket) {
         handle_chat_server_event(event);
     }
     chat_server_.reset();
-    set_ping_channel({});
+    ping_relay_offered_ = ping_subscribed_ = false;
+    set_ping_sharing(false);
     addon_ucs_ = {};
     addon_ucs_sends_ = {};
     chat_server_info_.reset();
@@ -2605,6 +2607,7 @@ void GameConnection::handle_hailstone_session(const AppPacket& p) {
         if (!server_management_offered_) close_server_management();
         group_vitals_offered_ = (v->flags & kServerGroupVitals) != 0;
         if (!group_vitals_offered_) clear_group_vitals();
+        offer_ping_relay((v->flags & kServerPingRelay) != 0);
     }
 }
 
@@ -2835,6 +2838,10 @@ void GameConnection::handle_zone(const AppPacket& p) {
     if (handle_petitions(p) || handle_soulmark_packet(p) || handle_staff_action(p) || handle_staff_lookup(p)) return;
     if (handle_zone_compatibility(p)) return;
     if (handle_identity_packet(p, false) || handle_race_change_packet(p)) return;
+    if (ping_relay_offered_ && p.opcode == kOpHailstonePing) {
+        handle_ping_relay(p);
+        return;
+    }
     if (p.opcode == kOpHsGroupVitals) {
         handle_group_vitals(p);
         return;
@@ -2922,6 +2929,7 @@ void GameConnection::handle_zone(const AppPacket& p) {
                 if (!server_management_offered_) close_server_management();
                 group_vitals_offered_ = (v->flags & kServerGroupVitals) != 0;
                 if (!group_vitals_offered_) clear_group_vitals();
+                offer_ping_relay((v->flags & kServerPingRelay) != 0);
             }
         } else {
             log::warn("server settings: a bad OP_HailstoneSettings ({} bytes) ignored", p.data.size());
@@ -4445,6 +4453,8 @@ void GameConnection::disconnect() {
     pending_armor_dye_.reset();
     group_vitals_offered_ = false;
     clear_group_vitals();
+    ping_relay_offered_ = ping_subscribed_ = false;
+    set_ping_sharing(false);
     close_evolving_transfer();
     reset_fellowship();
     capture_bank();
