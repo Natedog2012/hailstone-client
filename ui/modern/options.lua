@@ -2057,6 +2057,9 @@ local function graphicsPage()
       check("streamer_vitals", "Show Vitals on Stream", "Show health, mana and endurance bars without your name.")
       combo("streamer_fps", "Stream Frame Limit", { "15 FPS", "30 FPS", "60 FPS" },
         "The most frames per second copied to the stream window. Lower this to reduce the work of copying frames.")
+      combo("streamer_resolution", "Stream Resolution", { "720p", "1080p", "Native" },
+        "Fit the whole image within 1280 × 720 or 1920 × 1080 without enlarging it, or use the game's native resolution.")
+      note("720p and 1080p are maximum sizes. Native uses the game's full resolution and can slow the game the most.")
     end)
   end
   if search ~= "" or ui.CollapsingHeader("Advanced rendering") then

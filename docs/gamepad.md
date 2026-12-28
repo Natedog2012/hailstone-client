@@ -751,7 +751,8 @@ entries join More through `hs.PluginMenu` (docs/plugins.md "Plugin windows").
 ### Options page
 
 On **Display**, [Streamer Mode](graphics.md#streamer-mode-vulkan-only) opens a separate Vulkan output for
-window capture. Choose whether to show your vitals and set the stream frame limit here. The **More** page
+window capture. Choose whether to show your vitals and set the stream frame limit and resolution here.
+720p is the default. 1080p adds detail and Native copies the game at full resolution. The **More** page
 at login also has the on/off switch. The controller continues to operate the main game window.
 
 Gamepad rows have no tooltips, so an option that is Hailstone's own rather than the original's (Modern's tooltip for

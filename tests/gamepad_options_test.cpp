@@ -308,9 +308,10 @@ TEST_CASE("UI packs (gamepad): Options > Display has the frame caps, resolution,
     CHECK(f.no_errors());
 }
 
-TEST_CASE("Streamer mode: Gamepad changes the output frame limit and opens its window at login") {
+TEST_CASE("Streamer mode: Gamepad changes the frame limit and resolution and opens the output at login") {
     PackFixture f({{"options.section", "Display"}});
-    f.options = {{"streamer_supported", 1}, {"streamer_mode", 0}, {"streamer_fps", 1}, {"window_mode", 0}};
+    f.options = {{"streamer_supported", 1}, {"streamer_mode", 0}, {"streamer_fps", 1},
+                 {"streamer_resolution", 0}, {"window_mode", 0}};
     auto& s = *f.s;
     s.api.show("OptionsWindow", true);
     s.frames(3);
@@ -318,6 +319,15 @@ TEST_CASE("Streamer mode: Gamepad changes the output frame limit and opens its w
     CHECK(f.options["streamer_fps"] == 2);
     f.click_row("setting:streamer_fps");
     CHECK(f.options["streamer_fps"] == 0);
+    CHECK(f.drew("720p"));
+    f.click_row("setting:streamer_resolution");
+    CHECK(f.options["streamer_resolution"] == 1);
+    CHECK(f.drew("1080p"));
+    f.click_row("setting:streamer_resolution");
+    CHECK(f.options["streamer_resolution"] == 2);
+    CHECK(f.drew("Native"));
+    f.click_row("setting:streamer_resolution");
+    CHECK(f.options["streamer_resolution"] == 0);
     s.api.show("OptionsWindow", false);
     s.host.in_game = s.host.ui_ready = false;
     f.run("hs.InGame = function() return false end; hs.UI.session.InGame = hs.InGame; ui.SetSetting('test.login', 'more')");

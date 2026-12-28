@@ -1,7 +1,7 @@
 # Changelog
 
 ## Unreleased
-- Streamer Mode (Vulkan only) opens **Hailstone Stream Output** for window capture. Play with the full UI while viewers see the world without chat, nameplates or menus. Choose optional health, mana and endurance bars and a 15, 30 or 60 FPS limit. Turn off Frame Generation first.
+- Streamer Mode (Vulkan only) opens **Hailstone Stream Output** for window capture. Play with the full UI while viewers see the world without chat, nameplates or menus. Choose 720p, 1080p or Native, optional vitals and a 15, 30 or 60 FPS limit. The stream drops frames when the output is busy. Turn off Frame Generation first.
 - Save and share selected character settings with `/settingsprofiles`. Compare another character's settings, copy individual values or groups, preview a share code, and undo the last apply. Optional triggers can ask on login or group and raid changes, or apply approved audio and visual settings automatically.
 - Zooming the camera behind your character with the mouse wheel is smooth instead of jumping at each notch, and the steps are finer up close.
 - Flags on poles ripple in the wind (modern lighting): the Plane of Knowledge's rooftop flags and those of some other zones, harder and faster in a storm. Banners and flags that hang from a bar sway from their top edge, as far as the wall behind them allows; indoors they barely stir. Many that the game's files hold still move too, such as Karnor's Castle's flags, the Halls of Honor's banners and most banners of the newer zones (Dranik, Erillion, the rebuilt East Freeport). Flag Movement, Flag Speed, Banner Movement and Banner Speed (Options, Advanced rendering) set how far and how fast, 0 to 200 %.

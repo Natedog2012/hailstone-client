@@ -35,6 +35,7 @@ game window, including names, tells and controls. Hailstone neither detects a li
 2. In OBS, add a [Window Capture](https://obsproject.com/kb/window-capture-sources) source for **Hailstone Stream
    Output**. On Windows set *Window Match Priority* to *Window title must match*. Capturing the main game window or
    desktop exposes your private UI. Remove those sources from the scene and preview it before going live.
+   Leave the output window open behind the game. Minimizing it pauses stream copies and OBS may hold the last frame.
 3. Check that opening chat and your inventory changes only your own view. At login, character selection, loading,
    zoning and while the game is minimized, expect a black picture. If you close the output, the option switches off.
    Check your capture again after changing sources or restarting the client.
@@ -45,11 +46,26 @@ unlabelled bars for health, mana and endurance when available (on by default). C
 landmarks, effects and any geometry an add-on draws in the world are still visible. These can identify a player or
 location. Streamer Mode has no effect on audio, logs, ordinary screenshots or other applications.
 
-The output starts at 1280 × 720. Resize it to fit your layout. The picture keeps its proportions. **Stream Frame
-Limit** offers 15, 30 (default) or 60 FPS. Each copy reads the full game resolution back from the GPU and scales it
-on the CPU. Lower the limit to reduce the cost. Output follows game rendering and may freeze if background drawing
-is paused. It requires a copyable 8-bit RGBA or BGRA Vulkan surface. If that copy cannot be made, the output stops.
-It never falls back to a frame containing the UI.
+**Stream Resolution** controls how many pixels the GPU copies. The output window follows that size. Resizing the
+window by hand changes how the picture is displayed and keeps its proportions. It leaves the copy limit unchanged.
+
+| Resolution | What viewers get | Maximum bytes read per frame |
+| --- | --- | --- |
+| 720p (default) | Fits inside 1280 × 720 | 3,686,400 |
+| 1080p | Fits inside 1920 × 1080 | 8,294,400 |
+| Native | The game's full pixel dimensions | 33,177,600 at 3840 × 2160 |
+
+Start with 720p at 30 FPS. Neither capped setting enlarges a smaller game image. Vulkan scales larger images
+before readback. Native costs the most at high resolutions. **Stream Frame Limit** offers 15, 30 or 60 FPS.
+Output follows game rendering and may freeze if background drawing is paused. Disable Frame Generation first.
+The Vulkan surface must be copyable 8-bit RGBA or BGRA and support a blit when scaling is needed. If a copy
+cannot be made, the output stops. It never falls back to a frame containing the UI.
+
+The renderer reads a completed picture when its frame slot comes around again, normally two game frames later.
+It copies those pixels into one reusable buffer. A dedicated thread fits the image to the window, adds enabled
+bars and, on Windows, presents it there. On other SDL video drivers the final surface update runs on the window
+thread. If the output is still busy the client skips stream frames. A clear or close waits for the outstanding
+picture so that an old frame cannot reappear over black.
 
 ## Renderer modules
 

@@ -2041,12 +2041,15 @@ TEST_CASE("UI packs: Options changes the Find trail style, Tab targeting and res
                 ui.BeginCombo = function(label, ...)
                     local open = combo(label, ...)
                     if label == "##find_trail_style" then record("combo") end
+                    if label == "##streamer_resolution" then record("Stream resolution") end
                     return open
                 end
                 ui.Selectable = function(label, ...)
                     local clicked = selectable(label, ...)
                     local name = label:match("^Rainbow trail##") and "rainbow"
                         or label:match("^Gold line %(default%)##") and "navigation"
+                        or label == "1080p##2" and "1080p"
+                        or label == "Native##3" and "Native"
                         or label:match("^Interface##options%-page$") and "Interface"
                     if name then record(name) end
                     return clicked
@@ -2256,12 +2259,20 @@ TEST_CASE("UI packs: Options changes the Find trail style, Tab targeting and res
             settings["streamer_mode"] = 0;
             settings["streamer_vitals"] = 1;
             settings["streamer_fps"] = 1;
+            settings["streamer_resolution"] = 0;
             if (modern) REQUIRE(luaL_dostring(L, "optionSearch = 'streamer mode'") == LUA_OK);
             s.frames(3);
             click(point("Stream window"));
             CHECK(settings.at("streamer_mode") == 1);
             click(point("Stream vitals"));
             CHECK(settings.at("streamer_vitals") == 0);
+            if (modern) {
+                click(point("Stream resolution"));
+                click(point("1080p"));
+                click(point("Stream resolution"));
+                click(point("Native"));
+                CHECK(changes["streamer_resolution"] == std::vector<int>{1, 2});
+            }
             click(point("Stream window"));
             CHECK(changes["streamer_mode"] == std::vector<int>{1, 0});
             CHECK(ImGui::FindWindowByName("UI errors") == nullptr);

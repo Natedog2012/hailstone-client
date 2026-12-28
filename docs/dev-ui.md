@@ -1138,8 +1138,9 @@ The main button's cascade menu keeps the game's rows and commands, laid out by `
 #### The Options window
 
 Modern's **Graphics & Display** and Gamepad's **Display** control [Streamer Mode](graphics.md#streamer-mode-vulkan-only).
-The main Vulkan client reports `streamer_supported` as 1. Only then are `streamer_mode`, `streamer_vitals` and
-`streamer_fps` available. The first two are switches. The last uses indices 0, 1 and 2 for 15, 30 and 60 FPS.
+The main Vulkan client reports `streamer_supported` as 1. Only then are `streamer_mode`, `streamer_vitals`,
+`streamer_fps` and `streamer_resolution` available. The first two are switches. The last two use indices
+0, 1 and 2 for 15, 30 and 60 FPS and for 720p, 1080p and Native respectively.
 Only trusted UI pack code can set these options through Lua. The stream receives no Lua draw lists.
 
 **Chat & Social** (Gamepad **Game**) offers chat keepalive and the default channel for new windows.

@@ -14,9 +14,11 @@ struct StreamOptions {
     bool enabled = false;
     bool vitals = true;
     int fps = 30;
+    int resolution = 720;
 
-    // The UI uses a combo index. The file and capture scheduler use actual frames per second.
+    // The UI uses combo indices. Save the frame rate and resolution cap (0 for native) themselves.
     static constexpr std::array rates{15, 30, 60};
+    static constexpr std::array resolutions{720, 1080, 0};
 
     static StreamOptions load(const Config& config, std::string_view active_renderer, bool box_child) {
         StreamOptions options;
@@ -26,6 +28,9 @@ struct StreamOptions {
         const int saved = config.get_int("streamer.fps", options.fps);
         for (int rate : rates)
             if (rate == saved) options.fps = rate;
+        const int cap = config.get_int("streamer.resolution", options.resolution);
+        for (int height : resolutions)
+            if (height == cap) options.resolution = height;
         return options;
     }
 
@@ -37,6 +42,9 @@ struct StreamOptions {
         if (name == "streamer_fps") {
             for (std::size_t i = 0; i < rates.size(); ++i)
                 if (rates[i] == fps) return static_cast<int>(i);
+        } else if (name == "streamer_resolution") {
+            for (std::size_t i = 0; i < resolutions.size(); ++i)
+                if (resolutions[i] == resolution) return static_cast<int>(i);
         }
         return std::nullopt;
     }
@@ -47,6 +55,10 @@ struct StreamOptions {
             if (value < 0 || static_cast<std::size_t>(value) >= rates.size()) return false;
             fps = rates[static_cast<std::size_t>(value)];
             config.set_int("streamer.fps", fps);
+        } else if (name == "streamer_resolution") {
+            if (value < 0 || static_cast<std::size_t>(value) >= resolutions.size()) return false;
+            resolution = resolutions[static_cast<std::size_t>(value)];
+            config.set_int("streamer.resolution", resolution);
         } else if (name == "streamer_mode") {
             enabled = value != 0;
             config.set_bool("streamer.enabled", enabled);

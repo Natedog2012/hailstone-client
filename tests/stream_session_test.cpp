@@ -79,3 +79,25 @@ TEST_CASE("Stream session: bars reveal only a clamped percentage with a known ma
     CHECK(app::stream_percent(std::numeric_limits<std::int64_t>::max() / 2,
                               std::numeric_limits<std::int64_t>::max()) == 50);
 }
+
+TEST_CASE("Stream session: a busy output drops the capture and changing resolution discards old copies") {
+    test::ManualClock clock;
+    clock.hold();
+    const auto now = clock.source();
+    app::StreamSession session;
+    app::StreamScene scene{.in_world = true, .world = 1};
+    session.update(scene);
+    CHECK_FALSE(session.capture_due(now(), 30, false));
+    clock.advance(std::chrono::milliseconds(10));
+    CHECK_FALSE(session.capture_due(now(), 30, true));
+    clock.advance(std::chrono::milliseconds(24));
+    CHECK(session.capture_due(now(), 30, true));
+    for (int resolution : {1080, 0, 720}) {
+        const auto old = session.epoch();
+        scene.resolution = resolution;
+        CHECK(session.update(scene));
+        CHECK(session.epoch() != old);
+        CHECK(session.capture_due(now(), 30, true));
+        CHECK_FALSE(session.update(scene));
+    }
+}

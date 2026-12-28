@@ -33,6 +33,30 @@ TEST_CASE("Streamer mode: defaults, frame limits and invalid choices") {
     CHECK(options.fps == 30);
 }
 
+TEST_CASE("Streamer mode: the resolution cap defaults to 720p and only Native removes it") {
+    Config config;
+    auto options = app::StreamOptions::load(config, "vulkan", false);
+    CHECK(options.resolution == 720);
+    CHECK(options.option("streamer_resolution") == 0);
+    CHECK_FALSE(options.set(config, "streamer_resolution", -1));
+    CHECK_FALSE(options.set(config, "streamer_resolution", 3));
+    CHECK_FALSE(config.get("streamer.resolution"));
+    int index = 0;
+    for (int cap : {720, 1080, 0}) {
+        REQUIRE(options.set(config, "streamer_resolution", index));
+        CHECK(options.resolution == cap);
+        CHECK(config.get_int("streamer.resolution", -1) == cap);
+        const auto loaded = app::StreamOptions::load(config, "vulkan", false);
+        CHECK(loaded.resolution == cap);
+        CHECK(loaded.option("streamer_resolution") == index);
+        ++index;
+    }
+    for (const char* invalid : {"bad", "-1", "2", "2160"}) {
+        config.set("streamer.resolution", invalid);
+        CHECK(app::StreamOptions::load(config, "vulkan", false).resolution == 720);
+    }
+}
+
 TEST_CASE("Streamer mode: the active renderer and main client decide availability") {
     Config config;
     config.set_bool("streamer.enabled", true);
@@ -42,7 +66,7 @@ TEST_CASE("Streamer mode: the active renderer and main client decide availabilit
         auto options = app::StreamOptions::load(config, backend, child);
         CHECK_FALSE(options.enabled);
         CHECK(options.option("streamer_supported") == 0);
-        for (const char* key : {"streamer_mode", "streamer_vitals", "streamer_fps"}) {
+        for (const char* key : {"streamer_mode", "streamer_vitals", "streamer_fps", "streamer_resolution"}) {
             CHECK_FALSE(options.option(key));
             CHECK_FALSE(options.set(config, key, 0));
         }
@@ -65,6 +89,7 @@ TEST_CASE("Streamer mode: settings follow the main client from login through cha
     REQUIRE(options.set(config, "streamer_mode", 1));
     REQUIRE(options.set(config, "streamer_vitals", 0));
     REQUIRE(options.set(config, "streamer_fps", 2));
+    REQUIRE(options.set(config, "streamer_resolution", 1));
     REQUIRE(config.save(shared));
     Config reloaded;
     REQUIRE(reloaded.load(shared));
@@ -74,11 +99,13 @@ TEST_CASE("Streamer mode: settings follow the main client from login through cha
     CHECK(attached.enabled);
     CHECK_FALSE(attached.vitals);
     CHECK(attached.fps == 60);
+    CHECK(attached.resolution == 1080);
     for (const auto& path : {first, second}) {
         Config layer;
         REQUIRE(layer.load(path));
         CHECK_FALSE(layer.get("streamer.enabled"));
         CHECK_FALSE(layer.get("streamer.vitals"));
         CHECK_FALSE(layer.get("streamer.fps"));
+        CHECK_FALSE(layer.get("streamer.resolution"));
     }
 }

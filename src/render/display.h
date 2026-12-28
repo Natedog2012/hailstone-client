@@ -123,8 +123,10 @@ public:
                             ScreenshotMode mode = ScreenshotMode::File);
     // Once per acquired frame, before any overlay. Drain a completed world-only frame from the same epoch
     // even when skipping this capture. Epoch zero discards and frees each buffer on its next turn.
-    bool stream_supported() const;
-    bool stream_frame(const FrameTarget& target, bool capture, std::uint64_t epoch, const StreamConsumer& consume);
+    // Fit within 720p or 1080p, or keep the native swapchain dimensions (0).
+    bool stream_supported(int max_height = 720) const;
+    bool stream_frame(const FrameTarget& target, bool capture, std::uint64_t epoch, const StreamConsumer& consume,
+                      int max_height = 720);
 
     // Acquisition, recording and presentation form one transaction. No
     // drawing callback runs on a skipped frame.
