@@ -159,7 +159,20 @@ int ClientApp::run() {
         platform::precise_sleep_until(frame_deadline);
         perf_ui_.mark(FramePhase::Sleep);
     };
+    // Rebinding reads the physical scan codes from the window. Take those presses before ImGui or a box
+    // can act on them, but still deliver releases for keys they already held.
+    ui_.set_key_takers([this](int key, bool down) {
+        diagnostic_keys_.set_blocked(actions_ui_ && actions_ui_->diagnostic_capture_active());
+        const auto code = static_cast<std::uint32_t>(key);
+        if (down && diagnostic_keys_.press(code, false)) return true;
+        if (!down) diagnostic_keys_.release(code);
+        return showing_box() && box_input_.take_key(key, down);
+    }, [this](std::uint32_t c) {
+        diagnostic_keys_.set_blocked(actions_ui_ && actions_ui_->diagnostic_capture_active());
+        return diagnostic_keys_.active() || (showing_box() && box_input_.take_text(c));
+    });
     for (int frame = 0; !quit_ && window_.poll_events(); ++frame) try {
+        if (!window_.input().focused) diagnostic_keys_.release_all();
         if (!core::profile::connected()) {
             profile_environment_sent = false;
         } else if (!profile_environment_sent) {
@@ -248,7 +261,8 @@ int ClientApp::run() {
         perf_ui_.mark(FramePhase::Sleep);
         if (!opts_.screenshot.empty() && opts_.frames && frame == opts_.frames - 1) display_.request_screenshot(opts_.screenshot);
         screenshot_this_frame_ = false;
-        if (window_.input().key_pressed[0xb7] && print_screen_takes_screenshot()) take_screenshot();
+        if (window_.input().key_pressed[0xb7] && !(actions_ui_ && actions_ui_->diagnostic_capture_active()) &&
+            print_screen_takes_screenshot()) take_screenshot();
         change_asset_folder_at_login();
         if (window_.take_close_request()) window_close_request();
         // A close request held through a loading screen reaches the window procedure once a screen pumps messages.
@@ -434,15 +448,20 @@ int ClientApp::run() {
         // loading screen is then a window over the others (ui::loading_overlay), which takes their presses.
         ui_.set_mouse_locked(ui_mouse_locked(conn_ && screen_ == Screen::InGame, conn_ && conn_->interface_locked(),
                                              zone_settling(), automation_ && automation_->plugin_consent().has_value()));
-        if (actions_ui_ && (screen_ != Screen::InGame || !player_ready_ || zone_settling()))
+        if (actions_ui_ && (screen_ != Screen::InGame || !player_ready_ || zone_settling())) {
             actions_ui_->discard_hotbar_bindings();
+            actions_ui_->cancel_diagnostic_capture();
+        }
+        if (actions_ui_ && !ui_.visible()) actions_ui_->cancel_diagnostic_capture();
         HudFrameSample hud_sample; // this frame, for "HUD refresh" and /debug_hudstats (hud_meter_)
         HudCacheInputs cache_in;
         cache_in.refresh_fps = ui_refresh_fps_;
         cache_in.ui_visible = ui_.visible();
         cache_in.in_game = screen_ == Screen::InGame && player_ready_;
         cache_in.settling = zone_settling();
-        cache_in.modal = ui_host_.client_confirm || (automation_ && automation_->plugin_consent().has_value());
+        // The capture must be renewed by its window every frame, even with a capped HUD refresh rate.
+        cache_in.modal = ui_host_.client_confirm || (automation_ && automation_->plugin_consent().has_value()) ||
+                         (actions_ui_ && actions_ui_->diagnostic_capture_active());
         cache_in.cache_supported = display_.hud_cache_supported();
         const bool cached_hud = hud_cache_used(cache_in);
         bool draw_hud = true;
@@ -625,7 +644,7 @@ int ClientApp::run() {
         }
         update_lap.mark("in-game UI state");
         // Ctrl+Shift+D: the developer windows (info panel, spawn list, "Lua UI") on or off.
-        if (draw_hud && !(actions_ui_ && actions_ui_->hotbar_binding_capture()) &&
+        if (draw_hud && !(actions_ui_ && (actions_ui_->hotbar_binding_capture() || actions_ui_->diagnostic_capture_active())) &&
             ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_D)) {
             game_view_.dev_windows = !game_view_.dev_windows;
             if (lua_ui_) lua_ui_->set_show_control(game_view_.dev_windows);
@@ -769,6 +788,7 @@ int ClientApp::run() {
             }
         }
         const bool pre_game = pre_game_scene();
+        if (stream_options_.enabled || stream_window_.is_open()) update_stream_output(in_world, pre_game, minimized);
         lap.mark("pre-game", "sky hour, environment");
         const float world_hour = pre_game ? pre_game_hour_ : sky_clock_.hour(t);
         float sky_hour = world_hour;
@@ -970,6 +990,7 @@ int ClientApp::run() {
             lap.restart();
         };
         const auto scene = [&](render::FrameTarget& target) {
+            if (stream_session_.epoch()) record_stream_output(target, tick);
             if (target.draws) draw_portable(scene_frame, target, lap);
             else record_scene(scene_frame, *target.recording, lap);
         };
@@ -1232,6 +1253,7 @@ void ClientApp::poll_debug_anipack() {
 }
 
 void ClientApp::retire_world_geometry() {
+    blank_stream_output();
     if (automation_) automation_->world_placement_cancel();
     world_anchors_.clear();
     clear_chat_bubbles();

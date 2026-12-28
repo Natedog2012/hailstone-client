@@ -18,6 +18,7 @@ local T = dofile("lib/theme.lua")
 local snap = dofile("lib/snap.lua")
 local esc = dofile("lib/escape.lua")
 local interfaceStatus = dofile("lib/interface_status.lua")
+local petLayout = dofile("lib/pet_layout.lua")
 local OptionContributions = dofile("lib/option_contributions.lua")
 local C = T.color
 local WINDOW = "OptionsWindow"
@@ -622,6 +623,11 @@ local function displayTab()
         end
       end)
     end
+    row("Pet layout", "Stock uses your Unit Frame Manager design. Pack view shows additional pets when available.",
+      petLayout.Combo)
+    if petLayout.Current() ~= "Stock" then
+      row("Show pet banner", "Use the larger illustrated header on all three pet dashboards.", petLayout.BannerCheckbox)
+    end
     -- The original's General page font button and list (the system's faces; /fontface).
     local fonts = API.settings.OptionChoices("font_face")
     if fonts and #fonts > 0 then
@@ -671,16 +677,8 @@ local function displayTab()
   -- Hailstone's accessibility options (game/accessibility.h; docs/dev-ui.md "Accessibility"), the player's own
   -- (hailstone.ini accessibility.*, shared by every character).
   section("Accessibility", function()
-    T.RefreshColourVision() -- this UI's meaning colours follow a change at once (lib/palettes.lua colourVision)
-    local modes = API.settings.OptionChoices("colour_vision")
-    if modes and #modes > 0 then
-      combo("colour_vision", "Colour Vision", modes,
-        "Hailstone: colours chosen to stay apart for that kind of colour blindness: the con colours (target, names, "
-        .. "map, chat) and this UI's health, good and bad colours. Red-green modes use Okabe and Ito's set, "
-        .. "blue-yellow Paul Tol's.")
-    end
     check("con_labels", "Con Labels",
-      "Hailstone: show con colours in words on targets, nameplates and extended targets.")
+      "Hailstone: show con colors in words on targets, nameplates and extended targets.")
     combo("min_text_size", "Minimum Text Size", MIN_TEXT_NAMES,
       "Hailstone: no text in the windows is drawn smaller than this. Windows made for smaller text may crowd.",
       MIN_TEXT_SIZES)
@@ -688,14 +686,14 @@ local function displayTab()
       "Hailstone: how strongly full-screen effects show: the lightning's flash, the camera shaking and being drunk "
       .. "warping the view. 0 % turns them off.")
   end)
-  -- Hailstone's target ring settings (app/target_ring.cpp; docs/graphics.md "The target ring"): its colour for each
-  -- con (the colour picker, hs.ClickChild TargetRingColor<n>), how opaque and how bright it is, and its cues.
+  -- Hailstone's target ring settings (app/target_ring.cpp; docs/graphics.md "The target ring"): its color for each
+  -- con (the color picker, hs.ClickChild TargetRingColor<n>), how opaque and how bright it is, and its cues.
   section("Target Ring", function()
     check("target_ring_cues", "Cues",
       "Hailstone: the ring sweeps in when you change target, and turns faster and pulses while you auto attack.")
     check("target_ring_xray", "Through Models",
       "Hailstone: the part of the ring hidden behind characters and walls shows faintly through them.")
-    slider("target_ring_opacity", "Opacity", 25, 200, pct, "How solid the ring is, against the con colour's own.")
+    slider("target_ring_opacity", "Opacity", 25, 200, pct, "How solid the ring is, against the con color's own.")
     slider("target_ring_glow", "Glow", 0, 100, pct, "How brightly the ring's core shines (with the bloom).")
     -- Max Size (game::cap_ring_radius): 4 .. 40 units, and the slider's top end (41) is Off, the original's size.
     local maxSize = API.settings.Option("target_ring_max_size")
@@ -714,7 +712,7 @@ local function displayTab()
       local rgb = API.settings.Option(name)
       if rgb then
         canResetColours = canResetColours and canChange(name)
-        row(con[1], "Hailstone: the ring's colour for a target that cons " .. con[2] .. ". Click to change it.", function()
+        row(con[1], "Hailstone: the ring's color for a target that cons " .. con[2] .. ". Click to change it.", function()
           local r, g, b = (rgb >> 16 & 0xff) / 255, (rgb >> 8 & 0xff) / 255, (rgb & 0xff) / 255
           ui.PushStyleColor(ui.Col.Button, r, g, b, 1)
           ui.PushStyleColor(ui.Col.ButtonHovered, r, g, b, 0.85)
@@ -1610,7 +1608,8 @@ local function listSearchRows(id, rows, context, filter)
   return list.matches
 end
 
-local beforeKeySearch
+local beforeKeySearch, diagnosticCount, diagnosticLabel
+local diagnosticHelp = "Review conflicting shortcuts and broken hotbuttons."
 local function restoreKeyFilter()
   if beforeKeySearch ~= nil then
     API.windows.ComboSelect(WINDOW, KEYS_FILTER, beforeKeySearch)
@@ -1631,7 +1630,8 @@ local function keyBindings()
     local rows = API.windows.ListInfo(WINDOW, KEYS_LIST)
     if not rows then return end
     searchableRows = listSearchRows(KEYS_LIST, rows, "Key Bindings", selected)
-    if #searchableRows == 0 and not searchMatch("Default Keys", nil, "Key Bindings") then return end
+    if #searchableRows == 0 and not searchMatch("Default Keys", nil, "Key Bindings")
+        and not searchMatch("Keybinding Diagnostics", diagnosticHelp, "Key Bindings") then return end
   end
   resultHeading()
   heading("Key Bindings")
@@ -1645,10 +1645,20 @@ local function keyBindings()
       end
       ui.EndCombo()
     end
-    ui.SameLine()
+    if ui.GetContentRegionAvail() >= 500 * U then ui.SameLine() end
   end
   if ui.Button("Default Keys", 0, 0) then API.windows.Button(WINDOW, "OKP_DefaultKeysButton") end
-  ui.TextDisabled("Click a key to change it, then press the new key (Escape clears it). Red: the key is bound to another command too.")
+  local count = API.settings.KeyDiagnosticCount()
+  if count ~= diagnosticCount then
+    diagnosticCount, diagnosticLabel = count, "Diagnostics (" .. count .. ")"
+  end
+  ui.SameLine()
+  if ui.Button(diagnosticLabel, 0, 0) then
+    API.windows.Show("KeyDiagnosticsWindow", true)
+    openedManager = true
+  end
+  tip(diagnosticHelp)
+  ui.TextDisabled("Click a key, then press its replacement. Escape clears it. Red keys are shared.")
   local rows = searchableRows and #searchableRows or API.windows.ListInfo(WINDOW, KEYS_LIST)
   if not rows then return end
   local availW, availH = ui.GetContentRegionAvail()
@@ -2042,6 +2052,28 @@ local function graphicsPage()
   rememberGraphicsStart()
   graphicsPreset()
   drawSections(displayTab, WINDOW_SECTIONS)
+  local stream = API.settings.Option("streamer_supported")
+  if stream ~= nil then
+    section("Streamer Mode (Vulkan only)", function()
+      if stream == 0 then
+        row("Stream output", "Streamer Mode requires Vulkan.", function()
+          ui.TextWrapped("Available in the main client running Vulkan.")
+        end)
+        return
+      end
+      check("streamer_mode", "Open Stream Output",
+        "Privacy for streaming or recording. The separate window omits the game UI, chat, tells and nameplates. "
+        .. "It stays black outside the world. Your own screen stays unchanged. Turn off Frame Generation first.")
+      note("Use OBS Window Capture for “Hailstone Stream Output”. On Windows, select “Window title must match”. "
+        .. "Capturing the game or desktop can reveal private details.")
+      check("streamer_vitals", "Show Vitals on Stream", "Show health, mana and endurance bars without your name.")
+      combo("streamer_fps", "Stream Frame Limit", { "15 FPS", "30 FPS", "60 FPS" },
+        "The most frames per second copied to the stream window. Lower this to reduce the work of copying frames.")
+      combo("streamer_resolution", "Stream Resolution", { "720p", "1080p", "Native" },
+        "Fit the whole image within 1280 × 720 or 1920 × 1080 without enlarging it, or use the game's native resolution.")
+      note("720p and 1080p are maximum sizes. Native uses the game's full resolution and can slow the game the most.")
+    end)
+  end
   if search ~= "" or ui.CollapsingHeader("Advanced rendering") then
     graphicsTab()
     drawSections(displayTab, RENDER_SECTIONS)
@@ -2094,14 +2126,65 @@ local function chatPage()
   chatViews[chatView][3]()
 end
 
+local vision = dofile("lib/colour_vision.lua")
+local accessView = 1
+local function accessGeneral() drawSections(displayTab, ACCESS_SECTIONS) end
+local function accessVision()
+  if search == "" then
+    vision.draw(U, setOption, canChange)
+    return
+  end
+  section("Color Vision", function()
+    local modes = API.settings.OptionChoices("colour_vision")
+    if modes and #modes > 0 then
+      combo("colour_vision", "Color Vision", modes,
+        "Colorblind presets for chat, targets and the HUD. Off restores your own colors.")
+      T.RefreshColourVision()
+    end
+    for _, cue in ipairs(vision.cues) do check(cue.key, cue.label, cue.tip) end
+  end)
+end
+local accessViews = {
+  { "General", "Accessibility", accessGeneral },
+  { "Color Vision", "ColourVision", accessVision },
+}
+local function accessibilityPage()
+  if search ~= "" then
+    for _, view in ipairs(accessViews) do view[3]() end
+    return
+  end
+  local width = ui.GetContentRegionAvail()
+  local used = 0
+  for i, view in ipairs(accessViews) do
+    local w = ui.CalcTextSize(view[1]) + 30 * U
+    if used > 0 and used + w < width then ui.SameLine() else used = 0 end
+    local active, a = i == accessView, C.accent
+    if active then ui.PushStyleColor(ui.Col.Button, a[1], a[2], a[3], 0.2) end
+    ui.PushStyleVar(ui.StyleVar.FrameBorderSize, 0)
+    local pressed = ui.Button(view[1] .. "##options-access", w)
+    ui.PopStyleVar()
+    if active then
+      ui.PopStyleColor()
+      local x, _, right, bottom = ui.GetItemRect(true)
+      ui.DrawLine(x, bottom, right, bottom, a[1], a[2], a[3], 1, 2 * U)
+    end
+    if pressed and not active then accessView = i ui.SetScrollY(0) end
+    used = used + w + 10 * U
+  end
+  ui.Spacing()
+  local view = accessViews[accessView]
+  ui.PushID(view[2])
+  view[3]()
+  ui.PopID()
+end
+
 local PAGES = {
   { "Graphics & Display", "Graphics", graphicsPage, group = "Client", target = "section:display",
     extraTarget = "section:graphics", help = "Window mode, frame rates and rendering quality" },
   { "Interface", "Interface", interfacePage, help = "HUD, nameplates, layouts and tooltips" },
   { "Controls", "Controls", controlsPage, help = "Mouse, camera and keyboard bindings" },
   { "Audio", "Audio", audioTab, help = "Volume, individual sounds and effects" },
-  { "Accessibility", "Accessibility", function() drawSections(displayTab, ACCESS_SECTIONS) end,
-    help = "Colour vision, text size and screen effects" },
+  { "Accessibility", "Accessibility", accessibilityPage, help = "Shared across all characters" },
   { "Gameplay", "General", function() drawSections(generalTab, CHARACTER_SECTIONS) end, group = "In Game",
     help = "Character, combat, loot and interactions" },
   { "Chat & Social", "Chat", chatPage, help = "Message filters, colors, privacy and mail" },
@@ -2116,6 +2199,10 @@ for i, page in ipairs(PAGES) do
   page.nav = page[1] .. "##options-page"
 end
 local restoreSection = ui.GetSetting("options.section")
+for i, view in ipairs(accessViews) do
+  PAGE_BY_SECTION[view[2]] = PAGE_BY_SECTION.Accessibility
+  if restoreSection == view[2] then accessView = i end
+end
 local selectedPage = PAGE_BY_SECTION[restoreSection] or 1
 if restoreSection == "Colors" then chatView = 3 end
 if restoreSection == "Social" then chatView = 2 end
@@ -2204,7 +2291,8 @@ local function pages()
       resultPage = nil
       if not foundResults then ui.TextDisabled("No settings match your search.") end
     end
-    local sectionName = selectedPage == PAGE_BY_SECTION.Chat and chatViews[chatView][2] or page[2]
+    local sectionName = selectedPage == PAGE_BY_SECTION.Chat and chatViews[chatView][2]
+      or selectedPage == PAGE_BY_SECTION.Accessibility and accessViews[accessView][2] or page[2]
     if savedSection ~= sectionName then
       ui.SetSetting("options.section", sectionName)
       savedSection = sectionName

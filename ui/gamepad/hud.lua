@@ -20,6 +20,7 @@ local W = dofile("lib/window.lua")
 local A = dofile("lib/actions.lua")
 local roles = dofile("lib/role_icons.lua")
 local vitals = dofile("lib/vitals.lua")
+local cues = dofile("lib/target_cues.lua")
 local C = T.C
 local ROLE_COLORS = { C.mana, C.accent, C.endurance }
 local playerClassColor = { 0, 0, 0, 1 }
@@ -260,7 +261,12 @@ ui.window("HUD Target", function()
     local shown = (conName and conName ~= "") and (name .. " (" .. conName .. ")") or name
     T.font(26)
     local _, nh = ui.CalcTextSize("Ag")
-    T.textIn(x0 + p + T.px(4), y0 + p - T.px(2), x1 - p - T.px(90), y0 + p + nh, shown, con or C.text, 0)
+    local patterns, symbols = cues.options()
+    local nx = x0 + p + T.px(4)
+    if symbols and raw and raw >= 0 and frac and frac < 0.25 then
+      nx = cues.symbol(nx, y0 + p + nh / 2, 1.5 * T.S, C.text)
+    end
+    T.textIn(nx, y0 + p - T.px(2), x1 - p - T.px(90), y0 + p + nh, shown, con or C.text, 0)
     T.unfont()
     -- The distance the client's range checks use (hs.UI.session.TargetDistance, UI API 1.21); an older host lacks it.
     if HAS_TARGET_DISTANCE then
@@ -276,9 +282,13 @@ ui.window("HUD Target", function()
     local y = y0 + p + nh + T.px(6)
     local bh = T.px(30)
     local pct = API.character.Label(29) or ""
+    local right = pct ~= "" and (pct .. "%") or ""
     if con then conBar[1], conBar[2], conBar[3] = con[1] * 0.85, con[2] * 0.85, con[3] * 0.85 end
-    T.bar(x0 + p + T.px(4), y, x1 - p, y + bh, raw == -3 and 0 or frac, con and conBar or C.hp,
-      raw == -3 and "Corpse" or "", pct ~= "" and (pct .. "%") or "")
+    local bx = x0 + p + T.px(4)
+    T.bar(bx, y, x1 - p, y + bh, raw == -3 and 0 or frac, con and conBar or C.hp, raw == -3 and "Corpse" or "", right)
+    if patterns and raw ~= -3 then
+      cues.pattern(bx, y, x1 - p, y + bh, T.S, frac, false, 0, ui.CalcTextSize(right) + T.px(10))
+    end
     y = y + bh + T.px(8)
     -- the target's buffs: small icons
     local s = T.px(28)

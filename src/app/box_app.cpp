@@ -156,7 +156,8 @@ BoxOptions parse_box_args(std::span<const std::string_view> args) {
 
 BoxBody::BoxBody(const GameDir& game, std::filesystem::path config_path) : game_(game), stats_(game) {
     if (!config_path.empty()) config_.load(config_path);
-    actions_ = std::make_unique<ActionsUi>(config_, std::move(config_path));
+    // A display forwards UI events, but the physical scan codes for rebinding stay on that display.
+    actions_ = std::make_unique<ActionsUi>(config_, std::move(config_path), false);
     // The mount answers' room test in the zone's collision and its doors (not the zone objects' moving parts).
     mount_answers_.step = &step_;
     mount_answers_.with_world = [this](const std::function<void(const MoveWorld*)>& fn) {

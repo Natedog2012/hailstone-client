@@ -187,6 +187,22 @@ TEST_CASE("MQ login.db: changes still in the WAL of a running MacroQuest are rea
     CHECK(read.db.groups.size() == 2);
 }
 
+TEST_CASE("MQ login.db: one huge password in many profiles is refused, not copied into each") {
+    test::ScratchDir dir("mq_import");
+    const auto path = dir.path() / "login.db";
+    {
+        MqFile file(path);
+        file.fill("");
+        file.exec("UPDATE accounts SET password = printf('%.*c', 900000, 'x') WHERE id = 1;"
+                  "WITH RECURSIVE n(i) AS (SELECT 100 UNION ALL SELECT i + 1 FROM n WHERE i < 140) "
+                  "INSERT INTO characters (id, character, server, account_id) SELECT i, 'c' || i, 'one', 1 FROM n;"
+                  "INSERT INTO profiles (character_id, group_id) SELECT id, 1 FROM characters WHERE id >= 100;");
+    }
+    const auto read = read_mq_login_db(path);
+    CHECK(read.error.find("more characters than can be imported") != std::string::npos);
+    CHECK(read.db.groups.empty());
+}
+
 TEST_CASE("MQ login.db: a file that is not one says so") {
     test::ScratchDir dir("mq_login_bad");
     CHECK_FALSE(read_mq_login_db(dir.path() / "none.db").error.empty());
@@ -400,4 +416,21 @@ TEST_CASE("MQ import: without the master password, or a keyring, the sets come w
     REQUIRE(s.view.box.mq_import);
     CHECK_FALSE(s.view.box.mq_import->error.empty());
     CHECK(s.view.box.sets.sets.size() == kBoxMaxSets);
+}
+
+TEST_CASE("MQ import: a password saved through another server with this address stays") {
+    Screen s;
+    const auto path = s.dir.path() / "login.db";
+    {
+        MqFile file(path);
+        file.fill("");
+    }
+    REQUIRE(s.keyring.save("play.example.org:5998", "acct1", "mine")); // (this server has no such account yet)
+    s.open(path);
+    REQUIRE(ui::apply_mq_import(s.view));
+    CHECK(s.password("acct1") == "mine");
+    CHECK(s.account("acct1").save_password);
+    CHECK_FALSE(s.account("acct1").password_imported);
+    CHECK(s.view.box.status.text.find("kept for acct1") != std::string::npos);
+    CHECK(s.password("acct2") == "hunter2222");
 }

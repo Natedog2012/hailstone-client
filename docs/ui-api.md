@@ -364,6 +364,17 @@ UI API 1.32 adds `hide = hs.UI.map.AutoZHide([hide])` (flat `hs.MapAutoZHide`, c
 Pass true to hide off-floor lines, labels and marks on the map and minimap, or false to fade them (the default).
 The call returns the saved choice even when Auto Z is off. `hs.UI.map.AutoZ()` still returns `on, above, below`.
 
+## Map breadcrumb trail
+
+UI API 1.34 adds `on = hs.UI.map.BreadcrumbTrail([on])` (flat `hs.MapBreadcrumbTrail`). Pass a boolean to
+set the trail for both the zone map and minimap. The call returns the character's saved choice, off by default.
+Add-ons without the `commands` permission get `nil` and leave the setting unchanged.
+
+The client saves only the setting in `UI.ini` under `[MapViewWnd]` as `BreadcrumbTrail`. While enabled, the
+client keeps up to 30 seconds of movement in memory. Older dots fade as you travel or stand still. Turning
+the trail off, changing zones or entering vanilla map mode clears the dots. Vanilla mode suspends the trail
+without changing the saved choice.
+
 ## Map overlays
 
 API 1.13 gives `hs.UI.map.DrawZone` (flat `hs.DrawZoneMap`) a ninth argument, `hovered`: true while the pointer
@@ -579,6 +590,28 @@ screen state.
 - `gamepad.RequestDropCursor()` returns `empty`, `refused`, `confirm` or `sent`. `DropCursor()` is true for
   the latter two. These report a local request only. A prompt can be cancelled and the server may refuse
   a request. The outer actions gate can return nil.
+
+### Pet commands by name
+
+In `PetInfoWindow`, `PetCommand_<name>` addresses a command independently of the player's 14 saved
+`Pet<n>_Button` assignments. Use the command names `health`, `leader`, `attack`, `qattack`, `follow`, `guard`,
+`sit`, `stop`, `regroup`, `taunt`, `hold`, `ghold`, `spellhold`, `focus`, `feign`, `back`, `leave` and `target`.
+
+```lua
+local win = hs.UI.windows
+local enabled, checked = win.ChildState("PetInfoWindow", "PetCommand_follow")
+if enabled and ui.Button(checked and "Following" or "Follow") then
+  win.ClickChild("PetInfoWindow", "PetCommand_follow", "left")
+end
+```
+
+`ChildState` reports whether the focused pet's command menu allows the command and whether its
+toggle is on. Both values are false for an unavailable command or a missing pet. A left click uses
+the same `/pet` handler as the assigned buttons. A true return reports dispatch only. For
+`PetCommand_leave`, the third result of `ChildState` gives the focused pet's spawn ID when available.
+Ask for confirmation and check this ID again before dispatching. Cancel if it changed or is missing.
+`hs.UI.cursor.PickUp` can make a hot button only if the command already has a saved slot, since the
+hot button stores that slot. To change an assignment, right-click the numbered button.
 
 ### Window list conventions
 
@@ -1142,6 +1175,31 @@ The call returns nil outside an active zone session.
 Use this clock to flag stale readings during a gap. Without a new server reply, `Stats()` still reports the
 last measured ping and cumulative loss. Neither read sends requests. Network values are only available while
 the zone connection is active.
+
+## Keybinding diagnostics
+
+UI API 1.34 adds four calls to `hs.UI.settings` for the bundled interfaces. All require `commands`.
+The native editor owns the choices. Add-ons cannot read or apply them.
+
+- `KeyDiagnosticCount()` gives the number of findings in the review, including pending ones.
+- `KeyDiagnostics([into])` returns `character`, `revision`, `selected`, `remaining`, `pending` and `rows`.
+  Pass the previous plain table back unchanged to avoid rebuilding the rows. Each row gives an opaque `id`,
+  `kind` (`conflict` or `broken`), `title`, `reason`, `key`, `keyCode`, `bar`, `page`, `slot`, `gem`,
+  `staged`, `edited`, `resolved` and `choices`. A choice gives `label`, `detail`, `primary`, `alternate`, `action`,
+  `hint`, `gem`, `owns`, `primaryChanged` and `alternateChanged`. Key names reflect the draft. `owns` marks a
+  current owner of the shared shortcut. A direct edit can resolve several rows or leave a conflict in place.
+  `remaining` counts rows still to review. `pending` counts edited banks and staged row decisions.
+  The review also gives `captureChoice` and `captureBank` (1 primary, 2 alternate, both fields 0 when idle),
+  `captureMessage` for rejected keys, and `captureKey` and `conflicts` (action labels) while awaiting a decision.
+- `KeyDiagnosticTarget()` returns bar, page, slot and gem for a selected broken link, otherwise no values.
+  Locations and indices start at 1, with 0 for no location or selection.
+- `KeyDiagnosticAction(op[, row, choice, revision])` returns nil on success or an error message.
+  Use the displayed revision with `select` (choice 0) and `stage` (choice index, 0 to keep, −1 to undo).
+  With the same row, choice and revision, use `capturePrimary`, `captureAlternate`, `clearPrimary` or
+  `clearAlternate` on a conflict. Read the review every frame during capture. Send `move`, `share` or
+  `cancelCapture` with the selected row, captured choice and latest revision to answer a collision.
+  `cancelCapture` also stops waiting for a key. `apply`, `revert` and `rescan` take no indices.
+  Closing the window discards pending choices.
 
 ## Chat bubble settings
 

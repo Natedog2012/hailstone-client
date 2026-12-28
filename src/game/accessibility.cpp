@@ -8,9 +8,10 @@
 namespace hailstone::game {
 namespace {
 
-constexpr std::array<std::string_view, kColourVisionModes> kKeys = {"off", "deuteranopia", "protanopia", "tritanopia"};
+constexpr std::array<std::string_view, kColourVisionModes> kKeys = {
+    "off", "deuteranopia", "protanopia", "tritanopia", "high_contrast"};
 constexpr std::array<std::string_view, kColourVisionModes> kLabels = {
-    "Off", "Deuteranopia (red-green)", "Protanopia (red-green)", "Tritanopia (blue-yellow)"};
+    "Off", "Deuteranopia (red-green)", "Protanopia (red-green)", "Tritanopia (blue-yellow)", "High contrast"};
 
 ColourVision to_mode(int v) {
     return v >= 0 && v < kColourVisionModes ? static_cast<ColourVision>(v) : ColourVision::Off;
@@ -42,6 +43,12 @@ Accessibility load_accessibility(const Config& config) {
     a.con_labels = config.get_bool("accessibility.con_labels", false);
     a.min_text_size = clamp_min_text_size(config.get_int("accessibility.min_text_size", kMinTextSizeOff));
     a.screen_effects = clamp_effects(config.get_int("accessibility.screen_effects", kScreenEffectsFull));
+    // An existing player who already chose a con palette did not opt into overriding chat, rings or HUD cues.
+    const bool first_preset = a.colour_vision == ColourVision::Off;
+    a.vision_chat = config.get_bool("accessibility.vision_chat", first_preset);
+    a.vision_ring = config.get_bool("accessibility.vision_ring", first_preset);
+    a.vision_patterns = config.get_bool("accessibility.vision_patterns", first_preset);
+    a.vision_symbols = config.get_bool("accessibility.vision_symbols", first_preset);
     return a;
 }
 
@@ -50,6 +57,10 @@ void store_accessibility(const Accessibility& a, Config& config) {
     config.set_bool("accessibility.con_labels", a.con_labels);
     config.set_int("accessibility.min_text_size", a.min_text_size);
     config.set_int("accessibility.screen_effects", a.screen_effects);
+    config.set_bool("accessibility.vision_chat", a.vision_chat);
+    config.set_bool("accessibility.vision_ring", a.vision_ring);
+    config.set_bool("accessibility.vision_patterns", a.vision_patterns);
+    config.set_bool("accessibility.vision_symbols", a.vision_symbols);
 }
 
 std::optional<int> accessibility_option(const Accessibility& a, std::string_view name) {
@@ -57,6 +68,10 @@ std::optional<int> accessibility_option(const Accessibility& a, std::string_view
     if (name == "con_labels") return a.con_labels ? 1 : 0;
     if (name == "min_text_size") return a.min_text_size;
     if (name == "screen_effects") return a.screen_effects;
+    if (name == "vision_chat") return a.vision_chat;
+    if (name == "vision_ring") return a.vision_ring;
+    if (name == "vision_patterns") return a.vision_patterns;
+    if (name == "vision_symbols") return a.vision_symbols;
     return std::nullopt;
 }
 
@@ -65,6 +80,10 @@ bool set_accessibility_option(Accessibility& a, std::string_view name, int v) {
     else if (name == "con_labels") a.con_labels = v != 0;
     else if (name == "min_text_size") a.min_text_size = clamp_min_text_size(v);
     else if (name == "screen_effects") a.screen_effects = clamp_effects(v);
+    else if (name == "vision_chat") a.vision_chat = v != 0;
+    else if (name == "vision_ring") a.vision_ring = v != 0;
+    else if (name == "vision_patterns") a.vision_patterns = v != 0;
+    else if (name == "vision_symbols") a.vision_symbols = v != 0;
     else return false;
     return true;
 }
@@ -79,12 +98,14 @@ std::uint32_t con_rgb(Con con, ColourVision mode) {
     static constexpr std::array<std::uint32_t, 7> kRedGreen = {0x9a9a9a, 0x009e73, 0x56b4e9, 0x0072b2, 0xffffff, 0xf0e442, 0xd55e00};
     // Tol's vibrant: grey, teal, cyan, blue, orange, red.
     static constexpr std::array<std::uint32_t, 7> kBlueYellow = {0xbbbbbb, 0x009988, 0x33bbee, 0x0077bb, 0xffffff, 0xee7733, 0xcc3311};
+    static constexpr std::array<std::uint32_t, 7> kContrast = {0xaaaeb4, 0x6eeabb, 0x42e3fc, 0x69abff, 0xffffff, 0xffef44, 0xff8851};
     if (con == Con::None || static_cast<int>(con) > 7) return 0xc0c0c0;
     const auto i = static_cast<std::size_t>(static_cast<int>(con) - 1);
     switch (mode) {
     case ColourVision::Deuteranopia:
     case ColourVision::Protanopia: return kRedGreen[i];
     case ColourVision::Tritanopia: return kBlueYellow[i];
+    case ColourVision::HighContrast: return kContrast[i];
     default: return kOff[i];
     }
 }

@@ -476,6 +476,8 @@ struct UiApi::Impl {
             .unit_frame_manager = replaces("UnitFrameManagerWindow"),
             .chat_window_manager = replaces("ChatWindowManagerWindow"),
             .nameplate_manager = host.trusted_ui && replaces("NameplateManagerWindow"),
+            .key_diagnostics = host.trusted_ui && replaces("KeyDiagnosticsWindow"),
+            .recent_teammates = replaces("FriendsWindow"),
         };
         cascade.load(*host.game, expansions, host.conn ? host.conn->pvp_rules() : 0, offered, menu_windows);
     }
@@ -1197,7 +1199,7 @@ bool may_replace(std::string_view name, const UiHost& host) {
         "PluginConsent", "AddonPolicy", "ServerManagement", "ConfirmationDialogBox", "TradeWnd", "GiveWnd", "QuantityWnd",
         "BazaarConfirmationWnd", "GroupInvite", "RespawnWnd", "LargeDialogWindow", "TaskSelectWnd", "LayoutProfilesWindow",
         "HotbarManagerWindow", "BuffSongBarManagerWindow", "UnitFrameManagerWindow", "ChatWindowManagerWindow",
-        "NameplateManagerWindow"};
+        "NameplateManagerWindow", "KeyDiagnosticsWindow"};
     if (!host.trusted_ui && (name == "PluginConsent" || name == "AddonPolicy" || name == "ServerManagement")) return false;
     if (ui::lua::LuaUi::caller_tag().empty()) return true;
     return std::find(std::begin(kPackOnly), std::end(kPackOnly), name) == std::end(kPackOnly);
@@ -3014,7 +3016,11 @@ int InterfaceStatus(lua_State* L) {
 // hs.SetOption(name, value)   -- changes, applies and saves a client option
 int SetOption(lua_State* L) {
     auto& m = Impl::of(L);
-    if (m.host.set_option) m.host.set_option(luaL_checkstring(L, 1), held_int(luaL_checkinteger(L, 2)));
+    if (!m.host.set_option) return 0;
+    const std::string_view name = luaL_checkstring(L, 1);
+    // Only Hailstone's own UI may change the output that a recording or stream can see.
+    if (name.starts_with("streamer_") && (!m.host.trusted_ui || !ui::lua::pack_code(L))) return 0;
+    m.host.set_option(name, held_int(luaL_checkinteger(L, 2)));
     return 0;
 }
 
@@ -3333,8 +3339,13 @@ int CascadeClick(lua_State* L) {
         open("UnitFrameManagerWindow");
     } else if (cmd && *cmd == kMenuChatWindowManager) {
         open("ChatWindowManagerWindow");
+    } else if (cmd && *cmd == kMenuRecentTeammates) {
+        if (StockWindow* w = m.window("FriendsWindow")) w->set_tab_page(m.host, "Subwindows", 2);
+        open("FriendsWindow");
     } else if (cmd && *cmd == kMenuNameplateManager) {
         if (m.host.trusted_ui) open("NameplateManagerWindow");
+    } else if (cmd && *cmd == kMenuKeyDiagnostics) {
+        if (m.host.trusted_ui) open("KeyDiagnosticsWindow");
     } else if (cmd && *cmd >= kMenuPluginFirst) { // a plugin's entry: its command line, as the plugin
         run_plugin_menu(m.host, static_cast<std::size_t>(*cmd - kMenuPluginFirst));
     } else if (cmd && m.host.run_command) m.host.run_command(*cmd);
@@ -3899,6 +3910,7 @@ void UiApi::clear_layout_profile_undo() {
     show("UnitFrameManagerWindow", false);
     show("ChatWindowManagerWindow", false);
     show("NameplateManagerWindow", false);
+    show("KeyDiagnosticsWindow", false);
 }
 
 const std::filesystem::path& UiApi::layout_file() const { return impl_->layout_file; }
@@ -4197,6 +4209,7 @@ void register_socialedit_api(lua_State* L, UiHost& host); // app/lua_ui_socialed
 void register_luasocial_api(lua_State* L, UiHost& host);  // app/lua_ui_luasocial.cpp
 void register_hotbar_api(lua_State* L, UiHost& host);     // app/lua_ui_hotbar.cpp
 void register_hotbar_bindings_api(lua_State* L, UiHost& host); // app/lua_ui_dialogs.cpp
+void register_key_diagnostics_api(lua_State* L, UiHost& host); // app/lua_ui_key_diagnostics.cpp
 void register_web_api(lua_State* L, UiHost& host);        // app/lua_ui_web.cpp
 void register_find_api(lua_State* L, UiHost& host);       // app/lua_ui_find.cpp
 void register_server_management_api(lua_State* L, UiHost& host); // app/lua_ui_server_management.cpp
@@ -4278,9 +4291,11 @@ std::optional<ui::lua::paint::Classes> hs_read_classes(std::string_view binding)
         // The vanilla maps' switch (/mapfilter, the server's [map]); the game clock in its minutes, 3 s apart, which asks
         // for the next one's redraw itself (GameTime).
         "MapVanilla", "GameTime",
+        "MapBreadcrumbTrail", // The setter notes an Effect when the choice changes.
         "InGame", "UiReady", "GameState", "SlotName", "ClassName", "ClassNamesRevision", "Money", "AltCurrencies",
         "HasSlot", "CanReuseItemRecord", "Item", "SlotItem", "BagSlotItem", "BagInfo", "InventorySpace",
-        "ItemsRevision", "ItemIcon", "UiTexture", "UiImage", "UiInterfaceImage", "UiInterfaceImageByHash",
+        // UiAnimation reads a named first frame, including the static race portraits in Friends.
+        "ItemsRevision", "ItemIcon", "UiTexture", "UiImage", "UiAnimation", "UiInterfaceImage", "UiInterfaceImageByHash",
         "SpellIcon", "Option", "OptionChoices", "UiIni", "ClassColor", "TasksRevision", "HotBarSettingsRevision",
         "LayoutProfilesGeneration", "Achievement", "Achievements", "ItemExpTransfer", "PluginConsent", "AddonPolicy",
         "AchievementTracked",
@@ -4297,7 +4312,8 @@ std::optional<ui::lua::paint::Classes> hs_read_classes(std::string_view binding)
         // The hot bars' own: a hot button on the cursor (picked up and dropped by a click, which repaints, or an hs
         // call that acts; while one is held the HUD repaints every frame), the frame's range check (a flag for the
         // window's own PageInfo calls), the bars' settings and key bindings (changed by an action or a command).
-        "HoldingButton", "HotBarCheckRange", "HotBarSetting", "HotbarBindings"};
+        "HoldingButton", "HotBarCheckRange", "HotBarSetting", "HotbarBindings",
+        "KeyDiagnosticCount", "KeyDiagnostics", "KeyDiagnosticTarget"};
     for (std::string_view name : kOtherReads)
         if (binding == name) return static_cast<Classes>(kGame | kAreaOther);
     static constexpr std::string_view kGameReads[] = {
@@ -4364,6 +4380,7 @@ std::optional<ui::lua::paint::Classes> hs_read_classes(std::string_view binding)
     // These actions are registered outside fns, so they need the same invalidation as a local action explicitly.
     // Capabilities alone are insufficient: some actions have their own checks, and some gated calls only read.
     static constexpr std::string_view kActions[] = {
+        "KeyDiagnosticAction",
         "AbilityBookAutoskill", "AbilityBookAutoskillEnable", "AbilityBookAutoskillMove",
         "AbilityBookAutoskillRule", "AbilityBookFavorite", "AbilityBookUse", "AchievementClearCompare",
         "AchievementCompare", "AchievementLink", "AchievementOpen", "AchievementRefresh", "AchievementReward",
@@ -4479,6 +4496,7 @@ void UiApi::register_functions(lua_State* L) {
     register_luasocial_api(L, impl_->host);
     register_hotbar_api(L, impl_->host);
     register_hotbar_bindings_api(L, impl_->host);
+    register_key_diagnostics_api(L, impl_->host);
     register_web_api(L, impl_->host);
     register_find_api(L, impl_->host);
     register_server_management_api(L, impl_->host);

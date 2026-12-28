@@ -707,6 +707,8 @@ add_library(hailstone_engine STATIC
   src/app/character_keys.cpp
   src/app/character_look_model.cpp
   src/app/actions_ui_hotbar_bindings.cpp
+  src/app/hotbutton_diagnostics.cpp
+  src/app/key_diagnostics.cpp
   src/app/actions_ui_sets.cpp
   src/app/actions_ui_import.cpp
   src/app/character_import_ui.cpp
@@ -735,6 +737,7 @@ add_library(hailstone_engine STATIC
   src/assets/gltf_character.cpp
   src/assets/legacy_particles.cpp
   src/platform/window.cpp
+  src/platform/stream_window.cpp
   src/platform/pumped_work.cpp
   src/platform/mouse_capture.cpp
   src/platform/open_folder.cpp
@@ -831,6 +834,7 @@ add_library(hailstone_engine STATIC
   src/game/ability_book.cpp
   src/game/training.cpp
   src/game/guild_notes.cpp
+  src/game/recent_teammates.cpp
   src/game/guild_ranks.cpp
   src/game/real_estate.cpp
   src/game/housing_layout.cpp
@@ -920,6 +924,7 @@ add_library(hailstone_engine STATIC
   src/app/lua_ui_menu.cpp
   src/app/spawn_interaction.cpp
   src/app/lua_ui_social.cpp
+  src/app/recent_teammates_ui.cpp
   src/app/lua_ui_realestate.cpp
   src/app/lua_ui_progress.cpp
   src/app/lua_ui_rewards.cpp
@@ -944,6 +949,7 @@ add_library(hailstone_engine STATIC
   src/app/lua_ui_spellbook.cpp
   src/app/lua_ui_abilities.cpp
   src/app/lua_ui_abilitybook.cpp
+  src/app/lua_ui_key_diagnostics.cpp
   src/app/lua_ui_inventory_manager.cpp
   src/app/lua_ui_button_state.cpp
   src/app/lua_ui_socialedit.cpp
@@ -1359,6 +1365,7 @@ endif()
 
 add_executable(hailstone src/app/main.cpp src/app/client_app.cpp src/app/client_app_ui.cpp src/app/client_app_draw.cpp src/app/target_ring.cpp src/app/client_app_input.cpp src/app/client_app_testdrive.cpp src/app/client_app_pick.cpp src/app/client_app_iso.cpp src/app/client_app_items.cpp src/app/client_app_player.cpp src/app/client_app_zone.cpp src/app/client_app_device.cpp src/app/client_app_pregame.cpp src/app/client_app_options.cpp src/app/client_app_commands.cpp src/app/client_app_info.cpp src/app/client_app_web.cpp src/app/client_app_login.cpp src/app/client_app_login_scene.cpp src/app/client_app_gamepad.cpp src/app/client_app_bugreport.cpp src/app/client_app_update.cpp src/app/client_app_addons.cpp src/app/client_app_server_index.cpp src/app/client_app_addon_upscaler.cpp src/app/client_app_perf_gather.cpp src/app/input_script.cpp src/app/model_viewer.cpp src/app/model_viewer_vulkan.cpp src/app/portable_model.cpp src/app/model_batch.cpp src/app/model_batch_spells.cpp ${HAILSTONE_WIN_MANIFEST} ${HAILSTONE_WIN_CLIENT_RESOURCES})
 target_sources(hailstone PRIVATE src/app/client_app_chat_bubbles.cpp
+  src/app/client_app_stream.cpp
   src/app/client_app_vulkan.cpp src/app/client_app_portable.cpp
   src/app/zone_viewer.cpp src/app/zone_viewer_vulkan.cpp)
 target_sources(hailstone PRIVATE src/app/client_app_import.cpp)
@@ -1404,6 +1411,9 @@ target_link_libraries(hailstone_runtime PRIVATE imgui hailstone_bcdec hailstone_
   GPUOpen::VulkanMemoryAllocator glm::glm ZLIB::ZLIB)
 if(MSVC)
   target_compile_definitions(hailstone_runtime PRIVATE _CRT_SECURE_NO_WARNINGS)
+  # A DLL can export 65535 symbols, and WINDOWS_EXPORT_ALL_SYMBOLS below exports every function in the objects. Leave
+  # out the inline and template functions their own file never uses (LNK1189 without this).
+  target_compile_options(hailstone_runtime PRIVATE /Zc:inline)
 endif()
 if(WIN32)
   target_link_libraries(hailstone_runtime PRIVATE ws2_32 advapi32 dbghelp winhttp ole32 shell32)
@@ -1501,6 +1511,7 @@ if(APPLE)
 endif()
 
 set(volk_probes
+    tests/stream_readback_test.cpp
     tests/vulkan_render_test.cpp tests/far_depth_test.cpp tests/renderer_lifecycle_test.cpp tests/visibility_probe_test.cpp
     tests/vulkan_failure_test.cpp tests/vulkan_swapchain_test.cpp src/render/tsnc_probe.cpp src/render/visibility_probe.cpp
     src/platform/gpu_external_memory_export.cpp tools/gpu_share_probe.cpp tools/gpu_asset_probe.cpp
@@ -1835,6 +1846,10 @@ if(HAILSTONE_BUILD_TESTS)
     tests/portable_sky_test.cpp
     tests/portable_weather_test.cpp
     tests/vulkan_render_test.cpp
+    tests/stream_readback_test.cpp
+    tests/stream_session_test.cpp
+    tests/stream_window_test.cpp
+    tests/stream_options_test.cpp
     tests/far_depth_test.cpp
     tests/vulkan_swapchain_test.cpp
     tests/vulkan_failure_test.cpp
@@ -2146,6 +2161,8 @@ if(HAILSTONE_BUILD_TESTS)
     tests/chat_bubbles_settings_test.cpp
     tests/hot_button_drag_test.cpp
     tests/ui_keyboard_capture_test.cpp
+    tests/hotbutton_diagnostics_test.cpp
+    tests/key_diagnostics_test.cpp
     tests/inventory_hot_button_test.cpp
     tests/item_inspect_click_test.cpp
     tests/bag_windows_test.cpp
@@ -2351,6 +2368,10 @@ if(HAILSTONE_BUILD_TESTS)
     tests/addons_screen_test.cpp
     tests/social_test.cpp
     tests/friends_who_test.cpp
+    tests/recent_teammates_test.cpp
+    tests/recent_teammates_ui_test.cpp
+    tests/modern_recent_teammates_test.cpp
+    tests/gamepad_recent_teammates_test.cpp
     tests/options_social_test.cpp
     tests/player_market_test.cpp
     tests/spawn_rename_test.cpp

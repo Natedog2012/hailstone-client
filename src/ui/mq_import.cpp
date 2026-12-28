@@ -270,7 +270,19 @@ bool apply_mq_import(LoginView& view) {
             const bool saved = keyring && a->save_password;
             std::string password =
                 m.passwords && keyring ? mq_account_password(plan.from[j]->password, m.master) : std::string();
-            if (saved && !a->password_imported) {
+            // One saved through another server profile with this address is in the same keyring entry (credentials.h):
+            // it stays, and this account uses it.
+            bool elsewhere = false;
+            if (!saved && !password.empty())
+                if (auto before = view.credentials->load(server, a->username)) {
+                    elsewhere = !before->empty();
+                    core::wipe(*before);
+                }
+            if (elsewhere) {
+                a->save_password = true;
+                a->password_imported = false;
+                kept.push_back(a->username);
+            } else if (saved && !a->password_imported) {
                 if (!password.empty()) kept.push_back(a->username);
             } else if (password.empty()) {
                 if (!saved) missing.push_back(a->username);

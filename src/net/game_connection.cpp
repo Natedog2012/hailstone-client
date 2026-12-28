@@ -500,6 +500,7 @@ void GameConnection::start(const WorldTicket& ticket) {
     reset_guild_permissions(kTributeNone);
     spell_id_limit_ = game::kRof2StockMaxSpellId;
     ticket_ = ticket;
+    recent_teammates_.load({});
     camped_out_.reset();
     link_death_.reset();
     zone_client_messages_.reset();
@@ -1652,6 +1653,7 @@ void GameConnection::reset_for_zone_change(bool hand_off) {
 void GameConnection::start_observe(std::unique_ptr<Session> world, std::unique_ptr<Session> zone,
                                    std::string character) {
     observing_ = true;
+    recent_teammates_.load({});
     character_ = std::move(character);
     world_session_ = std::move(world);
     zone_session_ = std::move(zone);
@@ -1876,6 +1878,7 @@ void GameConnection::enter_world(const std::string& name, bool return_home) {
     load_race_change_reminder();
     load_kept_items();     // Hailstone: the Keep marks (kept_items.txt)
     load_sell_items();     // and the Sell marks (sell_items.txt)
+    recent_teammates_.load(own_files().recent_teammates());
     blocked_buffs_ = {};   // the character's own come from its ini at the zone-in (restore_blocked_buffs)
     load_bank_snapshot();  // Hailstone: the bank as last seen (bank.dat)
     EnterWorld e;
@@ -2526,6 +2529,7 @@ void GameConnection::finish_zone_in() {
     bool entered = state_ != ConnectionState::InZone;
     state_ = ConnectionState::InZone;
     if (entered) {
+        if (group_.active) remember_teammates();
         last_position_send_ = options_.session.clock ? options_.session.clock() : Clock::now();
         // The new zone has had no update from the player: a stop is not news there (send_stop_at_once), so zoning
         // while running does not send one at once, ahead of the first update's interval.
@@ -3069,6 +3073,7 @@ void GameConnection::handle_zone(const AppPacket& p) {
             break;
         }
         apply_spawn(*s);
+        if (group_.active && group_.has_member(s->name)) remember_teammates();
         if ((placed || !own_spawn_seen_ || respawn_spawn_deadline_ms_) && s->npc == 0 && s->spawn_id != 0 && s->name == character_) {
             const bool respawning = placed || respawn_spawn_deadline_ms_;
             if (placed) pending_placement_ = 0;
@@ -3131,6 +3136,7 @@ void GameConnection::handle_zone(const AppPacket& p) {
             if (!iequals(spawn.name, rename->old_name)) continue;
             if (id == world_.player_id) {
                 character_ = rename->new_name;
+                recent_teammates_.load(own_files().recent_teammates());
                 if (profile_) profile_->name = rename->new_name;
             }
             if (spawn.name != rename->new_name) {
@@ -5169,6 +5175,8 @@ void GameConnection::handle_combat(Op op, const AppPacket& p) {
                 case 43: s->appearance.show_helm = a->parameter != 0; break;
                 default: break;
                 }
+                if ((a->type == 21 || a->type == 22 || a->type == 52) && group_.active && group_.has_member(s->name))
+                    remember_teammates();
             }
             // Case 38 (FreezeBeneficialBuffs, @0x4b53c1): the spawn's character's buff timers on hold (value != 0).
             if (id == me && a->type == 38) spells_.buff_timers_on_hold = a->parameter != 0;

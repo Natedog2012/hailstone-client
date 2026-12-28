@@ -3,6 +3,7 @@ local API = hs.UI
 local hud = dofile("lib/hud.lua")
 local layout = dofile("lib/hotbar_layout.lua")
 local tiles = dofile("lib/hotbar_tiles.lua")
+local diagnostics = dofile("lib/key_diagnostic_target.lua")
 local state = dofile("lib/hotbar_manager_state.lua")
 local binds = dofile("lib/hotbar_manager_bindings.lua")
 local actions = dofile("lib/hotbar_manager_actions.lua")
@@ -421,6 +422,12 @@ local function bar(index)
           T.RightPressFrame(item, t.onRight, hovered)
         end
       end
+    end
+    local target = diagnostics.get()
+    if target and target.bar == index and target.page == page and target.slot <= g.count
+        and not (state.mode and actions.source(index, page, target.slot)) then
+      local dx, dy = layout.cell(g, target.slot, config.flipSlots, config.flipRows)
+      diagnostics.outline(C, x + dx * s, y + dy * s, sz, math.min(sz / 2, 6 * s), s)
     end
   end
 

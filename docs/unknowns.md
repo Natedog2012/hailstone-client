@@ -196,6 +196,12 @@ Short entries stay on one line.
 
 ## Experimental rendering
 
+- **Streamer Mode capture** `player`
+  - The Vulkan output copies the world before the UI and blanks outside gameplay. Frame Generation uses another
+    image and is unsupported. Verify the actual OBS recording on different window systems and GPUs. Include
+    overlapping windows, resizing, losing the device, changing zones and closing the output. The source must
+    never switch to the game window. Use a test account and synthetic chat.
+
 - **GPU visibility, character streaming and enhanced lighting** `player`
   - The options in docs/graphics.md are off by default. Compare the same moving view with each option independently
     across indoor and outdoor zones. Check thin occluders, TAA jitter, water at multiple levels, foliage in motion,

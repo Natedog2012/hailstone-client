@@ -7,6 +7,7 @@ local API = hs.UI
 local hud = dofile("lib/hud.lua")
 local buffmenu = dofile("lib/buffmenu.lua")
 local UF = dofile("lib/unit_frames.lua")
+local cues = dofile("lib/target_cues.lua")
 local T = hud.T
 local C = T.color
 local WINDOW = "TargetWindow"
@@ -247,6 +248,9 @@ end
 
 local function drawCustom(cfg, x, y, w, h, s)
   local g = geometry
+  local patterns, symbols = cues.options()
+  targetHP.visionTexture = patterns and "Diagonal stripes" or nil
+  targetAggro.visionTexture = patterns and "Segmented" or nil
   local tint = conColor()
   local con = cfg.showCon ~= false and tint or nil
   if con then GLOW[1], GLOW[2], GLOW[3] = con[1], con[2], con[3] end
@@ -264,6 +268,12 @@ local function drawCustom(cfg, x, y, w, h, s)
     if con then
       ui.DrawCircleFilled(nx + 5 * s, oy + 8 * s, 5 * s, con[1], con[2], con[3], 1)
       nx = nx + 15 * s
+    end
+    if symbols and g.health and g.health * 100 < cfg.lowThreshold then
+      nx = cues.symbol(nx, oy + 8 * s, s, cfg.textColor)
+    end
+    if symbols and g.mine and g.vitals.rects.aggro and g.mine >= cfg.aggroThreshold then
+      nx = cues.symbol(nx, oy + 8 * s, s, cfg.textColor, g.mine)
     end
     local headline = UF.NameText(cfg, caption, g.vitals.rects.health)
     local showDetails = g.headerText ~= ""
@@ -331,11 +341,16 @@ local function body(x, y, w, h, s)
   local conName = con and API.windows.ChildTooltip(WINDOW, "A_TargetBoxStaticAnimTop")
   if conName and conName ~= "" then caption = caption .. " (" .. conName .. ")" end
   local pct = API.character.Label(29) or ""
+  local patterns, symbols = cues.options()
   -- name and the con dot
   local nx = x + pad
   if con then
     ui.DrawCircleFilled(nx + 5 * s, y + pad + 8 * s, 5 * s, con[1], con[2], con[3], 1)
     nx = nx + 15 * s
+  end
+  -- The same low-health boundary as the stock Player and Group bars.
+  if symbols and raw and raw >= 0 and frac and frac < 0.25 then
+    nx = cues.symbol(nx, y + pad + 8 * s, s, C.text)
   end
   local _, nh = T.TextSize("Ag", T.font.normal)
   T.Text(nx, y + pad - 2 * s, T.Fit(caption, x + w - pad - 52 * s - nx, T.font.normal), con or C.text, T.font.normal)
@@ -344,6 +359,7 @@ local function body(x, y, w, h, s)
   local dead = raw == -3
   HP_BAR.center, HP_BAR.font = dead and "Corpse" or nil, T.font.small
   T.Bar("target.hp", x + pad, by, x + w - pad, by + 18 * s, s, dead and 0 or frac, C.hp, HP_BAR)
+  if patterns and not dead then cues.pattern(x + pad, by, x + w - pad, by + 18 * s, s, frac) end
   if T.Hit("##hp", x + pad, by, x + w - pad, by + 18 * s) then API.windows.ClickChild(WINDOW, "TargetHP", "left") end
   by = by + 22 * s
   if hasTot then
@@ -366,10 +382,13 @@ local function body(x, y, w, h, s)
     local mine = tonumber((API.character.Label(305))) or math.floor((aggro or 0) * 100 + 0.5)
     -- green while others hold it, yellow nearing, red at the top
     local col = mine > 99 and C.danger or (mine > 75 and C.endurance or C.pet) -- the game's 75 / 100 thresholds
-    T.Text(x + pad, by, "Aggro", C.muted, T.font.tiny)
-    local bx0 = x + pad + 44 * s
-    T.Bar("target.aggro", bx0, by + 2 * s, x + w - pad - 40 * s, by + 10 * s, s, math.min(1, mine / 100), col,
-      NO_TRAIL)
+    local left = x + pad
+    if symbols and mine > 75 then left = cues.symbol(left, by + 6 * s, s, C.text, mine) end
+    T.Text(left, by, "Aggro", C.muted, T.font.tiny)
+    local bx0, bx1 = left + 44 * s, x + w - pad - 40 * s
+    local share = math.min(1, mine / 100)
+    T.Bar("target.aggro", bx0, by + 2 * s, bx1, by + 10 * s, s, share, col, NO_TRAIL)
+    if patterns then cues.pattern(bx0, by + 2 * s, bx1, by + 10 * s, s, share, true) end
     T.Text(x + w - pad, by, mine .. "%", col, T.font.tiny, "right")
     local other, otherPct = API.character.Label(303) or "", API.character.Label(307) or ""
     if other ~= "" then

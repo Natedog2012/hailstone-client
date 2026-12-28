@@ -1,5 +1,6 @@
 #include "core/mq_login_db.h"
 
+#include <algorithm>
 #include <array>
 #include <charconv>
 #include <cstdint>
@@ -7,6 +8,7 @@
 #include <memory>
 #include <optional>
 #include <system_error>
+#include <utility>
 
 #include <monocypher.h>
 #include <sqlite3.h>
@@ -19,6 +21,7 @@ namespace hailstone {
 namespace {
 
 constexpr std::size_t kMaxRows = 32768;         // profiles read from a file, at most
+constexpr std::size_t kMaxText = 16u << 20;     // their names and passwords together, bytes (one row can repeat in many)
 constexpr std::uint32_t kMaxMemoryKiB = 65536;  // MacroQuest uses 16
 constexpr std::uint32_t kMaxPasses = 16;        // MacroQuest uses 4
 constexpr std::uint32_t kMaxLanes = 16;         // MacroQuest uses 1
@@ -98,7 +101,18 @@ std::optional<std::uint32_t> take_number(std::string_view& s, std::string_view n
 
 } // namespace
 
-MqLoginDb::~MqLoginDb() {
+MqLoginDb::~MqLoginDb() { wipe_passwords(); }
+
+MqLoginDb& MqLoginDb::operator=(MqLoginDb&& other) noexcept {
+    if (this == &other) return *this;
+    wipe_passwords();
+    groups = std::move(other.groups);
+    servers = std::move(other.servers);
+    master_hash = std::move(other.master_hash);
+    return *this;
+}
+
+void MqLoginDb::wipe_passwords() {
     for (auto& g : groups)
         for (auto& e : g.entries) core::wipe(e.password);
 }
@@ -182,9 +196,10 @@ MqLoginRead read_mq_login_db(const std::filesystem::path& path) {
         return out;
     }
     std::optional<sqlite3_int64> group;
-    std::size_t count = 0;
+    std::size_t count = 0, bytes = 0;
     while ((step = sqlite3_step(rows.get())) == SQLITE_ROW) {
-        if (++count > kMaxRows) {
+        for (int c = 1; c <= 5; ++c) bytes += static_cast<std::size_t>(std::max(0, sqlite3_column_bytes(rows.get(), c)));
+        if (++count > kMaxRows || bytes > kMaxText) {
             out.db = {};
             out.error = "That login.db holds more characters than can be imported.";
             return out;

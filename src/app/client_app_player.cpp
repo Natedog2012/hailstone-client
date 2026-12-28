@@ -59,7 +59,8 @@ void ClientApp::update_mouse_look() {
         if (right_pressed) world_placement_right_held_ = in.right_button;
         if (!world_placement_input_allowed()) {
             automation_->world_placement_cancel();
-        } else if (in.was_pressed(platform::Key::Escape) || (right_pressed && !ui_.wants_mouse())) {
+        } else if ((in.was_pressed(platform::Key::Escape) && !actions_ui_->diagnostic_capture_active()) ||
+                   (right_pressed && !ui_.wants_mouse())) {
             automation_->world_placement_player_cancel();
         } else {
             automation_->world_placement_update(world_placement_point_at(in.mouse_x, in.mouse_y),
@@ -571,7 +572,7 @@ void ClientApp::update_player(float dt) {
     // Behind the loading screen (zone_settle_) the keys and the pad do not reach the world.
     bool keys = !ui_.wants_keyboard() && !zone_settling();
     const auto& in = window_.input();
-    const bool placement_escape = in.was_pressed(platform::Key::Escape) && automation_ &&
+    const bool placement_escape = in.was_pressed(platform::Key::Escape) && !actions_ui_->diagnostic_capture_active() && automation_ &&
                                   automation_->world_placement_aiming();
     update_mouse_look();
 

@@ -57,7 +57,7 @@ function M.Card(view, s)
   for _, p in ipairs(q.places) do
     local clicked, double, x0, y0, x1, y1 = P.Row("##" .. p.key, p == place, ROW_H * s, s)
     if clicked then st.place, place = p.key, p end
-    if double and not p.has and not view.busy then API.pregame.LoginDo("addonCfgAdd", p.key) end
+    if double and not p.has and not view.busy then API.pregame.LoginDo("addonCfgAdd", p.key, q.serial) end
     local _, th = ui.CalcTextSize("Ag")
     local ty = (y0 + y1 - th) / 2
     local col = p.has and C.muted or C.text
@@ -76,10 +76,10 @@ function M.Card(view, s)
   ui.Dummy(0, 2 * s)
   local locked = view.busy == true or view.addons.moving == true
   local can = place ~= nil and not place.has and not locked
-  if P.Primary("Add it", 0, 0, can) and can then API.pregame.LoginDo("addonCfgAdd", place.key) end
+  if P.Primary("Add it", 0, 0, can) and can then API.pregame.LoginDo("addonCfgAdd", place.key, q.serial) end
   ui.SameLine()
   ui.BeginDisabled(locked)
-  if ui.Button("Don't add it") then API.pregame.LoginDo("addonCfgNo") end
+  if ui.Button("Don't add it") then API.pregame.LoginDo("addonCfgNo", q.serial) end
   ui.EndDisabled()
   P.Tip("Nothing is written, and you are not asked again. The add-on's Add to InGame.cfg button asks later.")
   ui.SameLine()

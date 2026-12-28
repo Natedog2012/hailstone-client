@@ -441,12 +441,16 @@ void GameConnection::send_command(const std::string& typed) {
         if (word == "/camera" && client_commands_ && client_commands_("Hailstone_camera", std::string(rest))) return;
         if (word == "/chatmanager" && client_commands_ && client_commands_("Hailstone_chatmanager", std::string(rest)))
             return;
+        if (word == "/recent" && client_commands_ && client_commands_("Hailstone_recent", std::string(rest)))
+            return;
         if (word == "/chattabs" && client_commands_ && client_commands_("Hailstone_chattabs", std::string(rest)))
             return;
         if (word == "/settingsprofiles" && client_commands_ &&
             client_commands_("Hailstone_settingsprofiles", std::string(rest)))
             return;
         if (word == "/import" && client_commands_ && client_commands_("Hailstone_import", std::string(rest)))
+            return;
+        if (word == "/keydiagnostics" && client_commands_ && client_commands_("Hailstone_keydiagnostics", std::string(rest)))
             return;
         if (word == "/layoutprofiles" && client_commands_ && client_commands_("Hailstone_layoutprofiles", std::string(rest)))
             return;
@@ -3028,6 +3032,7 @@ void GameConnection::handle_world_social(Op op, const AppPacket& p) {
         if (auto list = decode_guilds_list(p)) {
             guild_.names.clear();
             for (auto& g : *list) guild_.names[g.id] = std::move(g.name);
+            if (group_.active) remember_teammates();
             log::debug("guilds list: {} guilds", guild_.names.size());
         }
         break;
@@ -3189,6 +3194,7 @@ void GameConnection::handle_social(Op op, const AppPacket& p) {
     case Op::GuildDirectoryNameUpdate:
     case Op::GuildIdReassignment:
         handle_guild_directory(op, p);
+        if (group_.active) remember_teammates();
         break;
     case Op::GuildCreationResult:
         if (auto result = decode_guild_creation_result(p)) {

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "app/box_ui_call.h"
+#include "app/key_diagnostics.h"
 #include "app/nameplate_manager_settings.h"
 
 // The `hs` table of the Lua UI packs (ui/<pack>): the scripts are written against the original client's
@@ -408,6 +409,7 @@ struct UiHost {
     }
     // The key map and its capture (the options window's Keys page).
     ActionsUi* actions = nullptr;
+    KeyDiagnostics key_diagnostics;
     // The gamepad's state, mode and bindings (app/gamepad.h; hs.gamepad, app/lua_ui_gamepad.cpp).
     Gamepad* gamepad = nullptr;
 

@@ -212,6 +212,7 @@ Server-dependent systems stock EQEmu never sends keep their live checks open pas
 ### Social and friends
 
 - [x] **`/who friends` sends OP_FriendsWho** with RoF2's zone/all scope and saved names, and shows the server's normal who results. Native serialization checked.
+- [x] **Recent Teammates** in Friends and the Players menu (`/recent`). Browse recent groups by group, player or guild, keep private notes and invite teammates back in both UI packs.
 - [ ] **Compare `/who friends` and `/who all friends` live with RoF2.**
   - Seen live 2026-11-18: both list an online friend in another zone and nothing once it camps; no logon/logoff notice.
   - Open: anonymous and roleplaying friends, a comparison with RoF2.
@@ -992,6 +993,10 @@ The lists below name only what is still missing (checked against the registered 
 
 ## 3. UI
 
+- [x] **Keybinding Diagnostics** in both packs. Remap shared shortcuts and repair broken hotbuttons from Options, Help or `/keydiagnostics`.
+
+- [ ] Verify [Vulkan Streamer Mode](graphics.md#streamer-mode-vulkan-only) in OBS across login, zoning, resize,
+  GPU recovery and closing the output. See docs/unknowns.md "Experimental rendering".
 - [ ] Chat tab switch: the switch frame's scroll (docs/unknowns.md "Chat output"). Measure it on a built client before choosing a scroll model.
 - [ ] The C++ spell windows' icons (`ui/spell_windows.cpp` `SpellIconCache`) read stock RoF2's 7 `spells01..07.tga`
   from `uifiles/default` only; the Lua packs' (`UiTextures::spell_icon`) take as many sheets as the UI's
@@ -1009,8 +1014,8 @@ The lists below name only what is still missing (checked against the registered 
   - [x] A minimum text size: the UI and plate fonts, the Lua bridge's font calls and `ui.DrawText`.
   - [x] Screen Effects: the lightning flash, OP_CameraEffect's shake, the drunken field-of-view warp.
   - [x] Apply minimum text size to map labels and their on-screen measurements.
-  - [ ] Chat channel colours: they are the player's user colours (Options > Colors); a colour-blind-safe preset for
-    them, and the target ring's con colours (its own colour pickers).
+  - [x] Opt-in color presets for raid, group, tells, guild and the target ring. The player's own colors survive.
+    Ring and meter patterns, status symbols and chat channel tags can be switched separately from the colors.
   - [x] Con Labels on nameplates and extended target rows in both packs.
   - [ ] The drunkenness first-person switch and the knockout overhead view under Screen Effects (left as the game has
     them: camera changes, not flashes).
@@ -1124,6 +1129,7 @@ The lists below name only what is still missing (checked against the registered 
 - [x] **Find: Options selects a gold ground line (default) or rainbow strands,** applied at once and saved per character in both UI packs. Live acceptance open.
 - [x] Find: Walk there (the navigator to within 10, the guide path showing; gamepad X). Not tried live.
 - [x] Find: the modern minimap marks the NPCs the map marks (the same kinds and search). Not tried live.
+- [x] Optional breadcrumb trail on the map and minimap in both UI packs. The last 30 seconds of travel fade away. Off by default.
 - [x] **MacroQuest `/mapfilter`** (`mq/map_filter.*`, `app/lua_ui_map.cpp`): the 34 useful MQ2Map options, shared settings, custom searches, spawn and ground marks, colours, markers, vectors, target overlays and TargetPath. The shared C++ map presenter applies them to the large map and minimap; no UI-pack controls were added. Unit and render tests pass; the core filters were tried live.
 - [ ] `/mapfilter vanilla` live acceptance: both packs, mouse and controller, map window and minimap, in-map controls, Find and TargetPath still working, server lock on and off, zoning and restart persistence.
 - [ ] `/mapfilter` live acceptance: a zone with players, NPCs, a pet, a corpse, a ground item and a target; colours, custom search, markers, vectors, circles, TargetPath and restart persistence.

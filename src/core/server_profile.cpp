@@ -347,6 +347,9 @@ const ServerProfile* find_profile(const std::vector<ServerProfile>& profiles, st
 std::string client_window_title(std::string_view server, std::string_view character) {
     std::string title = server.empty() ? std::string("Hailstone") : std::string(server);
     if (!character.empty()) title += " - " + std::string(character);
+    // Compare the title as SDL sees it, up to the first NUL, even when another client owns the stream.
+    const std::string_view shown(title.c_str());
+    if (iequals(shown, kStreamWindowTitle)) return std::string(shown) + " (game)";
     return title;
 }
 

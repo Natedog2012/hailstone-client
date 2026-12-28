@@ -7,6 +7,7 @@
 
 #include "addon_test_util.h"
 #include "app/addon_cfg.h"
+#include "core/ascii_case.h"
 #include "app/addon_install.h"
 #include "core/atomic_file.h"
 
@@ -67,6 +68,7 @@ TEST_CASE("addon_cfg: a file's lines are matched, added and taken out with the r
     CHECK(cfg_with_line("/a\r\n/b", kLine) == "/a\r\n/b\r\n/mono e3\r\n");
     CHECK(cfg_with_line("/a\n", kLine) == "/a\n/mono e3\n");
     CHECK(cfg_without_line("\xEF\xBB\xBF/mono e3\r\n; /mono e3\r\n\r\n/b", kLine) == "\xEF\xBB\xBF; /mono e3\r\n\r\n/b");
+    CHECK(cfg_without_line("/mono e3\n/a\n/mono  e3\n", kLine) == "/a\n/mono  e3\n"); // one: the other is the player's
 }
 
 TEST_CASE("addon_cfg: a line goes in where the player says, once") {
@@ -117,7 +119,10 @@ TEST_CASE("addon_cfg: a line goes in where the player says, once") {
     SUBCASE("a more specific file that does not load the broader one is named, and keeps its line") {
         put(data / "servers" / "alpha" / "cfg" / "ingame.CFG", "/echo alpha\n");
         InstalledAddon a = e3();
-        CHECK(addon_cfg_state(data, kAll, a.ingame).not_in == std::vector<std::string>{"servers/alpha/cfg/ingame.CFG"});
+        const std::vector<std::string> not_in = addon_cfg_state(data, kAll, a.ingame).not_in;
+        REQUIRE(not_in.size() == 1);
+        // (Windows opens it as InGame.cfg, and that is the name it gives)
+        CHECK(iequals(not_in.front(), "servers/alpha/cfg/ingame.CFG"));
         REQUIRE_MESSAGE(add_addon_cfg_lines(data, kServer, a, &why), why); // the file as it is spelled
         CHECK(text_of(data / "servers" / "alpha" / "cfg" / "ingame.CFG") == "/echo alpha\n/mono e3\n");
         CHECK(addon_cfg_state(data, kAll, a.ingame).not_in.empty()); // it has the line itself
@@ -246,7 +251,7 @@ TEST_CASE("addon_cfg: the question on the login screen, in both interfaces") {
         ui::AddonCfgAskView q;
         q.serial = 7;
         q.name = "e3";
-        q.lines = {kLine};
+        q.lines = {kLine + " <tail>"}; // (text a server's message would lose as a tag)
         q.places = {{"all", "Every character", "cfg/InGame.cfg", "Already there: cfg/InGame.cfg runs it.", true},
                     {"server", "Every character on Alpha", "servers/alpha/cfg/InGame.cfg", "", false},
                     {"character:World One/Bob", "Bob (World One)", "servers/alpha/x/InGame.cfg", "", false}};
@@ -278,7 +283,7 @@ TEST_CASE("addon_cfg: the question on the login screen, in both interfaces") {
             lua_pop(s.lua.state(), 1);
             return all.find(part) != std::string::npos;
         };
-        CHECK(shows(kLine));
+        CHECK(shows("<tail>"));
         CHECK(shows("Every character on Alpha"));
         CHECK(shows("Bob (World One)"));
         const bool modern = std::string_view(pack) == "modern";

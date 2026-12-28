@@ -24,6 +24,49 @@ If you see flicker, freezes or crashes, disable one overlay or capture feature a
 restart Hailstone and repeat the same steps. Include the log and which change helped when reporting the issue.
 Hailstone does not disable overlays or change driver settings.
 
+## Streamer Mode (Vulkan only)
+
+Streamer Mode is off by default. It opens a second window called **Hailstone Stream Output**. You keep the normal
+game window, including names, tells and controls. Hailstone neither detects a live broadcast nor starts one.
+
+1. Run the main client with Vulkan and turn off Frame Generation. In Modern, open **Options → Graphics & Display →
+   Streamer Mode (Vulkan only)** and check **Open Stream Output**. Gamepad has the switch on **Options → Display**.
+   You can also open the output from **Settings** at login (**More** with Gamepad).
+2. In OBS, add a [Window Capture](https://obsproject.com/kb/window-capture-sources) source for **Hailstone Stream
+   Output**. On Windows set *Window Match Priority* to *Window title must match*. Capturing the main game window or
+   desktop exposes your private UI. Remove those sources from the scene and preview it before going live.
+   Leave the output window open behind the game. Minimizing it pauses stream copies and OBS may hold the last frame.
+3. Check that opening chat and your inventory changes only your own view. At login, character selection, loading,
+   zoning and while the game is minimized, expect a black picture. If you close the output, the option switches off.
+   Check your capture again after changing sources or restarting the client.
+
+The stream gets the 3D world before Hailstone draws the UI. This leaves out account and server screens, the entire
+HUD, all chat including tells, nameplates, maps, tooltips and add-on windows. **Show Vitals on Stream** adds three
+unlabelled bars for health, mana and endurance when available (on by default). Character appearance, equipment,
+landmarks, effects and any geometry an add-on draws in the world are still visible. These can identify a player or
+location. Streamer Mode has no effect on audio, logs, ordinary screenshots or other applications.
+
+**Stream Resolution** controls how many pixels the GPU copies. The output window follows that size. Resizing the
+window by hand changes how the picture is displayed and keeps its proportions. It leaves the copy limit unchanged.
+
+| Resolution | What viewers get | Maximum bytes read per frame |
+| --- | --- | --- |
+| 720p (default) | Fits inside 1280 × 720 | 3,686,400 |
+| 1080p | Fits inside 1920 × 1080 | 8,294,400 |
+| Native | The game's full pixel dimensions | 33,177,600 at 3840 × 2160 |
+
+Start with 720p at 30 FPS. Neither capped setting enlarges a smaller game image. Vulkan scales larger images
+before readback. Native costs the most at high resolutions. **Stream Frame Limit** offers 15, 30 or 60 FPS.
+Output follows game rendering and may freeze if background drawing is paused. Disable Frame Generation first.
+The Vulkan surface must be copyable 8-bit RGBA or BGRA and support a blit when scaling is needed. If a copy
+cannot be made, the output stops. It never falls back to a frame containing the UI.
+
+The renderer reads a completed picture when its frame slot comes around again, normally two game frames later.
+It copies those pixels into one reusable buffer. A dedicated thread fits the image to the window, adds enabled
+bars and, on Windows, presents it there. On other SDL video drivers the final surface update runs on the window
+thread. If the output is still busy the client skips stream frames. A clear or close waits for the outstanding
+picture so that an old frame cannot reappear over black.
+
 ## Renderer modules
 
 The client loads a renderer module before it opens its window. The default is `renderers/hailstone_vulkan`.
@@ -2970,6 +3013,13 @@ Options > Interface > Target Ring also sets each con's colour, Gray to Red, in t
 (`display.target_ring_color.<Section>`, RRGGBB, the ini's section names; Default Colors erases them and the ini's
 colours return). The free-target sections are not the player's to colour. **Opacity** is 25 .. 200 % of the section's
 alpha (`display.target_ring_opacity`, at most opaque).
+
+Options > Accessibility > Color Vision can use the active preset's con colors on the personal ring. The color
+pickers still show and edit the player's own colors, which return when the option is off. Opacity and Glow still
+apply. A separate pattern option marks the band by difficulty, even when the player keeps their own colors.
+From Trivial to Deadly the marks are dots, short dashes, long dashes, alternating dots and dashes, a solid band,
+a double band and eight pointed segments. They stay aligned with the facing chevron while the inner track turns.
+Neither option affects raid assists or movement markers.
 
 **Max Size** (`display.target_ring_max_size`, 4 .. 40 units, 0 off, the default) is a deliberate difference. It caps
 the radius so a giant's or dragon's ring (AvatarHeight times the model's scale) does not fill the screen; band, dashes

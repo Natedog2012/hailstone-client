@@ -24,6 +24,7 @@
 #include "core/path_utf8.h"
 #include "core/ui_revision.h"
 #include "core/wipe.h"
+#include "game/accessibility.h"
 #include "game/chat_windows.h"
 #include "game/eq_names.h"
 #include "game/zone_names.h"
@@ -2761,6 +2762,49 @@ const ChatLines::Tab& ChatLines::tab(std::uint32_t serial) const {
     return it == tabs_.end() ? empty_tab : it->second;
 }
 
+ChatVision chat_vision() {
+    const auto& options = game::accessibility();
+    using Mode = game::ColourVision;
+    if (options.colour_vision == Mode::Off) return {};
+    ChatVision result;
+    result.symbols = options.vision_symbols;
+    if (options.vision_chat) {
+        switch (options.colour_vision) {
+        case Mode::Deuteranopia: result.colors = {0xffb45e, 0x8bd6ff, 0xeca9de, 0x63dfbf}; break;
+        case Mode::Protanopia: result.colors = {0xffea74, 0x65c4ff, 0xffb889, 0xd4baff}; break;
+        case Mode::Tritanopia: result.colors = {0xff9a9f, 0x64c7fc, 0xffd1ef, 0x59e0cb}; break;
+        case Mode::HighContrast: result.colors = {0xffed5a, 0x66eeff, 0xffffff, 0xffb8eb}; break;
+        case Mode::Off: break;
+        }
+    }
+    return result;
+}
+
+ChatVision::Style ChatVision::style(const ChatLine& line, bool short_tag) const {
+    if ((!symbols && !colors.front()) || line.from_code) return {};
+    // UCS tells and the manager preview have a presentation channel alone. Saved history keeps the line's
+    // channel. A system message or a plugin can borrow any user colour without belonging to that channel.
+    auto channel = line.channel;
+    switch (line.presentation.channel) {
+    case 0: case 17: channel = ChatChannel::Guild; break;
+    case 2: channel = ChatChannel::Group; break;
+    case 7: case 14: channel = ChatChannel::Tell; break;
+    case 15: channel = ChatChannel::Raid; break;
+    case -1: break;
+    default: return {};
+    }
+    const auto cue = [&](std::size_t i, std::string_view full, std::string_view brief) -> Style {
+        return {colors[i], symbols ? (short_tag ? brief : full) : std::string_view{}};
+    };
+    switch (channel) {
+    case ChatChannel::Raid: return cue(0, "[! Raid] ", "[! R] ");
+    case ChatChannel::Group: return cue(1, "[+ Group] ", "[+ P] ");
+    case ChatChannel::Tell: return cue(2, "[@ Tell] ", "[@ T] ");
+    case ChatChannel::Guild: return cue(3, "[# Guild] ", "[# G] ");
+    default: return {};
+    }
+}
+
 void ChatView::add(ChatChannel channel, std::string text, std::uint32_t rgb, std::uint32_t color, std::string peer,
                    bool from_code, int route, ChatPresentation presentation) {
     lines.append({channel, std::move(text), rgb, color, std::move(peer), 0, false,
@@ -2886,6 +2930,7 @@ std::optional<std::string> chat_window(ChatView& view, bool* open, const ClassCo
         if (text.find('\x12') == std::string::npos) ImGui::TextUnformatted(text.c_str());
         else chat_line_with_links(text, view);
     };
+    const auto vision = chat_vision();
     for (ChatLine& l : view.lines) {
         if (!l.group_messages.empty()) {
             const ImVec4 color = rgb_color(kChatGroupRgb);
@@ -2906,7 +2951,13 @@ std::optional<std::string> chat_window(ChatView& view, bool* open, const ClassCo
             }
             continue;
         }
-        ImGui::PushStyleColor(ImGuiCol_Text, l.rgb ? rgb_color(l.rgb) : channel_color(l.channel));
+        const auto style = vision.style(l);
+        const auto rgb = style.rgb ? style.rgb : l.rgb;
+        ImGui::PushStyleColor(ImGuiCol_Text, rgb ? rgb_color(rgb) : channel_color(l.channel));
+        if (!style.tag.empty()) {
+            ImGui::TextUnformatted(style.tag.data(), style.tag.data() + style.tag.size());
+            ImGui::SameLine(0.0f, 0.0f);
+        }
         const auto& klass = l.presentation.who_class;
         const auto tint = klass && class_color ? class_color(klass->class_id) : std::nullopt;
         if (tint && klass->offset <= l.text.size() && klass->length <= l.text.size() - klass->offset) {

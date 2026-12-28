@@ -23,8 +23,8 @@ namespace hailstone::game {
 
 enum class Con : std::uint8_t;
 
-enum class ColourVision : int { Off = 0, Deuteranopia = 1, Protanopia = 2, Tritanopia = 3 };
-inline constexpr int kColourVisionModes = 4;
+enum class ColourVision : int { Off = 0, Deuteranopia = 1, Protanopia = 2, Tritanopia = 3, HighContrast = 4 };
+inline constexpr int kColourVisionModes = 5;
 
 inline constexpr int kMinTextSizeOff = 0;
 inline constexpr int kMinTextSizeLow = 10, kMinTextSizeHigh = 24; // points; anything above 0 is held to this range
@@ -35,16 +35,21 @@ struct Accessibility {
     bool con_labels = false;
     int min_text_size = kMinTextSizeOff;
     int screen_effects = kScreenEffectsFull;
+    // Preset contents. None takes effect until the player enables Color Vision.
+    bool vision_chat = true;
+    bool vision_ring = true;
+    bool vision_patterns = true;
+    bool vision_symbols = true;
 };
 
-// hailstone.ini accessibility.colour_vision (off, deuteranopia, protanopia, tritanopia), accessibility.con_labels,
+// hailstone.ini accessibility.colour_vision (off, deuteranopia, protanopia, tritanopia, high_contrast), accessibility.con_labels,
 // accessibility.min_text_size, accessibility.screen_effects; a value out of range is brought into it, an unknown
 // mode name is off.
 Accessibility load_accessibility(const Config& config);
 void store_accessibility(const Accessibility& a, Config& config);
 
-// The options (hs.Option / hs.SetOption): colour_vision (0..3, option_choices "colour_vision" names them),
-// con_labels, min_text_size, screen_effects. nullopt / false for another name; a value set out of range is clamped.
+// The options (hs.Option / hs.SetOption): colour_vision (option_choices "colour_vision" names the modes),
+// vision_*, con_labels, min_text_size, screen_effects. nullopt / false for another name. Values are clamped.
 std::optional<int> accessibility_option(const Accessibility& a, std::string_view name);
 bool set_accessibility_option(Accessibility& a, std::string_view name, int value);
 

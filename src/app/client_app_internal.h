@@ -12,6 +12,9 @@
 #include "app/client_restart.h"
 #include "app/updater.h"
 #include "app/frame_pace.h"
+#include "app/stream_options.h"
+#include "app/stream_session.h"
+#include "platform/stream_window.h"
 #include "app/config_save_debounce.h"
 #include "app/debug_hide.h"
 #include "assets/animation_packs.h"
@@ -23,6 +26,7 @@
 #include "app/device_loss.h"
 #include "app/graphics_apply.h"
 #include "app/hud_refresh.h"
+#include "platform/input_swallow.h"
 #include "platform/process.h"
 #include "core/ascii_case.h"
 #include "core/step_clock.h"
@@ -2542,6 +2546,13 @@ private:
     platform::Window window_;
     std::string window_title_; // what update_window_title() set last
     render::Display display_;
+    StreamOptions stream_options_;
+    StreamSession stream_session_;
+    platform::StreamWindow stream_window_;
+    void update_stream_output(bool in_world, bool pre_game, bool minimized);
+    void record_stream_output(const render::FrameTarget& target, Clock::time_point tick);
+    void blank_stream_output();
+    void stop_stream_output(std::string_view problem);
     std::unique_ptr<render::PortableZone> portable_zone_;
     // What a renderer module may let go in the zone in play (rhi::Effects::let_go, render/sun_shadow_need.h
     // module_let_go), worked out each frame in run().
@@ -2626,6 +2637,7 @@ private:
     // The shown box's windows (step 5): before ui_, so it goes after it (the renderer destroys its textures).
     BoxRemoteDraw box_remote_draw_;
     BoxInputRouter box_input_; // the display's mouse and keys for the shown box's windows (step 4)
+    platform::InputSwallow diagnostic_keys_; // keep a captured key's repeats and text out of chat until release
     // A call of the display's own windows that acts on the character, sent to the shown box (app/box_ui_call.h); false
     // when it is not one, or the box's windows have not come yet (it runs here).
     DisplayOptionsFeed box_options_feed_; // the shown box's windows' options (app/box_options.h)

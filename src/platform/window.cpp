@@ -17,6 +17,7 @@
 #include "game/mouse_look.h"
 #include "platform/paths.h"
 #include "platform/pumped_work.h"
+#include "platform/stream_window.h"
 
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -324,6 +325,12 @@ bool Window::poll_events() {
 
     SDL_Event ev;
     while (SDL_PollEvent(&ev)) {
+        // SDL shares a queue across windows. Keep the stream window out of game input and the ImGui listener.
+        if (ev.type == SDL_EVENT_WINDOW_DESTROYED) continue;
+        if (SDL_Window* target = SDL_GetWindowFromEvent(&ev); target && target != window_) {
+            StreamWindow::handle_event(target, ev);
+            continue;
+        }
         switch (ev.type) {
         case SDL_EVENT_KEY_DOWN:
             if (swallow_.press(static_cast<std::uint32_t>(ev.key.scancode), ev.key.repeat)) continue;
@@ -485,13 +492,19 @@ bool Window::poll_events() {
     pushed_text_.clear(); // the queue is empty: every pushed text event has been read (and copied by its reader)
 
     input_.focused = !focus_lost && focused();
+    const SDL_Window* keyboard = SDL_GetKeyboardFocus();
     const bool* keys = SDL_GetKeyboardState(nullptr);
     for (std::size_t i = 0; i < input_.down.size(); ++i) {
-        input_.down[i] = keys[kScancodes[i]];
+        input_.down[i] = (!keyboard || keyboard == window_) && keys[kScancodes[i]];
         input_.pressed[i] = input_.down[i] && !previous[i];
     }
     float mx = 0.0f, my = 0.0f;
     SDL_MouseButtonFlags buttons = SDL_GetMouseState(&mx, &my);
+    if (SDL_Window* mouse = SDL_GetMouseFocus(); mouse && mouse != window_) {
+        buttons = 0;
+        mx = input_.mouse_x;
+        my = input_.mouse_y;
+    }
     input_.right_button = (buttons & (swap_buttons_ ? SDL_BUTTON_LMASK : SDL_BUTTON_RMASK)) != 0;
     input_.left_button = (buttons & (swap_buttons_ ? SDL_BUTTON_RMASK : SDL_BUTTON_LMASK)) != 0;
     if (!input_.left_clicked) {
