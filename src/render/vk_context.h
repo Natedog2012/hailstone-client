@@ -785,7 +785,8 @@ private:
         far_rest_frames_ = 0;
     }
     VkDescriptorSet draw_far_history(const FrameInfo& frame, const glm::mat4& view, const glm::mat4& proj,
-                                     const AoView& ao_view, glm::vec2 depth_terms, bool ao, float fog_clear);
+                                     const AoView& ao_view, glm::vec2 depth_terms, bool ao, float fog_clear,
+                                     bool skip);
     void create_shadow_resources();
     bool shadow_request_applied_ = false;
     // The sun's shadow map is needed in the zone in play; true until a zone says otherwise, as it always was.
@@ -932,6 +933,10 @@ private:
     // shaders; `push` is the pipeline's push constants.
     void draw_into(VkCommandBuffer cmd, const Image& target, VkExtent2D extent, VkPipeline pipeline,
                    VkPipelineLayout layout, VkDescriptorSet set, const void* push, std::uint32_t push_size);
+    // The calm distance's history pass with its depth attachment (shaders/far_history.frag, render/far_skip.h): the
+    // pixels nearer than `depth_value` fail its test and stay cleared (0, 0, 0, 0); `depth` is read and sampled.
+    void draw_far_history_skip(VkCommandBuffer cmd, const Image& target, const Image& depth, VkDescriptorSet set,
+                               const void* push, std::uint32_t push_size, float depth_value);
     // The same into several targets of one size at once (the pipeline's colour attachments, in order).
     static constexpr std::size_t kMaxDrawTargets = 4;
     void draw_into(VkCommandBuffer cmd, std::span<const Image* const> targets, VkExtent2D extent, VkPipeline pipeline,
@@ -1084,15 +1089,18 @@ private:
         glm::mat4 proj{1.0f};
     };
     // The calm distance beside SMAA (far_steady_): its pass's sets (scene, AO, depth, the other picture twice, the
-    // edge's fog) and the post sets that read each of its pictures, from a pool of their own; the post pass into
-    // smaa_color_ and the edge fog's upsample that leaves the alpha.
+    // edge's fog), the pass's sets with the depth read-only (far_skip), and the post sets that read each of its
+    // pictures, from a pool of their own; the post pass into smaa_color_ and the edge fog's upsample that leaves the
+    // alpha.
     bool far_steady_failed_ = false; // could not be made: not tried again
     VkDescriptorSetLayout far_set_layout_ = VK_NULL_HANDLE;
     VkDescriptorPool far_pool_ = VK_NULL_HANDLE;
     std::array<VkDescriptorSet, 2> far_history_sets_{};
+    std::array<VkDescriptorSet, 2> far_skip_sets_{};
     std::array<VkDescriptorSet, 2> far_post_sets_{};
     VkPipelineLayout far_layout_ = VK_NULL_HANDLE;
     VkPipeline far_history_pipeline_ = VK_NULL_HANDLE;
+    VkPipeline far_skip_pipeline_ = VK_NULL_HANDLE;
     VkPipeline post_steady_pipeline_ = VK_NULL_HANDLE;
     VkPipeline zone_fog_up_steady_pipeline_ = VK_NULL_HANDLE;
     std::array<Image, 2> far_history_{};  // written in turn, each pass reading the other
