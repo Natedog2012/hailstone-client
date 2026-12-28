@@ -176,6 +176,7 @@ FloraSelection::Grown FloraSelection::grow_tile(const assets::ZoneFloraGrower& g
         g.plants.shrink_to_fit();
         g.lawn_end[2] = g.lawn_end[3] = g.lawn_end[1];
     }
+    g.lawn = lawn_tile_reach(std::span<const assets::FloraInstance>(g.plants).first(g.lawn_end[3]));
     return g;
 }
 
@@ -241,6 +242,16 @@ FloraSelection::Selected FloraSelection::select(const glm::mat4& view_proj, cons
             skip_from = stride >= 8 ? ends[0] : stride >= 4 ? ends[1] : stride >= 2 ? ends[2] : ends[3];
             skip_to = ends[3];
             omitted = it->second.omitted;
+            // No lawn drawn, or a tile whose box lies wholly outside the view: skip all its grass in one step and go
+            // straight on to the pictured plants. With counting on (the performance window) every patch is still
+            // walked, so its off-screen squares are counted.
+            if (!lawn) {
+                skip_from = 0;
+            } else if (!counting_ && it->second.lawn.any) {
+                const Box box = lawn_tile_bounds(it->second.lawn, from_, tuning_.wide_at, widest_blade,
+                                                 std::max(length_.x, length_.y));
+                if (!box_in_frustum(frustum, box)) skip_from = 0;
+            }
         } else {
             plants = std::span<const assets::FloraInstance>(flora.instances).subspan(tile.first, tile.count);
         }

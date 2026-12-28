@@ -317,6 +317,7 @@ add_library(hailstone_runtime SHARED
   src/render/gpu_share_link.cpp
   src/render/horizon.cpp
   src/render/horizon_scenery.cpp
+  src/render/lawn_tile.cpp
   src/render/leaf_sheets.cpp
   src/render/light_grid.cpp
   src/render/object_build.cpp
@@ -2050,6 +2051,7 @@ if(HAILSTONE_BUILD_TESTS)
     tests/ground_refine_test.cpp
     tests/mesh_tangents_test.cpp
     tests/zone_flora_test.cpp
+    tests/lawn_tile_test.cpp
     tests/zone_ahead_test.cpp
     tests/zone_prepare_test.cpp
     tests/client_info_commands_test.cpp

@@ -17,6 +17,7 @@
 #include "assets/flora.h"
 #include "render/flora_growth.h"
 #include "render/flora_rules.h"
+#include "render/lawn_tile.h"
 
 namespace hailstone::assets { struct Image; struct Zone; class ZoneFloraGrower; }
 
@@ -171,6 +172,7 @@ private:
         std::array<std::uint32_t, 4> lawn_end{}; // strides 8, 4, 2, 1
         std::uint32_t omitted = 0; // fine patches discarded before the pictured plants
         bool stale = false; // drawn until grown again (regrow)
+        LawnTileReach lawn; // plants[0, lawn_end[3]), after compact
     };
     static Grown grow_tile(const assets::ZoneFloraGrower& grower, std::uint32_t t, const CoverTest& extra, bool distant,
                            bool compact);
