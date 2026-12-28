@@ -1346,6 +1346,7 @@ void ClientApp::apply_settings() {
     if (show_names_ < 0 || show_names_ > 6) show_names_ = 4;
     spell_effects_ = config_.get_bool("display.spell_effects", true);
     grass_ = config_.get_bool("display.grass", true);
+    night_life_amount_ = std::clamp(config_.get_int("display.night_life", 100), 0, render::kMaxNightLife);
     flora_reach_ = std::clamp(static_cast<float>(config_.get_int("display.flora_distance", static_cast<int>(render::kFloraReach))),
                               render::kFloraReach, render::kMaxFloraReach);
     // What is not saved is the Default preset's (app/grass_tweaks.h), but for a Low or Medium computer's own.

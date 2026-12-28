@@ -224,6 +224,7 @@
 #include "app/character_look_model.h"
 #include "game/login_scene_camera.h"
 #include "app/zone_prepare.h"
+#include "app/night_life.h"
 #include "app/switch_particles.h"
 #include "audio/audio_system.h"
 #include "audio/listener.h"
@@ -2163,6 +2164,9 @@ private:
     // (render::PointShadows::set_dynamic).
     render::SceneLighting scene_lighting(const game::SceneLight& scene, const render::Daylight& sky,
                                          render::DynamicShadowLights* moving = nullptr) const;
+    // This frame's fireflies and wisps and their lights, before scene_lighting. On this thread, before the grass is
+    // recorded or built.
+    void update_night_life(bool shows, bool outdoor, float hour, double seconds);
     void lighting_command(std::string_view args);
     // MQ's window methods read in a line (mq::Context::window_act): a click goes as /notify sends it, DoOpen and
     // DoClose show or hide the stock window.
@@ -3166,6 +3170,10 @@ private:
     std::uint8_t& motion_body_wet_ = player_step_.body_wet; // this frame's BodyWet (+0xa2)
     std::unique_ptr<ZoneParticles> zone_particles_;         // the zone's torch and lantern flames (app/zone_particles.h)
     std::unique_ptr<SwitchParticles> switch_particles_;     // server-placed legacy particle switches
+    // The fireflies and wisps over the grass at night (app/night_life.h); null where the zone's rules ask for none.
+    std::unique_ptr<NightLife> night_life_;
+    std::vector<assets::NightSwarm> night_swarms_; // update_night_life's, kept for its memory
+    int night_life_amount_ = 100; // Hailstone's Fireflies and Wisps (display.night_life), percent
     // The modern lighting's flames in place of the zone's own (render/fire_renderer.h): the zone's, found when it
     // loads (assets/zone_fires.h), and this frame's with the doors' and ground objects' added.
     std::unique_ptr<render::FireRenderer> fire_renderer_;

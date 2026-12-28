@@ -2576,7 +2576,10 @@ keeps bare). Lines are read in order; the first matching ground line wins.
   stay bare.
 - `max_slope` (degrees; the Slope Limit option above 45 takes its place); `scale <min> <max>` (scattered plants' sizes); `lawn_height <min> <max>` (lawn blades, 1.8
   to 3 units by default; the grasslands' grow 2.4 to 4).
-- `include <name>`: another file's lines in place. A zone file puts its exceptions first, then `include default`;
+- `fireflies <swarms> [<rrggbb>]`, `wisps <swarms> [<rrggbb>]`: what gathers over the grass at night ("Fireflies and
+  wisps"): how many swarms on 128 x 128 units of grass, on average (0 to 16, 0 by default), and their colour. The last
+  line of each counts, so a zone's own goes after its include.
+- `include <name>`: another file's lines in place. A zone file puts its `ground` exceptions first, then `include default`;
   East Commonlands adds desert plants from `commonlands.eqg` on its sand that way. Includes nest four deep at most,
   and one file's reading takes 64 at most, nested ones counted.
 
@@ -2839,6 +2842,50 @@ Plants are looks only: collision, line of sight, the navigation mesh and picking
 `tools/florascan GAME_DIR flora ZONE...` lists per zone the rules it takes and the plants on each ground texture: the
 way to check a rules change over every zone. `--masks DIR` writes each texture with what `+green` turns down darkened;
 `--sample N` writes some plants' feet for the viewer's `--pos`.
+
+## Fireflies and wisps
+
+Hailstone's own, in the modern lighting alone: on clear nights outdoors, fireflies and will-o-wisps gather in small groups
+over the grass. They are looks only.
+
+**Where** (`assets/night_swarms.h`). A zone's rules file says how many swarms its grass has ("Zone flora: rules files").
+The ground is cut into squares, sized so that one swarm in every other square is the rules' number. A swarm's spot is
+somewhere in the middle three fifths of its square (`kNightSwarmStray`), so swarms stand apart and not in clumps, and it
+hangs over the plant nearest that spot, within 8 units. So a swarm is always over grass, never over a path's frayed edge
+(`kNightSwarmCover`), and is in the same place at every visit. The shipped rules give a zone one kind or the other: wisps
+alone in the swamps, Kithicor, Nektulos, Luclin and the Plane of Growth, fireflies elsewhere. The swarms are placed as a tile grows,
+on the growth thread. A zone with flora of its own (an EQG zone) takes the two lines of its rules file, or
+`default.txt`'s, and nothing else from it; its tiles are placed as they first come near.
+
+**When** (`render::night_life_strength`). From a little after sunset to a little before sunrise, not in rain or a storm,
+over lying snow, with the camera under water or with the grass off. Each swarm also comes and goes over three to seven
+minutes, about three fifths of the time there (`night_swarm_presence`).
+
+**How they move** (`render/night_life.h`). Everything follows from the swarm's seed and the clock, and nothing is
+simulated or kept.
+
+- Fireflies: 10 to 24 a swarm within some 9 units, most among the tips of the blades. Each flashes on its own turn of 2.4
+  to 5 seconds, dark for half of it. They show whole to 90 units from the camera and are gone at 150.
+- Wisps: 3 to 6, larger and pale blue, a core in a faint halo, drifting together. They pulse and never go dark. Whole
+  to 170 units, gone at 260.
+
+**How they are drawn.** Each glow is a quad in the modern particle stream, the soft round dot of the air's motes
+(`kParticleMoteBit`), additive and bright enough to bloom. There is no shader or pipeline of their own, so Vulkan, Metal, Direct3D 12 and
+OpenGL draw the same ones. The blades hide them by depth. Their layer is apart from the zone's particles
+(`app/night_life.h`), as a zone without torches has no renderer for those. A renderer module without
+`rhi::kDrawsParticles` draws none. A glow is never drawn narrower than `kNightGlowPixels` (4), and is dimmed by as much as
+it was widened: narrower, it would flicker between pixels.
+
+**Their light** (`render::night_lights`). The four nearest swarms within 90 units light the ground, the grass and the
+characters faintly, 18 units round (a wisps' group 24), without shadows. Each is as strong as it is ahead of the
+fifth, so none jumps as another takes its place. They take four of the scene's dynamic lights, and Dynamic Lights off at the
+zone-in leaves them out.
+
+**Fireflies and Wisps** (`display.night_life`, 0 to 200 %) scales both how many swarms there are and how many are in each,
+so 200 % is some four times the glows; 0 none. Swarms are placed for 200 % as the grass grows, each with the amount it shows
+from (`NightSwarm::from`), so moving the slider only adds swarms or takes them away, and those that stay keep their places.
+
+The colours, sizes and times are choices, not yet judged in play. The standalone zone viewer draws none.
 
 ## Spell bolts and comets
 
@@ -6098,6 +6145,7 @@ labels.
 | `display.max_fps` | -1, 0, 10 .. 1000 | 0 | frame cap; 0 none, -1 Auto (note 3) |
 | `display.background_fps` | -1, 0, 1 .. 1000 | 30 | frame cap while another window has the focus (note 4) |
 | `display.flora_distance` | units, 400 .. 2400 | 400 | how far the plants but the lawn are drawn (Radial flora) |
+| `display.night_life` | percent, 0 .. 200 | 100 | how many groups of fireflies and wisps gather over the grass at night, and how many are in each (Fireflies and Wisps); 0 none; modern only |
 | `display.grass_density` | percent, 25 .. 300 | 114 | how thick Hailstone's lawn grows near the player (`render::lawn_lod_blades`) |
 | `display.grass_density_far` | percent, 0 .. 300 | 87 | how thick it is where it has thinned out (Far Grass Density) |
 | `display.grass_full_distance` | units, 40 .. 200 | 40 | how far the lawn stands whole before it thins (`FloraSelection::set_full_distance`) |

@@ -1184,6 +1184,8 @@ local function graphicsTab()
       "Grass, flowers and ferns on the newer zones' open ground, and Hailstone's grass on classic zones such as East Commonlands (/showgrass).")
     slider("flora_distance", "Flora Distance", 400, 2400, units,
       "How far round the camera shrubs, flowers, ferns and the newer zones' own plants are drawn. Past 400 units they thin out with distance. Further is slower. Hailstone's grass has its own: End Distance under Grass - Far.")
+    slider("night_life", "Fireflies and Wisps", 0, 200, pct,
+      "How many groups of fireflies and will-o-wisps gather over the grass outdoors on clear nights, and how many are in each (modern lighting). The nearest groups light the ground faintly. 0% is none.")
     slider("grass_blade_width", "Blade Width", 25, 300, pct,
       "How wide each blade of Hailstone's grass is, near and far. Wider covers more of the ground.")
     slider("grass_face", "Face Camera", 0, 100, pct,

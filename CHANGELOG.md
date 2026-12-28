@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Fireflies gather in small groups over the grass on clear nights, and in swamps, on Luclin and in some darker woods will-o-wisps drift there instead (modern lighting). The nearest groups light the ground faintly. **Fireflies and Wisps** in Options sets how many groups there are and how many are in each; 0% is none.
 - Windows: starting many clients at once after installing or updating a plugin no longer leaves some of them without it ("cannot write ..."). One client now writes the shared copy in `cache/plugins` and the others use it.
 - An add-on can ask for a line in `InGame.cfg`, such as `/mono e3`, once you install it. Hailstone shows the line and asks where to add it: for every character, the picked server or one character, or not at all. It adds nothing that is there already. **Add to InGame.cfg...** in My add-ons asks again later, and Remove offers to take the line out. Add-on authors: the manifest's `ingame` record (`make_addon.py --ingame`).
 - The Box Set window in the world starts characters from any set while those of another set still run. It used to refuse with "The set ... still runs from this window".

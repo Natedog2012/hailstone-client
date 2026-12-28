@@ -867,6 +867,7 @@ int ClientApp::run() {
             }
         }
         lap.mark("fire lights", "particles");
+        if (night_life_) night_life_->prepare();
         if (switch_particles_ && in_world && conn_) {
             if (hidden_objects_.empty()) {
                 switch_particles_->reconcile(conn_->doors());

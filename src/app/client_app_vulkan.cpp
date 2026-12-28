@@ -129,6 +129,7 @@ void ClientApp::record_scene(const SceneFrame& input, render::FrameInfo& target,
                 if (modern && objects) objects->prepared_fires(moving_fires_);
 
                 // Modern or classic (/lighting, display.lighting): the same scene light for every renderer.
+                update_night_life(in_game && modern, outdoor, sky_hour, t);
                 render::DynamicShadowLights moving_lights;
                 render::SceneLighting lighting = scene_lighting(scene_light, sky, &moving_lights);
                 std::vector<std::uint32_t> point_builds;
@@ -673,7 +674,9 @@ void ClientApp::record_scene(const SceneFrame& input, render::FrameInfo& target,
                     }
                 };
                 reader(Split::Water, [&] { return !f->depth_only_snapshot; });
-                reader(Split::Motes, [&] { return !(frame_lighting_.detail.y <= 0.5f); });
+                reader(Split::Motes, [&] {
+                    return !(frame_lighting_.detail.y <= 0.5f) || (night_life_ && night_life_->shows());
+                });
                 reader(Split::Fire, [&] {
                     return fire_renderer_ && render::any_fire_in_view(frame_fire_list_, vp, camera_.position,
                                                                        std::min(lit.far_plane, 1500.0f));
@@ -763,6 +766,10 @@ void ClientApp::record_scene(const SceneFrame& input, render::FrameInfo& target,
                 rec.add(*f, zone_particles_.get(), [&](const render::FrameInfo& fr) {
                     zone_particles_->draw(fr, vp, camera_.view(), modern ? render::kParticleGlow : 1.0f, !modern,
                                           particle_lighting);
+                });
+            if (night_life_ && modern)
+                rec.add(*f, night_life_.get(), [&](const render::FrameInfo& fr) {
+                    night_life_->draw(fr, vp, camera_.view(), particle_lighting);
                 });
             if (switch_particles_ && in_game)
                 rec.add(*f, switch_particles_.get(), [&](const render::FrameInfo& fr) {

@@ -10,6 +10,7 @@
 #include <functional>
 #include <optional>
 #include <span>
+#include <unordered_map>
 #include <vector>
 
 #include <glm/glm.hpp>
@@ -162,6 +163,9 @@ public:
     LawnLod lawn_draw_of(std::size_t step, bool same_eye) const;
     static glm::vec4 lawn_push_lod(const LawnLod& lod, float blade_width = 1.0f);
     float blade_width() const { return tuning_.blade_width; }
+    // The fireflies' and wisps' swarms over the grown tiles within `reach` of `camera` (in the plane), appended to
+    // `out` in no set order (assets/night_swarms.h). On the thread that calls select, and not during it.
+    void night_swarms(const glm::vec3& camera, float reach, std::vector<assets::NightSwarm>& out);
     void wait_idle() { growth_.wait_idle(); } // tests and still captures: the tiles growing now
     std::size_t growing() const { return growth_.growing_count(); }
 
@@ -170,10 +174,11 @@ private:
         std::vector<assets::FloraInstance> plants;
         std::array<std::uint32_t, 4> lawn_end{}; // strides 8, 4, 2, 1
         std::uint32_t omitted = 0; // fine patches discarded before the pictured plants
+        std::vector<assets::NightSwarm> swarms;
         bool stale = false; // drawn until grown again (regrow)
     };
     static Grown grow_tile(const assets::ZoneFloraGrower& grower, std::uint32_t t, const CoverTest& extra, bool distant,
-                           bool compact);
+                           bool compact, const assets::NightLifeRules& night, glm::vec2 corner);
     void grow_tiles(const glm::vec3& camera, float reach);
     void place_plain(); // curve_.z
     static constexpr std::size_t kGrowInFlight = 3;
@@ -199,6 +204,8 @@ private:
     std::vector<std::uint32_t> definition_slot_;
     std::vector<glm::vec4> pushers_;
     CoverSource cover_;
+    // A zone's own flora: the swarms of the tiles that came near, placed the first time.
+    std::unordered_map<std::uint32_t, std::vector<assets::NightSwarm>> own_swarms_;
     std::vector<std::pair<float, std::uint32_t>> near_tiles_;
     std::array<std::vector<FloraPlant>, kLawnStepCount> lawn_;
     // Last: stopped and joined first as this goes.

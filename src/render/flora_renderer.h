@@ -106,6 +106,12 @@ public:
     // through the grass); at most kMaxPushers, nearest first. Kept until changed.
     virtual void set_pushers(std::span<const glm::vec4> pushers);
 
+    // FloraSelection's: on the client's thread, while no worker records the grass. Virtual, so it runs in the module
+    // that owns the selection.
+    virtual void night_swarms(const glm::vec3& camera, float reach, std::vector<assets::NightSwarm>& out) {
+        selection_.night_swarms(camera, reach, out);
+    }
+
     // Chooses and uploads this frame's plants, as draw does by itself otherwise, for cull. Records nothing.
     virtual void prepare(const FrameInfo& frame, const glm::mat4& view_proj, const glm::vec3& camera, double seconds,
                          const SceneLighting& lighting, bool modern, bool sections = true);

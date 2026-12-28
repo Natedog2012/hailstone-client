@@ -19,6 +19,7 @@
 #include <glm/glm.hpp>
 
 #include "assets/eqg.h"
+#include "assets/night_swarms.h"
 #include "assets/pfs.h"
 
 namespace hailstone::assets {
@@ -60,6 +61,8 @@ struct ZoneFlora {
     // Hailstone's zone flora (assets/zone_flora.h) grows its tiles on demand: then `tiles` lists the ones that may
     // grow plants (first and count unused) and `instances` is empty. Null for an EQG zone's own flora.
     std::shared_ptr<const ZoneFloraGrower> grower;
+    // The fireflies and wisps over it at night (Hailstone's own): none unless a rules file asks for them.
+    NightLifeRules night;
     bool empty() const { return instances.empty() && !grower; }
 };
 
