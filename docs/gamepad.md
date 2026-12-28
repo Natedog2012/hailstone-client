@@ -411,6 +411,17 @@ bar does: it casts whatever spell the gem holds then); elsewhere LB / RB turn th
 - A on a spell then A on a slot, or A on an empty slot then the spell. X empties a slot, Y saves.
 - Testing: `test.book.view=sets|find|edit<n>|editnew`.
 
+**Pet** opens the command window. Under **Options > Interface > Pet layout**, choose **Stock** (the default,
+with the original 14 buttons), **Commands** (Attack and Back off above movement and mode buttons), **Compact**
+(a smaller panel with less-used commands under More) or **Pack view** (adds two targetable companion rows
+when the server supplies them). The HUD still shows the folded pet bar.
+
+In the three dashboard layouts, A on a health bar targets that pet. A on a command issues it and an **ON**
+mark shows an active mode. **More** includes **Leave**, which asks before dismissing the pet. X puts a
+command on a hot bar. If it has no assigned slot yet, X opens the saved button grid first. Y opens that grid
+directly, then Y on a slot chooses its command. Switching layouts preserves those assignments.
+RB opens Pet buffs. B goes back or folds the window.
+
 **Buffs** (`buffs.lua`, the main menu's Buffs tile): the HUD's buff icons take no focus, so this window lists the
 effects with their names, time left, cure counters and hits left. LB / RB turn the pages:
 

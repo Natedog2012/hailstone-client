@@ -341,6 +341,7 @@ add_library(hailstone_runtime SHARED
   src/render/weather_look.cpp
   src/render/zone_fog.cpp
   src/render/far_reach.cpp
+  src/render/far_skip.cpp
   src/render/zone_build.cpp
   src/render/zone_draw_plan.cpp
   src/render/cloth_room.cpp
@@ -2398,6 +2399,7 @@ if(HAILSTONE_BUILD_TESTS)
     tests/temporal_test.cpp
     tests/smaa_test.cpp
     tests/far_steady_test.cpp
+    tests/far_skip_test.cpp
     tests/anti_aliasing_option_test.cpp
     tests/graphics_apply_test.cpp
     tests/upscaler_provider_test.cpp
