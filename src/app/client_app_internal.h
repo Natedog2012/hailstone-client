@@ -1446,20 +1446,15 @@ public:
                 conn_->ui_message("[debug_timeday] the light and sky follow the game's time again");
             }
         });
-        // /debug_framedump: the next frame as the Direct3D 12 module drew it (render::Renderer::dump_next_frame), under
+        // /debug_framedump: the next frame as the renderer drew it (render::Display::dump_next_frame), under
         // <data>/debug/framedump-<time>: its log (frame.txt: the passes' order, the zone's runs, the scene's draws, where
         // each depth image was read) and the depth images read back (.f32), for a renderer bug a picture cannot show.
         automation_->hooks().add_command(plugin::Hooks::kClient, "/debug_framedump", [this](std::string_view) {
-            auto* module = display_.portable();
-            if (!module) {
-                if (conn_) conn_->ui_message("[debug_framedump] only with the Direct3D 12 or OpenGL renderer");
-                return;
-            }
             const auto now = std::chrono::system_clock::now();
             const auto folder = platform::data_dir() / "debug" /
                                 std::format("framedump-{:%Y%m%d-%H%M%S}",
                                             std::chrono::floor<std::chrono::seconds>(now));
-            module->dump_next_frame(folder,
+            display_.dump_next_frame(folder,
                                     {std::format("zone {}", zone_ ? zone_->name : std::string()),
                                      std::format("camera position {} {} {} yaw {} pitch {} near {}", camera_.position.x,
                                                  camera_.position.y, camera_.position.z, camera_.yaw, camera_.pitch,

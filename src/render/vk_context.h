@@ -48,6 +48,7 @@
 #include "render/swapchain_size.h"
 #include "render/temporal.h"
 #include "render/upscaler_provider.h"
+#include "render/vulkan/frame_dump.h"
 #include "render/gpu.h"
 #include "render/gpu_fallbacks.h"
 #include "render/zone_fog.h"
@@ -395,6 +396,10 @@ public:
     // The triangles and pixels of each pass, a profiler's build only (render/pass_counters.h). For the parts of a
     // secondary buffer.
     PassCounters& pass_counters() { return pass_counters_; }
+    // /debug_framedump: the next frame begun writes its log to `folder`/frame.txt, after `header`, once the GPU is done
+    // with it (render/vulkan/frame_dump.h). frame_dump: for the renderers' own lines and counts.
+    virtual void dump_next_frame(std::filesystem::path folder, std::vector<std::string> header);
+    VulkanFrameDump& frame_dump() { return frame_dump_; }
     std::span<const GpuSection> gpu_sections() const { return gpu_sections_; }
     // How long the frames wait for the GPU and for the display as they begin, and how the swapchain presents.
     const FrameWaits& frame_waits() const { return frame_waits_; }
@@ -1061,6 +1066,7 @@ private:
     std::uint64_t uploaded_bytes_ = 0;
     bool gpu_clock_ = false; // the extension is on: a profiler's build only
     [[no_unique_address]] PassCounters pass_counters_;
+    VulkanFrameDump frame_dump_;
     PassLabel pass_label_; // gpu_pass's open label
     // Ends gpu_pass's label at the mark `name` (nullptr: the frame's end); a label that does not match its mark is
     // logged once, to keep the capture's groups the timer's rows.

@@ -398,6 +398,7 @@ set(HAILSTONE_VULKAN_SOURCES
   src/render/zone_renderer.cpp
   src/render/depth_tiles_pass.cpp
   src/render/lawn_cull_pass.cpp
+  src/render/vulkan/frame_dump.cpp
   src/render/zone_visibility.cpp
   src/ui/imgui_vk_textures.cpp
   ${imgui_vulkan_backend}
@@ -2010,6 +2011,7 @@ if(HAILSTONE_BUILD_TESTS)
     tests/profile_test.cpp
     tests/gpu_memory_test.cpp
     tests/pass_counts_test.cpp
+    tests/vulkan_frame_dump_test.cpp
     tests/precise_sleep_test.cpp
     tests/scene_lanes_test.cpp
     tests/animation_track_test.cpp

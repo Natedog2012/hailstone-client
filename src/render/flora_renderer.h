@@ -128,6 +128,8 @@ public:
                                double seconds, const SceneLighting& lighting, bool modern, bool sections = true);
 
 private:
+    // /debug_framedump: what this frame's draws are given.
+    void dump_draws(const FrameInfo& frame, const FloraPush& push, const SceneLighting& lighting, bool modern);
     void create_pipelines(const std::filesystem::path& shader_dir);
     // `cut`: lawn.frag's constant, for the lawn's pipelines (none: a pipeline of another shader).
     VkPipeline create_pipeline(const std::filesystem::path& vert, const std::filesystem::path& frag,
