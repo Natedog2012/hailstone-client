@@ -1190,6 +1190,19 @@ warning in the log; the `scene:` line says ", calm distance" where it runs.
 - **The post pass** is a build of its own that reads the history's picture. `zone.vert`, `zone.frag` and `post.frag`
   are built a second time with `HAILSTONE_FAR_STEADY` (`steady_*.spv`); the ordinary builds hold none of it. Switching
   SMAA makes the zone's pipelines again at the next frame.
+- **Skipping the near pixels:** the history pass leaves out pixels too near for it (`render/far_skip.h`). The pass has
+  the depth as a read-only attachment beside its shader's own reads, and draws with the depth test GREATER_OR_EQUAL at
+  the reverse-Z depth of 0.99 x `kFarStart` x the cosine at the screen's corners, nearer than any marked pixel. Its
+  target is cleared to 0 first. Where the history's alpha is 0, `steady_post.frag` takes the colour from the scene's
+  own texel (`kFarSkipped`): a skipped history texel is all 0, where without the skip it would hold the scene's colour
+  with alpha 0, and the scene has the same RGBA16F format. The distance blur's taps sample the history as before when
+  none of their four texels has alpha 0, sample the scene when all four have, and rebuild a mixed tap from the four
+  texels fetched one by one (the scene where the history's alpha is 0, clamped to the edge) with the sampler's
+  weights, rounded to 1/256 texel (`shaders/far_skip_tap.glsl`). It does not run while the zone's edge blur does
+  (`zone_effects.y`), as that reads the history's neighbours by plain sampling for every pixel, near ones too; then
+  the old path runs and the history keeps every pixel. The picture is virtually the same: a blur tap that falls half
+  on a skipped texel is filtered in the shader and can differ by a colour step, which SMAA can magnify on isolated
+  pixels.
 - **At rest** (`render::camera_rests`) the jitter stops after 8 frames, and the picture stands still. The history
   starts again after a camera cut, in a new zone, with new targets, after a frame without the pass and when a graphics
   setting changes.

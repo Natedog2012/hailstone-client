@@ -210,12 +210,32 @@ TEST_CASE("Vulkan renderer: SMAA comes with its calm distance"
     options.smaa = render::SmaaPreset::High;
     vk.set_scene_options(options, shaders);
     CHECK(vk.far_steady() == !vk.caps().tile_memory); // left out where the scene is drawn for tile memory
-    for (int i = 0; i < 3; ++i) { // both of its pictures written and read
-        REQUIRE(window.poll_events());
-        auto frame = vk.begin_frame_commands();
-        REQUIRE(frame);
-        vk.begin_scene(*frame, glm::vec4(0.0f, 0.5f, 0.0f, 1.0f));
-        REQUIRE(vk.end_frame(*frame).submitted);
+    const render::FlyCamera camera;
+    const glm::vec4 clear(0.0f, 0.5f, 0.0f, 1.0f);
+    std::vector<std::byte> pixels;
+    // The history skips the near pixels with the distance blur off and on; its taps rebuild the skipped texels.
+    // The zone's edge blur reads the history by plain sampling at every pixel, so it takes the old path,
+    // which keeps every pixel.
+    for (const bool blur : {false, true}) {
+        options.distance_blur = blur;
+        vk.set_scene_options(options, shaders);
+        for (const bool edge_blur : {false, true}) {
+            for (int i = 0; i < 6; ++i) { // both of its pictures written and read
+                if (edge_blur) vk.set_zone_post_effects({0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f}, 0);
+                REQUIRE(window.poll_events());
+                auto frame = vk.begin_frame_commands();
+                REQUIRE(frame);
+                vk.set_ao_view(camera.ao_view(desc.width, desc.height, 1000.0f));
+                vk.set_temporal_view(camera.view(), camera.projection(desc.width, desc.height, 1000.0f));
+                vk.begin_scene(*frame, clear);
+                REQUIRE(vk.request_frame([&](std::vector<std::byte> rgba, std::uint32_t, std::uint32_t) {
+                    pixels = std::move(rgba);
+                }));
+                REQUIRE(vk.end_frame(*frame).submitted);
+                CHECK_FALSE(pixels.empty());
+                CHECK_FALSE(vk.device_lost());
+            }
+        }
     }
     CHECK_FALSE(vk.device_lost());
     options.far_steady = false;
