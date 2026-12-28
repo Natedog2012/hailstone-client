@@ -161,9 +161,9 @@ local function beginDetails(id, s, labelW)
   return true
 end
 
--- Whether the box set can show: a saved server with saved accounts.
+-- Whether the box set can show: a saved server (its accounts can be added or imported there).
 local function canBox(view)
-  return not view.transient and view.selected > 0 and #view.accounts > 0
+  return not view.transient and view.selected > 0
 end
 
 local function openServers()
@@ -1217,6 +1217,8 @@ local box = {
   copyTo = "all",   -- "all", "tag" or "selected"
   copyTag = "",
   password = "",    -- the password saved for the accounts without one
+  mqMaster = "",    -- the MacroQuest import's master password (not kept)
+  mqPath = "",      -- and its file's path, typed when the picker cannot open
   launchSeen = nil, -- the launch the Launch tab last opened for
   -- New account's fields (the password not kept); copyFrom: the account whose character's settings the new one gets
   acct = { username = "", password = "", world = "", character = "", copyFrom = nil, copyParts = 64 },
@@ -1314,6 +1316,9 @@ local function tagsOf(set)
   return out
 end
 
+local MQ_TIP = "Make box sets from the profile groups of MacroQuest's AutoLogin: pick config/login.db in the "
+  .. "MacroQuest folder. The file is only read."
+
 -- The set picker and what is done to a set (new, rename, duplicate, export, import, delete).
 local function boxSetHeader(view, set, s)
   ui.SetNextItemWidth(260 * s)
@@ -1341,7 +1346,7 @@ local function boxSetHeader(view, set, s)
   ui.BeginDisabled(not set)
   if ui.Button("More...") then ui.OpenPopup("##boxmore") end
   ui.EndDisabled()
-  P.Tip("Rename, copy, export or delete this set; import a set")
+  P.Tip("Rename, copy, export or delete this set; import a set, or MacroQuest's autologin")
   if not set then
     ui.SameLine()
     if ui.Button("Import") then
@@ -1349,6 +1354,11 @@ local function boxSetHeader(view, set, s)
       if not API.pregame.LoginDo("boxImport", text) then box.importFailed = true end
     end
     P.Tip("Add a set copied from another computer (its export, on the clipboard)")
+    ui.SameLine()
+    ui.BeginDisabled(view.boxLaunching)
+    if ui.Button("Import from MQ autologin...") then API.pregame.LoginDo("boxMqOpen") end
+    ui.EndDisabled()
+    P.Tip(MQ_TIP)
   end
 
   if ui.BeginPopup("##boxnew") then
@@ -1383,6 +1393,10 @@ local function boxSetHeader(view, set, s)
     if ui.Selectable("Import a set from the clipboard") then
       if not API.pregame.LoginDo("boxImport", ui.GetClipboardText() or "") then box.importFailed = true end
     end
+    ui.BeginDisabled(view.boxLaunching)
+    if ui.Selectable("Import from MQ autologin...") then API.pregame.LoginDo("boxMqOpen") end
+    ui.EndDisabled()
+    P.Tip(MQ_TIP)
     ui.Separator()
     if ui.Selectable("Delete this set...") then deleteAsk = true end
     ui.EndPopup()
@@ -1832,7 +1846,121 @@ local function boxPasswords(view, s)
     .. "passwords: log in with each once instead.")
 end
 
+-- The import from MacroQuest's AutoLogin (view.boxMq, hs.LoginDo "boxMq..."), in the card's place while it is open:
+-- the file, its master password, then which groups to take and which world each of its servers is.
+local function boxMqImport(view, mq, s, bh)
+  local function cancel()
+    ui.SameLine()
+    if ui.Button("Cancel") then
+      box.mqMaster = ""
+      API.pregame.LoginDo("boxMqCancel")
+    end
+  end
+  if mq.state == "picking" then
+    wrapped("Pick login.db: it is in the config folder of your MacroQuest folder.", C.muted)
+    ui.Dummy(0, 0)
+    cancel()
+  elseif mq.state == "reading" then
+    P.Muted("Reading login.db...")
+    cancel()
+  elseif mq.state == "failed" then
+    wrapped(mq.error, C.danger)
+    ui.SetNextItemWidth(-1)
+    local text, enter = ui.InputTextWithHint("##mqpath", "The path of MacroQuest's config/login.db", box.mqPath, 1024, ENTER)
+    box.mqPath = text
+    ui.BeginDisabled(box.mqPath == "")
+    if ui.Button("Read it") or (enter and box.mqPath ~= "") then API.pregame.LoginDo("boxMqOpen", box.mqPath) end
+    ui.EndDisabled()
+    ui.SameLine()
+    if ui.Button("Pick a file...") then API.pregame.LoginDo("boxMqOpen") end
+    cancel()
+  elseif mq.state == "password" then
+    wrapped("The passwords in this login.db are encrypted. Type MacroQuest's master password to import them too.", C.muted)
+    ui.SetNextItemWidth(260 * s)
+    if ui.IsWindowAppearing() then ui.SetKeyboardFocusHere() end
+    local text, enter = ui.InputTextWithHint("##mqmaster", "Master password", box.mqMaster, 256,
+      ui.InputTextFlags.Password | ENTER)
+    box.mqMaster = text
+    if mq.error ~= "" then wrapped(mq.error, C.danger) end
+    if ui.Button("Continue") or enter then
+      API.pregame.LoginDo("boxMqPassword", box.mqMaster)
+      box.mqMaster = ""
+    end
+    ui.SameLine()
+    if ui.Button("Import without passwords") then
+      box.mqMaster = ""
+      API.pregame.LoginDo("boxMqSkip")
+    end
+    cancel()
+  else
+    P.Muted("Where each of MacroQuest's servers is on " .. serverName(view))
+    if beginDetails("##mqservers", s, 170) then
+      for i, sv in ipairs(mq.servers) do
+        detail(sv.name, s, function()
+          ui.PushID(i)
+          ui.SetNextItemWidth(-1)
+          if #view.worlds > 0 then
+            if ui.BeginCombo("##world", sv.world ~= "" and sv.world or "Not here: leave its characters out") then
+              if ui.Selectable("Not here: leave its characters out", sv.world == "") then
+                API.pregame.LoginDo("boxMqWorld", i, "")
+              end
+              for _, w in ipairs(view.worlds) do
+                if ui.Selectable(w, w == sv.world) then API.pregame.LoginDo("boxMqWorld", i, w) end
+              end
+              ui.EndCombo()
+            end
+          else
+            local text = ui.InputTextWithHint("##world", "World, as the server lists it (empty: left out)", sv.world, 64)
+            if text ~= sv.world then API.pregame.LoginDo("boxMqWorld", i, text) end
+          end
+          if sv.longName ~= "" then P.Tip("MacroQuest knows it as " .. sv.longName) end
+          ui.PopID()
+        end)
+      end
+      ui.EndTable()
+    end
+    ui.Dummy(0, 2 * s)
+    P.Muted("Profile groups")
+    local _, lh = ui.CalcTextSize("Ag")
+    if ui.BeginChild("##mqgroups", 0, math.min(#mq.groups, 8) * (lh * 2 + 14 * s) + 8 * s) then
+      for i, g in ipairs(mq.groups) do
+        ui.PushID(i)
+        ui.BeginDisabled(g.count == 0)
+        local on, changed = ui.Checkbox(string.format("%s  (%d)", g.name, g.count), g.on and g.count > 0)
+        if changed then API.pregame.LoginDo("boxMqGroup", i, on) end
+        ui.EndDisabled()
+        if g.count == 0 then P.Faint("No character of it can be imported")
+        elseif g.replaces then P.Faint("Replaces the set " .. g.set .. ", with its tags and options")
+        elseif g.set ~= g.name then P.Faint("Becomes the set " .. g.set) end
+        if #g.leftOut > 0 then
+          P.Faint(string.format("%d left out", #g.leftOut))
+          P.Tip(table.concat(g.leftOut, "\n"))
+        end
+        ui.PopID()
+      end
+    end
+    ui.EndChild()
+    if mq.passwords then
+      wrapped("Passwords go to your system's keyring. One you saved in Hailstone yourself is kept.", C.muted)
+    else
+      wrapped("The accounts are imported without their passwords.", C.gold)
+    end
+    if mq.error ~= "" then wrapped(mq.error, C.danger) end
+    if P.Primary("Import###mqimport", 160 * s, bh, mq.ready) then
+      if API.pregame.LoginDo("boxMqImport") then
+        box.sel, box.tab = {}, "characters"
+      end
+    end
+    cancel()
+  end
+end
+
 local function boxSetCard(view, s, bh)
+  if view.boxMq then
+    P.Title("Import from MQ autologin", "MacroQuest's profile groups become box sets", s)
+    boxMqImport(view, view.boxMq, s, bh)
+    return
+  end
   P.Title("Box sets", "Characters that play together, each in its own window", s)
   local set = view.boxSets[view.boxSet]
   boxSetHeader(view, set, s)
@@ -1877,7 +2005,7 @@ local function boxSetCard(view, s, bh)
     end
   else
     wrapped("A box set is a list of characters that log in together, each in a Hailstone window of its own. Make one "
-      .. "with New, or import one copied from another computer.", C.muted)
+      .. "with New, or import one copied from another computer or from MacroQuest's autologin.", C.muted)
   end
   if set then
     ui.Dummy(0, 2 * s)

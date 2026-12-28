@@ -228,6 +228,12 @@ void ClientApp::login_action(ui::LoginAction action) {
     case ui::LoginAction::BoxAccountNew:
         box_add_account();
         break;
+    case ui::LoginAction::BoxMqPick:
+        box_mq_pick();
+        break;
+    case ui::LoginAction::BoxMqImport:
+        box_mq_import();
+        break;
     case ui::LoginAction::PlayCharacter:
         play_character();
         break;

@@ -96,7 +96,7 @@ end
 
 -- Whether the box set can show: a saved server with saved accounts.
 local function canBox(v)
-  return not v.transient and v.selected > 0 and #v.accounts > 0
+  return not v.transient and v.selected > 0
 end
 
 local function serverName(v)
@@ -1154,6 +1154,13 @@ local function boxSetList(v, set)
         st.boxNote = "The clipboard holds no box set (copy one with Export first)."
       end
     end }
+  items[#items + 1] = { label = "Import from MQ autologin...", disabled = v.boxLaunching,
+    sub = "MacroQuest's profile groups, from its config/login.db", fn = function()
+      if API.pregame.LoginDo("boxMqOpen") then
+        st.boxNote, st.boxFirst, st.boxSel, st.mqFirst = nil, 0, {}, 0
+        F:want("##mqcancel")
+      end
+    end }
   if set then
     items[#items + 1] = { label = "Delete " .. set.name .. "...", sub = "Asked first", fn = function()
       openPick("Delete the set " .. set.name .. "? Only the set: the accounts, characters and their settings stay.", {
@@ -1408,6 +1415,123 @@ local function boxPage(v, x0, y, x1, w)
     st.page, st.boxNote = "more", nil
     F:want("##boxset")
   end
+  return y + px(72)
+end
+
+-- The import from MacroQuest's AutoLogin (view.boxMq, hs.LoginDo "boxMq..."), in the Box set page's place while it is
+-- open: the file, its master password, then which world each of its servers is and which groups to take, MQ_ROWS a page.
+local MQ_ROWS = 5
+local function mqCancel()
+  API.pregame.LoginDo("boxMqCancel")
+  F:want("##boxsetpick")
+end
+local function mqImport(mq)
+  if mq.state ~= "choose" or not mq.ready then return end
+  if API.pregame.LoginDo("boxMqImport") then
+    st.boxFirst, st.boxSel = 0, {}
+    F:want("##boxsetpick")
+  end
+end
+
+local function mqWorldPick(v, i, sv, back)
+  if #v.worlds == 0 then
+    openEdit({ title = "World, as the server lists it (empty: left out)", text = sv.world, back = back,
+      done = function(t) API.pregame.LoginDo("boxMqWorld", i, t) end })
+    return
+  end
+  local items = { { label = "Not here", sub = "Its characters are left out", current = sv.world == "",
+    fn = function() API.pregame.LoginDo("boxMqWorld", i, "") end } }
+  for _, wn in ipairs(v.worlds) do
+    items[#items + 1] = { label = wn, current = wn == sv.world,
+      fn = function() API.pregame.LoginDo("boxMqWorld", i, wn) end }
+  end
+  openPick("The world here that is " .. (sv.longName ~= "" and sv.longName or sv.name), items, back)
+end
+
+local function boxMqPage(v, x0, y, x1, w)
+  local rh, gap = px(ROW_H), px(GAP)
+  local mq = v.boxMq
+  y = heading("Import from MQ autologin", x0, y, w)
+  local bw = (w - gap) / 2
+  local first, firstReady, firstFn -- the button beside Cancel
+  if mq.state == "picking" then
+    y = lines("Pick login.db: it is in the config folder of your MacroQuest folder.", x0, y, x1) + gap
+  elseif mq.state == "reading" then
+    y = lines("Reading login.db...", x0, y, x1) + gap
+  elseif mq.state == "failed" then
+    y = lines(mq.error, x0, y, x1, true) + gap
+    P.at(x0, y)
+    if P.field(F, "##mqpath", "File", "", w, rh, { placeholder = "Type the path of config/login.db", labelW = 160 }) then
+      openEdit({ title = "The path of MacroQuest's config/login.db", max = 400, back = "##mqcancel", done = function(t)
+        if t ~= "" then API.pregame.LoginDo("boxMqOpen", t) end
+      end })
+    end
+    y = y + rh + gap
+    first, firstReady, firstFn = "Pick a file", true, function() API.pregame.LoginDo("boxMqOpen") end
+  elseif mq.state == "password" then
+    y = lines("The passwords in this login.db are encrypted. MacroQuest's master password imports them too.", x0, y, x1)
+      + gap
+    P.at(x0, y)
+    if P.field(F, "##mqmaster", "Master password", "", w, rh, { placeholder = "Type it on the keys", labelW = 240 }) then
+      openEdit({ title = "MacroQuest's master password", password = true, max = 256, back = "##mqgo",
+        done = function(t) API.pregame.LoginDo("boxMqPassword", t) end })
+    end
+    y = y + rh + gap
+    if mq.error ~= "" then y = lines(mq.error, x0, y, x1, true) + gap end
+    first, firstReady, firstFn = "Without passwords", true, function() API.pregame.LoginDo("boxMqSkip") end
+  else
+    local ns = #mq.servers
+    local n = ns + #mq.groups
+    st.mqFirst = math.max(0, math.min(st.mqFirst or 0, math.max(0, n - MQ_ROWS)))
+    for k = st.mqFirst + 1, math.min(n, st.mqFirst + MQ_ROWS) do
+      P.at(x0, y)
+      local id = "##mqrow" .. (k - st.mqFirst)
+      if k <= ns then
+        local sv = mq.servers[k]
+        if P.field(F, id, "Server " .. sv.name, sv.world, w, rh,
+              { placeholder = "Not here: left out", labelW = 300, chevron = true }) then
+          mqWorldPick(v, k, sv, id)
+        end
+      else
+        local g = mq.groups[k - ns]
+        local note = g.count == 0 and "No character of it can be imported"
+          or g.replaces and ("Replaces " .. g.set) or g.set ~= g.name and ("Becomes " .. g.set) or nil
+        if g.count > 0 and #g.leftOut > 0 then
+          note = (note and note .. ", " or "") .. #g.leftOut .. " left out"
+        end
+        if P.toggle(F, id, string.format("%s (%d)", g.name, g.count), g.on and g.count > 0, w, rh,
+              { disabled = g.count == 0, note = note }) then
+          API.pregame.LoginDo("boxMqGroup", k - ns, not g.on)
+        end
+      end
+      y = y + rh + gap
+    end
+    if n > MQ_ROWS then
+      P.at(x0, y)
+      if P.button(F, "##mqprev", "Previous", bw, rh, { disabled = st.mqFirst == 0, align = 0.5 }) then
+        st.mqFirst = st.mqFirst - MQ_ROWS
+      end
+      ui.SameLine(0, gap)
+      if P.button(F, "##mqnext", "Next", bw, rh, { disabled = st.mqFirst + MQ_ROWS >= n, align = 0.5 }) then
+        st.mqFirst = st.mqFirst + MQ_ROWS
+      end
+      y = y + rh + gap
+    end
+    y = lines(mq.passwords and "Passwords go to the system keyring. One you saved in Hailstone yourself is kept."
+      or "The accounts are imported without their passwords.", x0, y, x1) + gap
+    if mq.error ~= "" then y = lines(mq.error, x0, y, x1, true) + gap end
+    first, firstReady, firstFn = "Import", mq.ready, function() mqImport(mq) end
+  end
+  y = y + px(8)
+  P.at(x0, y)
+  if first then
+    if P.button(F, "##mqgo", first, w - bw - gap, px(72), { primary = mq.state == "choose" and firstReady,
+          disabled = not firstReady, glyph = mq.state == "choose" and "start" or nil, align = 0.5 }) then
+      firstFn()
+    end
+    ui.SameLine(0, gap)
+  end
+  if P.button(F, "##mqcancel", "Cancel", first and bw or w, px(72), { glyph = "b", align = 0.5 }) then mqCancel() end
   return y + px(72)
 end
 
@@ -2447,6 +2571,7 @@ local HINTS_MAIN_SERVERS = { { "a", "Select" }, { "start", "Log in" }, { "y", "M
 local HINTS_SERVER = { { "a", "Select" }, { "start", "Log in" }, { "b", "Back" } }
 local HINTS_BOX = { { "a", "Select" }, { "start", "Play" }, { "b", "Back" } }
 local HINTS_OTHER = { { "a", "Select" }, { "b", "Back" } }
+local HINTS_IMPORT = { { "a", "Select" }, { "start", "Import" }, { "b", "Cancel" } }
 local HINTS_COPY = { { "a", "Select" }, { "start", "Copy" }, { "b", "Back" } }
 local HINTS_FIND = { { "a", "Select" }, { "y", "Search" }, { "b", "Back" } }
 
@@ -2465,6 +2590,7 @@ local function hints(v)
   end
   if st.page == "setup" and st.setupStep < 3 then return HINTS_OTHER end -- (Start logs in from the account step)
   if st.page == "server" or st.page == "account" or st.page == "setup" then return HINTS_SERVER end
+  if st.page == "boxset" and v.boxMq then return v.boxMq.ready and HINTS_IMPORT or HINTS_OTHER end
   if st.page == "boxset" then return HINTS_BOX end
   if st.page == "boxcopy" then return HINTS_COPY end
   if st.page == "boxlaunch" or st.page == "boxaccount" or st.page == "boxmany" then return HINTS_OTHER end
@@ -2526,6 +2652,11 @@ local function shortcuts(v)
     if P.press("b") or (keys and ui.IsKeyPressed(ui.Key.Escape)) then
       boxBack(st.page == "boxcopy" and "##boxcopyopen" or "##boxmanyopen")
     end
+    return
+  end
+  if st.page == "boxset" and v.boxMq then
+    if P.press("start") then mqImport(v.boxMq) end
+    if P.press("b") or (keys and ui.IsKeyPressed(ui.Key.Escape)) then mqCancel() end
     return
   end
   if st.page == "boxset" then
@@ -2685,6 +2816,8 @@ ui.window(NAME, function()
       bottom = notesPage(v, x0, y, x1, w)
     elseif st.page == "account" then
       bottom = accountPage(v, x0, y, x1, w)
+    elseif st.page == "boxset" and v.boxMq then
+      bottom = boxMqPage(v, x0, y, x1, w)
     elseif st.page == "boxset" then
       bottom = boxPage(v, x0, y, x1, w)
     elseif st.page == "boxlaunch" then

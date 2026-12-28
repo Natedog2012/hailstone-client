@@ -367,6 +367,7 @@ int ClientApp::run() {
         core::frame_sections::Lap update_lap("update login, updater, add-ons");
         update_box_launch();
         update_box_child();
+        update_mq_import();
         update_updater();
         update_addons();
         refresh_ui_packs();

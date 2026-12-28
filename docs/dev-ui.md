@@ -1682,6 +1682,12 @@ when they arrive. The player can type a name while waiting. Create requires 4 to
     minimized), *Several at once* for the selection, *Copy settings* as a page, and the set list's Export and Import
     (docs/gamepad.md).
 
+    *Import from MQ autologin...* (More, or beside Import while there is no set; the Gamepad pack's set list) makes
+    sets from the profile groups of a MacroQuest `login.db` (`ui/mq_import.h`, `core/mq_login_db.h`; `view.boxMq`,
+    `hs.LoginDo("boxMq...")`): the system's file picker (or the path typed when it cannot open), the master password
+    when the file has one (or go on without the passwords), then the choice of groups and of the world each of
+    MacroQuest's servers is here. What is kept and replaced: docs/layout.md "Box sets".
+
     A password missing from the keyring is named under Play, with one field that saves the same password for several
     accounts. A connection that fails while a started window logs in is tried again up to 8 times, waiting 5 seconds
     and doubling to a minute; a refused password is not.

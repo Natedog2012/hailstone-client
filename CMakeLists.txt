@@ -622,6 +622,7 @@ add_library(hailstone_engine STATIC
   src/core/asset_folder_choice.cpp
   src/core/character_files.cpp
   src/core/box_sets.cpp
+  src/core/mq_login_db.cpp
   src/core/box_status.cpp
   src/core/character_copy.cpp
   src/core/character_import_source.cpp
@@ -640,6 +641,7 @@ add_library(hailstone_engine STATIC
   src/ui/web_textures.cpp
   src/ui/asset_picker.cpp
   src/ui/dev_screens.cpp
+  src/ui/mq_import.cpp
   src/ui/screen_pictures.cpp
   src/ui/spell_windows.cpp
   src/app/spell_ui.cpp
@@ -729,6 +731,7 @@ add_library(hailstone_engine STATIC
   src/platform/mouse_capture.cpp
   src/platform/open_folder.cpp
   src/platform/folder_dialog.cpp
+  src/platform/file_dialog.cpp
   src/platform/open_folder_dialog.cpp
   src/platform/http_get.cpp
   src/platform/curl_dl.cpp
@@ -1914,6 +1917,7 @@ if(HAILSTONE_BUILD_TESTS)
     tests/actor_packs_test.cpp
     tests/hsbox_command_test.cpp
     tests/box_sets_test.cpp
+    tests/mq_import_test.cpp
     tests/loop_wake_test.cpp
     tests/forwarding_test.cpp
     tests/box_chat_layout_test.cpp

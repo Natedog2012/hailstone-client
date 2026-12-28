@@ -1526,7 +1526,25 @@ bool save_login_password(LoginView& view) {
     if (view.transient || !view.remember || !view.save_password || !can_save_passwords(view) || view.username.empty() ||
         view.password.empty())
         return true;
-    if (view.credentials->save(credential_server(view), view.username, view.password)) return true;
+    // An imported password (SavedAccount::password_imported) that was typed over is the player's own from now on.
+    const auto account = std::find_if(view.accounts.begin(), view.accounts.end(),
+                                      [&](const SavedAccount& a) { return iequals(a.username, view.username); });
+    bool typed = false;
+    if (account != view.accounts.end() && account->password_imported) {
+        auto before = view.credentials->load(credential_server(view), view.username);
+        typed = !before || *before != view.password;
+        if (before) core::wipe(*before);
+    }
+    if (view.credentials->save(credential_server(view), view.username, view.password)) {
+        if (typed) {
+            account->password_imported = false;
+            const std::string id = selected_profile_id(view);
+            for (auto& p : view.profiles)
+                if (p.id == id) p.accounts = view.accounts;
+            note_account_password_typed(id, view.username, view.servers_dir);
+        }
+        return true;
+    }
     view.status = {"The password was not saved: " + view.credentials->error(), true};
     return false;
 }
@@ -1631,6 +1649,7 @@ std::string box_add_account(LoginView& view) {
         acc = view.accounts.end() - 1;
     }
     SavedAccount& a = *acc;
+    if (!b.new_password.empty()) a.password_imported = false;
     a.save_password = true;
     // The login fields' account keeps its password only while they say to (store_login_settings): the same account
     // typed there now says so, or saving the server would take the new password out of the keyring again.

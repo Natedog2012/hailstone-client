@@ -1718,6 +1718,30 @@ TEST_CASE("hs.LoginDo box...: the box set screen makes, edits, imports and plays
              "return tostring(c.checked) end end") == "false");
     CHECK(ui("return tostring(hs.LoginScreen().accounts[1].characters[1].checked)") == "true");
     v.accounts[0].characters.pop_back();
+    // the import from MacroQuest: the file's path to the client, then the choices on the view
+    CHECK(ui("return tostring(hs.LoginScreen().boxMq)") == "nil");
+    CHECK(ui("return hs.LoginDo('boxMqOpen', '/mq/config/login.db')") == "true");
+    CHECK(ui.host.login_action == static_cast<int>(A::BoxMqPick));
+    CHECK(v.box.mq_path == "/mq/config/login.db");
+    CHECK(ui("return hs.LoginDo('boxMqGroup', 1, false)") == "false"); // none open
+    v.box.mq_import = std::make_shared<ui::MqImport>();
+    {
+        MqLoginRead read;
+        read.db.groups.push_back({"trio", {}});
+        read.db.groups[0].entries.push_back({"third", "topsecret", "one", "dan", true});
+        ui::begin_mq_import(v, std::move(read));
+    }
+    CHECK(ui("local m = hs.LoginScreen().boxMq return m.state .. ' ' .. tostring(m.ready) .. ' ' .. m.groups[1].name .. "
+             "' ' .. m.groups[1].count .. ' ' .. #m.groups[1].leftOut .. ' ' .. m.servers[1].name") ==
+          "choose false trio 0 1 one");
+    CHECK(ui("return hs.LoginDo('boxMqImport')") == "false"); // nothing to import yet
+    CHECK(ui("return hs.LoginDo('boxMqWorld', 1, 'World One')") == "true");
+    CHECK(ui("return hs.LoginDo('boxMqWorld', 2, 'World One')") == "false");
+    CHECK(ui("local m = hs.LoginScreen().boxMq return tostring(m.ready) .. ' ' .. m.groups[1].set") == "true trio");
+    CHECK(ui("return hs.LoginDo('boxMqImport')") == "true");
+    CHECK(ui.host.login_action == static_cast<int>(A::BoxMqImport));
+    CHECK(ui("return hs.LoginDo('boxMqCancel')") == "true");
+    CHECK_FALSE(v.box.mq_import);
     CHECK(ui("return (pcall(hs.LoginDo, 'boxDance'))") == "false");
     v.box_launching = true;
     CHECK(ui("return hs.LoginDo('boxPlay')") == "false"); // one launch at a time

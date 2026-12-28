@@ -466,6 +466,45 @@ void emit_class_ids(Out& o, std::string_view classes) {
     o.close("classIds");
 }
 
+// view.boxMq: the import of a MacroQuest login.db while it is open (ui/mq_import.h). No password is in it.
+template <class Out>
+void emit_mq_import(Out& o, const ui::LoginView& v, const ui::MqImport& m) {
+    using State = ui::MqImport::State;
+    o.table();
+    o.str("state", m.state == State::Picking    ? "picking"
+                   : m.state == State::Reading  ? "reading"
+                   : m.state == State::Failed   ? "failed"
+                   : m.state == State::Password ? "password"
+                                                : "choose");
+    o.str("error", m.error);
+    o.boolean("passwords", m.passwords && ui::can_save_passwords(v));
+    o.boolean("ready", ui::mq_import_ready(v));
+    o.table();
+    for (std::size_t i = 0; i < m.groups.size(); ++i) {
+        const auto& g = m.groups[i];
+        o.table();
+        o.str("name", m.db.groups[i].name);
+        o.boolean("on", g.on);
+        o.str("set", g.set);
+        o.boolean("replaces", g.replaces);
+        o.integer("count", static_cast<lua_Integer>(g.count));
+        emit_strings(o, "leftOut", g.left_out);
+        o.close(i);
+    }
+    o.close("groups");
+    o.table();
+    for (std::size_t i = 0; i < m.servers.size(); ++i) {
+        const auto& s = m.servers[i];
+        o.table();
+        o.str("name", s.short_name);
+        o.str("longName", s.long_name);
+        o.str("world", s.world);
+        o.close(i);
+    }
+    o.close("servers");
+    o.close("boxMq");
+}
+
 // The picked server's box sets (core/box_sets.h) and the box set screen's state.
 template <class Out>
 void emit_box_sets(Out& o, const ui::LoginView& v) {
@@ -520,6 +559,7 @@ void emit_box_sets(Out& o, const ui::LoginView& v) {
     o.close("boxStatus");
     o.str("boxCopyBackup", b.copy_backup);
     o.str("boxExport", set ? export_box_set(*set) : std::string());
+    if (b.mq_import) emit_mq_import(o, v, *b.mq_import);
 }
 
 template <class Out>
@@ -944,7 +984,7 @@ bool box_do(lua_State* L, ui::LoginView& v, std::string_view what, std::optional
         b.selected = i;
         b.copy_to.clear();
     } else if (what == "boxSetNew" || what == "boxSetDuplicate") {
-        if (sets.size() >= 64) return false;
+        if (sets.size() >= kBoxMaxSets) return false;
         BoxSet fresh;
         if (what == "boxSetDuplicate") {
             if (!set) return false;
@@ -1023,7 +1063,7 @@ bool box_do(lua_State* L, ui::LoginView& v, std::string_view what, std::optional
         }
     } else if (what == "boxImport") {
         auto got = import_box_sets(luaL_checkstring(L, 2), b.sets);
-        if (got.empty() || sets.size() + got.size() > 64) return false;
+        if (got.empty() || sets.size() + got.size() > kBoxMaxSets) return false;
         b.selected = static_cast<int>(sets.size());
         for (auto& s : got) sets.push_back(std::move(s));
         b.status = {std::to_string(got.size()) + (got.size() == 1 ? " set imported." : " sets imported."), false};
@@ -1076,6 +1116,26 @@ bool box_do(lua_State* L, ui::LoginView& v, std::string_view what, std::optional
             b.new_copy_from = index_arg(L, 6, set->entries.size());
             b.new_copy_parts = static_cast<unsigned>(luaL_optinteger(L, 7, 0)) & kCopyAll;
             action = A::BoxAccountNew;
+        } else if (what == "boxMqOpen") {
+            if (v.box_launching || ui::selected_profile_id(v).empty()) return false;
+            b.mq_path = luaL_optstring(L, 2, "");
+            action = A::BoxMqPick;
+        } else if (what == "boxMqPassword") {
+            return ui::unlock_mq_import(v, luaL_checkstring(L, 2));
+        } else if (what == "boxMqSkip") {
+            if (!b.mq_import || b.mq_import->state != ui::MqImport::State::Password) return false;
+            ui::skip_mq_passwords(v);
+        } else if (what == "boxMqGroup") {
+            const int i = b.mq_import ? index_arg(L, 2, b.mq_import->groups.size()) : -1;
+            return i >= 0 && ui::set_mq_import_group(v, static_cast<std::size_t>(i), lua_toboolean(L, 3) != 0);
+        } else if (what == "boxMqWorld") {
+            const int i = b.mq_import ? index_arg(L, 2, b.mq_import->servers.size()) : -1;
+            return i >= 0 && ui::set_mq_import_world(v, static_cast<std::size_t>(i), luaL_optstring(L, 3, ""));
+        } else if (what == "boxMqImport") {
+            if (!ui::mq_import_ready(v)) return false;
+            action = A::BoxMqImport;
+        } else if (what == "boxMqCancel") {
+            b.mq_import.reset();
         } else {
             return luaL_error(L, "hs.LoginDo: no action %s", lua_tostring(L, 1)) != 0;
         }
@@ -1127,6 +1187,14 @@ bool box_do(lua_State* L, ui::LoginView& v, std::string_view what, std::optional
 //                      (characters[].checked), and the account's entry playing it. With from (an entry of the set)
 //                      and parts (boxCopy's bits), that entry's character's settings are then copied to the new one,
 //                      ready for its first login. boxStatus says what was done or why not
+//   "boxMqOpen" [, path]  import a MacroQuest AutoLogin login.db: the file picker, or the file at path. view.boxMq is
+//                      then there until it is imported or cancelled: state ("picking", "reading", "failed",
+//                      "password", "choose"), error, passwords (they are imported too), ready (boxMqImport can go),
+//                      groups {name, on, set (the box set it becomes, "" none), replaces (that set, from an earlier
+//                      import), count, leftOut {who and why}}, servers {name, longName, world ("" left out)}
+//   "boxMqPassword", master  the file's master password (false: wrong); "boxMqSkip": import without the passwords
+//   "boxMqGroup", i, on; "boxMqWorld", i, world  take a group or not; the world here of the file's server i
+//   "boxMqImport"      import what was chosen; "boxMqCancel": close it
 //   "character", name, c  the character it enters, on its world ("" choose at character select)
 //   "addonInspect"     fetch the add-on link's manifest (addons.offer, the install card)
 //   "addonInstall" [, "older"]  install the offer (the player said yes to what it asks); an offer older than the

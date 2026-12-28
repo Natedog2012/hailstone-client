@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Box sets can be imported from MacroQuest's AutoLogin: **Import from MQ autologin...** under **More...** on the Box set screen reads MacroQuest's `config/login.db`, asks for its master password if it has one, and makes a box set of each profile group you pick, with the accounts' passwords in your system's keyring. A set name you already use gets `-imported`, which the next import replaces. Passwords you saved in Hailstone yourself are kept. The Box set screen now also opens on a server without saved accounts.
 - Zooming the camera behind your character with the mouse wheel is smooth instead of jumping at each notch, and the steps are finer up close.
 - Flags on poles ripple in the wind (modern lighting): the Plane of Knowledge's rooftop flags and those of some other zones, harder and faster in a storm. Banners and flags that hang from a bar sway from their top edge, as far as the wall behind them allows; indoors they barely stir. Many that the game's files hold still move too, such as Karnor's Castle's flags, the Halls of Honor's banners and most banners of the newer zones (Dranik, Erillion, the rebuilt East Freeport). Flag Movement, Flag Speed, Banner Movement and Banner Speed (Options, Advanced rendering) set how far and how fast, 0 to 200 %.
 - Grass in the Ruined City of Dranik, the Bloodfields, the Causeway and the Wall of Slaughter grows wherever the zone's own files lay moss or grass, where it had left bare patches. **Moss Grass Height** can make it shorter on moss.

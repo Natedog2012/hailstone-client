@@ -169,7 +169,9 @@ The Gamepad UI draws its own pre-game screens (`ui/gamepad/login.lua`, `serverse
   answered, a refused password) shows its button under the status.
 - **Box set** (More options): the Set field picks a set from a list, which also makes a new set (named on the keys),
   renames, copies, exports or deletes (asked first) the picked one, and imports one. Export and import go through the
-  clipboard as Modern's do (the set's text, no passwords); an import of something else says so under the set. Its
+  clipboard as Modern's do (the set's text, no passwords); an import of something else says so under the set. *Import from MQ autologin...* takes
+  the Box set page's place while it is open: the file, its master password, the worlds and groups five a page, Import
+  (Start). Its
   accounts show four a page with Previous and Next (a toggle turns each on or off, its note the tag and Minimized;
   its Plays field picks what it plays, then Tag (on the keys), Start minimized, Start as a box, Move up, Move to the top, Move down
   and Take out of the set). A row of four: Add an account (the saved accounts not in the set, all at once first), New

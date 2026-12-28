@@ -16,6 +16,7 @@
 #include <filesystem>
 #include <iterator>
 #include <list>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -28,6 +29,7 @@
 #include "game/login_scene_camera.h"
 #include "platform/credentials.h"
 #include "platform/gamepad.h"
+#include "ui/mq_import.h"
 #include "ui/screen_pictures.h"
 #include "ui/ui_packs.h"
 
@@ -258,6 +260,8 @@ struct BoxSetsView {
     std::vector<std::string> online;
     std::string copy_backup; // the last settings copy, described ("" none): Undo can go
     StatusLine status;       // what the last copy, password or import did
+    std::shared_ptr<MqImport> mq_import; // the import from MacroQuest's login.db while it is open
+    std::string mq_path;     // BoxMqPick: the file typed instead of picked ("" the picker)
     // BoxCopy: the selected set's entry copied from, the entries copied to, core/character_copy.h CopyPart bits.
     int copy_from = -1;
     std::vector<int> copy_to;
@@ -440,7 +444,8 @@ struct LoginView {
 // saved server the index's new address; Addon opens the install card of its add-on choice_arg; Open opens its
 // choice_arg link in the system browser. ServerIndexRefresh fetches the list again.
 // BoxSetsChanged: box.sets was edited (save them); BoxPlay plays box.sets' selected set; BoxCopy copies settings
-// (box.copy_*); BoxCopyUndo undoes the last copy; BoxPasswords saves box.password for box.password_for.
+// (box.copy_*); BoxCopyUndo undoes the last copy; BoxPasswords saves box.password for box.password_for. BoxMqPick
+// opens the file picker for box.mq_import, or reads box.mq_path when it is set; BoxMqImport imports it (apply_mq_import).
 enum class LoginAction {
     None, Submit, Quit, Save, Delete, OpenAssets, UseGameFolder, BrowseGameFolder, AccountsChanged,
     ForgetAccount, PlayCharacter, MusicChanged,
@@ -451,7 +456,8 @@ enum class LoginAction {
     AddonStart, ResumeToken, AddonEnabled,
     AddonReviewPending, AddonDismissPending, AddonKeep,
     ServerIndexAdd, ServerIndexMove, ServerIndexAddon, ServerIndexAddonAll, ServerIndexOpen, ServerIndexRefresh,
-    BoxSetsChanged, BoxPlay, BoxCopy, BoxCopyUndo, BoxPasswords, BoxAccountNew
+    BoxSetsChanged, BoxPlay, BoxCopy, BoxCopyUndo, BoxPasswords, BoxAccountNew,
+    BoxMqPick, BoxMqImport
 };
 
 // A row of the login screen's Characters list: a character one of the server's accounts was seen to have.

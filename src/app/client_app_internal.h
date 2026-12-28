@@ -251,6 +251,8 @@
 #include "app/navigator.h"
 #include "app/navigator_env.h"
 #include "ui/asset_picker.h"
+#include "core/mq_login_db.h"
+#include "platform/file_dialog.h"
 #include "core/asset_folder_choice.h"
 #include "mq/chat_text_filter.h"
 #include "mq/popup.h"
@@ -1679,6 +1681,11 @@ private:
     void box_copy_undo();
     void box_save_passwords();
     void box_add_account(); // the box set screen's New account (ui::box_add_account), then saved
+    // The box set screen's import of a MacroQuest login.db (ui/mq_import.h): the picker (or the path typed), and the
+    // import once the player chose; update_mq_import takes the picker's answer and the file, read on the reader thread.
+    void box_mq_pick();
+    void box_mq_import();
+    void update_mq_import();
     // Once a frame: the launch's windows (their processes, their status files), the next start, the panel's view
     // and its buttons; on the login screen, which accounts' windows run.
     void update_box_launch();
@@ -2746,6 +2753,8 @@ private:
     platform::HeldLock box_child_lock_;
     bool box_child_lock_tried_ = false;
     Clock::time_point box_child_cmd_at_{};
+    platform::FileDialog mq_dialog_;
+    std::future<MqLoginRead> mq_read_;
     std::future<std::optional<std::string>> box_child_cmd_;
     std::optional<Clock::time_point> box_retry_at_;
     int box_retries_ = 0;
