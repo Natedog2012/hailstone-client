@@ -235,6 +235,43 @@ TEST_CASE("Keybinding diagnostics: retained UI view, trusted actions and native 
     CHECK(link.empty());
 }
 
+TEST_CASE("Keybinding diagnostics: clearing one of two matching keys doesn't hide an unresolved conflict") {
+    test::ScratchDir scratch{"key_review_banks"};
+    Config config;
+    auto actions = std::make_unique<app::ActionsUi>(config, scratch.path() / "hailstone.ini");
+    actions->enter_zone(scratch.path() / "hotbuttons.ini");
+    const int inventory = static_cast<int>(game::KeyCommand::INVENTORY);
+    const game::KeyCombo w{0x11};
+    REQUIRE(actions->keymap().bind(inventory, 0, w));
+    REQUIRE(actions->keymap().bind(inventory, 1, w));
+    ContractUi ui;
+    ui.host.in_game = true;
+    ui.host.actions = actions.get();
+    ui.host.hot_buttons = &actions->hot_buttons();
+    CHECK(ui.run(R"lua(
+        local api = hs.UI.settings
+        local v = api.KeyDiagnostics({})
+        local first = v.rows[1]
+        local i = first.choices[1].alternate == first.key and 1 or 2
+        local original = v.revision
+        assert(not api.KeyDiagnosticAction("clearAlternate", 1, i, original))
+        local row = api.KeyDiagnostics(v).rows[1]
+        local choice = row.choices[i]
+        assert(row.edited and not row.resolved and v.remaining == 1 and v.pending > 0)
+        assert(choice.owns and choice.alternateChanged and not choice.primaryChanged)
+        assert(choice.primary == first.key and choice.alternate == "")
+        assert(api.KeyDiagnosticAction("clearPrimary", 1, i, original)) -- stale review
+        assert(not api.KeyDiagnosticAction("clearPrimary", 1, i, v.revision))
+        row = api.KeyDiagnostics(v).rows[1]
+        assert(row.resolved and v.remaining == 0 and not row.choices[i].owns)
+        assert(not api.KeyDiagnosticAction("revert"))
+        row = api.KeyDiagnostics(v).rows[1]
+        return v.pending == 0 and v.remaining == 1 and not row.edited and row.choices[i].alternate == row.key
+    )lua") == "true");
+    CHECK(actions->keymap().binding(inventory, 0) == w);
+    CHECK(actions->keymap().binding(inventory, 1) == w);
+}
+
 TEST_CASE("UI contract: discovery reports client structure independently of game and permission state") {
     ContractUi ui;
     CHECK(ui.run("return hs.UI.version.major .. '.' .. hs.UI.version.minor") == "1.34");

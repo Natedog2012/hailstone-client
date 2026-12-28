@@ -393,9 +393,6 @@ void ClientApp::show_box(const net::box::Epoch& epoch) {
     box_handed_ms_ = -1;
     box_zone_kept_ = false;
     box_frame_cost_ = {};
-    // The window's keys and characters offered to the box's windows first (a field of theirs typed in, step 4).
-    ui_.set_key_takers([this](int key, bool down) { return box_input_.take_key(key, down); },
-                       [this](std::uint32_t c) { return box_input_.take_text(c); });
     // The chat settings are the box's: a chat tab's menu opens there, a chat link that asks the server goes through it.
     box_chat_layouts_ = 0;
     ui_host_.box_chat_menu = [this](int tab, bool modern, float x, float y) {
@@ -460,7 +457,6 @@ void ClientApp::hide_box() {
     if (box_copies_) (void)box_copies_->send_ui_input(box_input_.release()); // (before the detach below)
     else (void)box_input_.release();
     ui_.set_box_input(false, false);
-    ui_.set_key_takers({}, {});
     ui_host_.box_chat_menu = nullptr;
     ui_host_.box_chat_link = nullptr;
     ui_host_.box_call = nullptr;

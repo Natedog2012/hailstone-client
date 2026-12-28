@@ -23,6 +23,7 @@
 #include "app/device_loss.h"
 #include "app/graphics_apply.h"
 #include "app/hud_refresh.h"
+#include "platform/input_swallow.h"
 #include "platform/process.h"
 #include "core/ascii_case.h"
 #include "core/step_clock.h"
@@ -2613,6 +2614,7 @@ private:
     // The shown box's windows (step 5): before ui_, so it goes after it (the renderer destroys its textures).
     BoxRemoteDraw box_remote_draw_;
     BoxInputRouter box_input_; // the display's mouse and keys for the shown box's windows (step 4)
+    platform::InputSwallow diagnostic_keys_; // keep a captured key's repeats and text out of chat until release
     // A call of the display's own windows that acts on the character, sent to the shown box (app/box_ui_call.h); false
     // when it is not one, or the box's windows have not come yet (it runs here).
     DisplayOptionsFeed box_options_feed_; // the shown box's windows' options (app/box_options.h)

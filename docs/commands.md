@@ -367,7 +367,12 @@ and broken hotbuttons. The number on the button counts the current findings. You
 **EQ → Help → Keybinding Diagnostics** (**All Windows → Help** on Gamepad) or type `/keydiagnostics`.
 **Game Help** in the same submenu opens the help pages.
 
-Select a shared key to choose which action keeps it. The other actions retain their unrelated keys.
+Select a conflict to choose which action keeps the shortcut, or **Keep both** if you use it intentionally.
+To remap an action, click its **Primary** or **Alternate** key and press a new shortcut. **Escape** cancels
+the assignment. Right-click a key to clear it. On Gamepad, focus the key and use **A** to assign or **X** to clear.
+If the new shortcut is in use, review the affected actions. **Move here** removes it from those actions,
+**Keep both** shares it, and **Cancel** leaves each assignment alone. Other shortcuts stay in place.
+Capturing a new shortcut needs a keyboard on the character's local client.
 The scanner excludes chat-only reply cycling, so the default Tab shortcut for targeting works without a warning.
 You can leave either or both key slots empty, even for an action with a default shortcut.
 Broken links show the bar, page and button. Choose a replacement or clear just that button.

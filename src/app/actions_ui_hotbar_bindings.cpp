@@ -64,12 +64,14 @@ bool capture_modifier(std::uint8_t code) {
 
 void ActionsUi::capture_key(int command, int bank, bool escape_clears) {
     // The Options page owns its existing capture and persistence semantics.
+    cancel_diagnostic_capture();
     finish_hotbar_bindings(false);
     capture_ = {command, bank, escape_clears};
 }
 
 void ActionsUi::open_hotbar_bindings() {
     cancel_key_capture();
+    cancel_diagnostic_capture();
     if (!hotbar_bindings_) {
         // Assigned, not emplace(): Clang takes HotbarBindings (a nested struct with default member initializers) for
         // one with no default constructor there.
@@ -168,6 +170,21 @@ bool ActionsUi::apply_hotbar_bindings(std::string& error) {
     return true;
 }
 
+bool ActionsUi::begin_diagnostic_capture() {
+    if (!physical_keyboard_ || read_only_ || capture_.command >= 0 || hotbar_binding_capture() || diagnostic_capture_)
+        return false;
+    diagnostic_capture_ = game::KeyCombo{};
+    diagnostic_renewed_ = true;
+    return true;
+}
+
+std::optional<game::KeyCombo> ActionsUi::take_diagnostic_capture() {
+    if (!diagnostic_capture_) return std::nullopt;
+    diagnostic_renewed_ = true;
+    if (!diagnostic_capture_->bound()) return std::nullopt;
+    return std::exchange(*diagnostic_capture_, game::KeyCombo{});
+}
+
 bool ActionsUi::apply_diagnostic_bindings(const game::KeyMap& before, const game::KeyMap& draft, std::string& error) {
     if (read_only_) {
         error = "This character's bindings are read-only.";
@@ -223,19 +240,24 @@ bool ActionsUi::save_key_edits(const game::KeyMap& before, const game::KeyMap& d
     return true;
 }
 
-bool ActionsUi::process_hotbar_binding_keys(const platform::InputState& in, std::vector<game::KeyMap::Event>& out) {
-    if (!hotbar_bindings_ || !hotbar_bindings_->checkpoint) return false;
-    auto& edit = *hotbar_bindings_;
+bool ActionsUi::process_binding_keys(const platform::InputState& in, std::vector<game::KeyMap::Event>& out) {
+    auto* edit = hotbar_binding_capture() ? &*hotbar_bindings_ : nullptr;
+    if (!edit && !diagnostic_capture_) return false;
     keymap_.release_all(out);
     // Losing the window's focus (an alt-tab) ends the capture but keeps what this visit assigned; a frame the overlay
     // did not renew (it closed) undoes the visit's assignments.
-    if (!in.focused) {
-        finish_hotbar_bindings(true);
-        return true;
-    }
-    if (!std::exchange(edit.renewed, false)) {
-        finish_hotbar_bindings(false);
-        return true;
+    if (edit) {
+        if (!in.focused || !std::exchange(edit->renewed, false)) {
+            finish_hotbar_bindings(!in.focused);
+            return true;
+        }
+        if (!edit->accepts_keys) return true;
+    } else {
+        if (!in.focused || !std::exchange(diagnostic_renewed_, false)) {
+            cancel_diagnostic_capture();
+            return true;
+        }
+        if (diagnostic_capture_->bound()) return true;
     }
 
     // InputState reports modifiers as of the end of the frame. Replay transitions so a quick chord still binds
@@ -249,23 +271,27 @@ bool ActionsUi::process_hotbar_binding_keys(const platform::InputState& in, std:
             down[event.code] = event.down;
             continue;
         }
-        if (!event.down || !event.code || !edit.accepts_keys) continue;
+        if (!event.down || !event.code) continue;
+        const game::KeyCombo key{event.code, down[0x2a] || down[0x36], down[0x1d] || down[0x9d], down[0x38] || down[0xb8]};
+        if (!edit) {
+            diagnostic_capture_ = event.code == 0x01 ? game::KeyCombo{0x01} : key;
+            break;
+        }
         if (event.code == 0x01) { // Escape cancels the question first, or asks the overlay to cancel this visit.
-            if (edit.capture.conflicts.empty()) edit.capture.escape = true;
+            if (edit->capture.conflicts.empty()) edit->capture.escape = true;
             else resolve_hotbar_binding(BindingDecision::Cancel);
             break;
         }
-        if (edit.target.command < 0 || !edit.capture.conflicts.empty()) continue;
-        const game::KeyCombo key{event.code, down[0x2a] || down[0x36], down[0x1d] || down[0x9d], down[0x38] || down[0xb8]};
+        if (edit->target.command < 0 || !edit->capture.conflicts.empty()) continue;
         if (key.code == 0x0f && !key.ctrl && !key.alt) continue; // Tab and Shift+Tab navigate the overlay.
         if (game::is_reserved_key(key)) {
-            edit.capture.message = "That key is reserved.";
+            edit->capture.message = "That key is reserved.";
             break;
         }
-        edit.capture = {key, matching_banks(edit.draft, key, edit.target.command), {}, false};
-        if (edit.capture.conflicts.empty()) {
-            assign_key(edit.draft, edit.target, key);
-            edit.capture.message = "Assignment updated.";
+        edit->capture = {key, matching_banks(edit->draft, key, edit->target.command), {}, false};
+        if (edit->capture.conflicts.empty()) {
+            assign_key(edit->draft, edit->target, key);
+            edit->capture.message = "Assignment updated.";
         }
         break;
     }

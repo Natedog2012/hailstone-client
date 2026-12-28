@@ -18,6 +18,25 @@ void integer(lua_State* L, const char* field, lua_Integer value) {
     lua_setfield(L, -2, field);
 }
 
+void flag(lua_State* L, const char* field, bool value) {
+    lua_pushboolean(L, value);
+    lua_setfield(L, -2, field);
+}
+
+void capture(lua_State* L, const KeyDiagnosticView& view) {
+    integer(L, "captureChoice", view.capture_choice);
+    integer(L, "captureBank", view.capture_bank);
+    record::text(L, "captureKey", view.capture_key);
+    record::text(L, "captureMessage", view.capture_message);
+    record::list(L, "conflicts", view.conflicts.size());
+    lua_Integer i = 0;
+    for (const auto& label : view.conflicts) {
+        lua_pushlstring(L, label.data(), label.size());
+        lua_rawseti(L, -2, ++i);
+    }
+    lua_setfield(L, -2, "conflicts");
+}
+
 // hs.KeyDiagnosticCount() -> number of findings in the current review.
 int count(lua_State* L) {
     auto* host = editor(L);
@@ -45,19 +64,20 @@ int diagnostics(lua_State* L) {
     auto* host = editor(L);
     if (!host) return 0;
     const auto& view = host->key_diagnostics.view(*host);
-    record::push(L, 1, 6);
+    record::push(L, 1, 11);
     lua_getfield(L, -1, "revision");
     const bool current = lua_isinteger(L, -1) && lua_tointeger(L, -1) == view.revision;
     lua_pop(L, 1);
     if (current) return 1;
     integer(L, "pending", view.pending);
-    integer(L, "remaining", static_cast<int>(view.rows.size()) - view.pending);
+    integer(L, "remaining", view.remaining);
+    capture(L, view);
     integer(L, "selected", view.selected);
     record::text(L, "character", view.character);
     record::list(L, "rows", view.rows.size());
     lua_Integer index = 0;
     for (const auto& row : view.rows) {
-        lua_createtable(L, 0, 12);
+        lua_createtable(L, 0, 14);
         record::text(L, "id", row.id);
         record::text(L, "kind", row.kind);
         record::text(L, "title", row.title);
@@ -65,6 +85,8 @@ int diagnostics(lua_State* L) {
         record::text(L, "key", row.key);
         integer(L, "keyCode", row.key_code);
         integer(L, "staged", row.staged);
+        flag(L, "edited", row.edited);
+        flag(L, "resolved", row.resolved);
         integer(L, "bar", row.kind == "broken" ? row.link.bar + 1 : 0);
         integer(L, "page", row.kind == "broken" ? row.link.page + 1 : 0);
         integer(L, "slot", row.kind == "broken" ? row.link.slot + 1 : 0);
@@ -72,11 +94,14 @@ int diagnostics(lua_State* L) {
         lua_createtable(L, static_cast<int>(row.choices.size()), 0);
         lua_Integer option = 0;
         for (const auto& choice : row.choices) {
-            lua_createtable(L, 0, 7);
+            lua_createtable(L, 0, 10);
             record::text(L, "label", choice.label);
             record::text(L, "detail", choice.detail);
             record::text(L, "primary", choice.primary);
             record::text(L, "alternate", choice.alternate);
+            flag(L, "owns", choice.owns);
+            flag(L, "primaryChanged", choice.primary_changed);
+            flag(L, "alternateChanged", choice.alternate_changed);
             record::text(L, "action", choice.action);
             record::text(L, "hint", choice.hint);
             integer(L, "gem", choice.gem);

@@ -5,6 +5,7 @@
 #include "app/actions_ui.h"
 #include "app/lua_ui.h"
 #include "core/config.h"
+#include "platform/window.h"
 #include "scratch_dir.h"
 
 using namespace hailstone;
@@ -43,6 +44,28 @@ struct Editor {
         REQUIRE(index > 0);
         const auto error = diag.action(host, "stage", index, choice, view().revision);
         REQUIRE(error.empty());
+    }
+    void edit(std::string_view op, int command = inventory, int code = w.code) {
+        const int row = find("conflict", code);
+        REQUIRE(row > 0);
+        int index = 0;
+        for (const auto& choice : view().rows.at(static_cast<std::size_t>(row - 1)).choices) {
+            ++index;
+            if (choice.command != command) continue;
+            const auto error = diag.action(host, op, row, index, view().revision);
+            REQUIRE(error.empty());
+            return;
+        }
+        FAIL("Action not found");
+    }
+    void press(game::KeyCombo key) {
+        platform::InputState input;
+        input.key_down[0x2a] = key.shift;
+        input.key_down[0x1d] = key.ctrl;
+        input.key_down[0x38] = key.alt;
+        input.key_events = {{key.code, true, false}, {key.code, false, false}};
+        CHECK(actions->process_keys(input, true).empty());
+        view();
     }
     void save() {
         map.save(config);
@@ -183,4 +206,147 @@ TEST_CASE("Keybinding diagnostics: stale bindings or changed hotbuttons stop a m
     CHECK_FALSE(f.map.binding(inventory, 1).bound());
     CHECK(f.map.binding(forward, 0) == w);
     CHECK(f.view().pending == 0);
+}
+
+TEST_CASE("Keybinding diagnostics: direct remaps are cancellable and leave both banks alone until Apply") {
+    Editor f;
+    REQUIRE(f.map.bind(inventory, 1, w));
+    const auto primary = f.map.binding(inventory, 0);
+    const game::KeyCombo chord{0x43, true, true, true};
+    f.save();
+    f.edit("captureAlternate");
+    f.press({0x35}); // Slash is reserved.
+    CHECK_FALSE(f.view().capture_message.empty());
+    CHECK(f.view().capture_bank == 2);
+    f.press({0x01});
+    CHECK(f.view().capture_bank == 0);
+    CHECK(f.view().pending == 0);
+    f.edit("captureAlternate");
+    f.press(w);
+    CHECK(f.view().pending == 0);
+    CHECK_FALSE(f.actions->diagnostic_capture_active());
+    f.edit("captureAlternate");
+    f.press(chord);
+    CHECK(f.view().remaining == 0);
+    CHECK(f.view().pending == 1);
+    CHECK(f.map.binding(inventory, 1) == w);
+    f.edit("capturePrimary");
+    f.press(chord); // Move within this action, without creating two copies.
+    CHECK(f.view().capture_bank == 0);
+    CHECK(f.view().pending == 2);
+    REQUIRE(f.diag.action(f.host, "revert").empty());
+    CHECK(f.map.binding(inventory, 0) == primary);
+    CHECK(f.map.binding(inventory, 1) == w);
+    f.edit("captureAlternate");
+    f.diag.close();
+    CHECK_FALSE(f.actions->diagnostic_capture_active());
+    f.edit("captureAlternate");
+    f.press(chord);
+    REQUIRE(f.diag.action(f.host, "apply").empty());
+    f.actions->reload_keymap();
+    CHECK(f.map.binding(inventory, 0) == primary);
+    CHECK(f.map.binding(inventory, 1) == chord);
+    CHECK(f.map.binding(forward, 0) == w);
+    CHECK(f.view().rows.empty());
+}
+
+TEST_CASE("Keybinding diagnostics: collision decisions use the draft and keep only the approved owners") {
+    Editor f;
+    REQUIRE(f.map.bind(inventory, 1, w));
+    REQUIRE(f.map.bind(jump, 1, space));
+    f.save();
+    f.edit("captureAlternate");
+    f.press(space);
+    REQUIRE(f.view().conflicts.size() == 1);
+    CHECK(f.view().conflicts.front() == game::command_name(jump));
+    CHECK_FALSE(f.diag.action(f.host, "apply").empty());
+    f.press({0x01});
+    CHECK(f.view().pending == 0);
+    f.edit("captureAlternate");
+    f.press(space);
+    f.edit("share");
+    CHECK(f.view().remaining == 0);
+    CHECK(f.map.binding(inventory, 1) == w);
+    SUBCASE("An explicit share is remembered until rescan") {
+        REQUIRE(f.diag.action(f.host, "apply").empty());
+        CHECK(f.view().rows.empty());
+        CHECK(f.map.binding(inventory, 1) == space);
+        REQUIRE(f.diag.action(f.host, "rescan").empty());
+        CHECK(f.find("conflict", space.code) > 0);
+    }
+    SUBCASE("A second remap sees both owners, including the pending one") {
+        f.edit("capturePrimary", forward);
+        f.press(space);
+        REQUIRE(f.view().conflicts.size() == 2);
+        f.edit("move", forward);
+        REQUIRE(f.diag.action(f.host, "apply").empty());
+        CHECK(f.map.binding(forward, 0) == space);
+        CHECK_FALSE(f.map.binding(inventory, 1).bound());
+        CHECK_FALSE(f.map.binding(jump, 0).bound());
+        CHECK_FALSE(f.map.binding(jump, 1).bound());
+        CHECK(f.view().rows.empty());
+    }
+}
+
+TEST_CASE("Keybinding diagnostics: a remap preserves the other removals in a staged quick fix") {
+    Editor f;
+    REQUIRE(f.map.bind(inventory, 1, w));
+    REQUIRE(f.map.bind(target, 1, space));
+    REQUIRE(f.map.bind(forward, 1, space));
+    f.save();
+    const int row = f.find("conflict", space.code);
+    REQUIRE(row > 0);
+    f.stage(row, 1);
+    f.edit("captureAlternate");
+    f.press(space);
+    REQUIRE(f.view().conflicts.size() == 1);
+    f.edit("move");
+    CHECK(f.view().remaining == 0);
+    REQUIRE(f.diag.action(f.host, "apply").empty());
+    CHECK(f.map.binding(inventory, 1) == space);
+    CHECK(f.map.binding(forward, 0) == w);
+    CHECK_FALSE(f.map.binding(forward, 1).bound());
+    CHECK_FALSE(f.map.binding(target, 1).bound());
+    CHECK_FALSE(f.map.binding(jump, 0).bound());
+}
+
+TEST_CASE("Keybinding diagnostics: capture checks chat starters and actions missing from Options") {
+    Editor f;
+    REQUIRE(f.map.bind(inventory, 1, w));
+    f.save();
+    f.edit("captureAlternate");
+    f.press({0x1a}); // '[' starts chat in a slot with no saved bank.
+    CHECK(f.view().capture_message.find("chat") != std::string::npos);
+    CHECK(f.view().pending == 0);
+    constexpr int mail = static_cast<int>(game::KeyCommand::TOGGLE_MAILCOMPWIN);
+    constexpr game::KeyCombo ctrl_n{0x31, false, true};
+    REQUIRE(f.map.binding(mail, 0) == ctrl_n);
+    f.press(ctrl_n);
+    REQUIRE(f.view().conflicts.size() == 1);
+    CHECK(f.view().conflicts.front() == "Compose mail");
+    f.edit("move");
+    REQUIRE(f.diag.action(f.host, "apply").empty());
+    f.actions->reload_keymap();
+    CHECK(f.map.binding(inventory, 1) == ctrl_n);
+    CHECK_FALSE(f.map.binding(mail, 0).bound());
+}
+
+TEST_CASE("Keybinding diagnostics: a shared shortcut stays reviewed when one of three owners leaves") {
+    Editor f;
+    REQUIRE(f.map.bind(inventory, 1, w));
+    REQUIRE(f.map.bind(target, 1, space));
+    f.save();
+    f.edit("captureAlternate");
+    f.press(space);
+    REQUIRE(f.view().conflicts.size() == 2);
+    f.edit("share");
+    f.edit("clearAlternate", target, space.code);
+    CHECK(f.view().remaining == 0);
+    REQUIRE(f.diag.action(f.host, "apply").empty());
+    CHECK(f.view().rows.empty());
+    CHECK(f.map.binding(jump, 0) == space);
+    CHECK(f.map.binding(inventory, 1) == space);
+    CHECK_FALSE(f.map.binding(target, 1).bound());
+    REQUIRE(f.diag.action(f.host, "rescan").empty());
+    CHECK(f.find("conflict", space.code) > 0);
 }

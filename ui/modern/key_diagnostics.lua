@@ -114,6 +114,10 @@ local revision, selectedId, choice, message, advance
 local showSelected, resetChoices, selectedTop, totalHeight
 local keyRows, showFunctions = {}, false
 local remaining, pending, heading, bar, page, slot, keep, hoverRow, hoverText
+local capturing, captureTarget, collisionHint, resetConflicts
+local function reviewed(row)
+  return row.resolved or row.staged >= 0
+end
 local function action(op, i, index)
   if i then message = API.settings.KeyDiagnosticAction(op, i, index, view.revision)
   else message = API.settings.KeyDiagnosticAction(op) end
@@ -121,7 +125,7 @@ local function action(op, i, index)
   ui.Invalidate()
 end
 local function selectRow(i)
-  if i ~= view.selected then action("select", i, 0) end
+  if not capturing and i ~= view.selected then action("select", i, 0) end
 end
 local function refresh()
   if advance then
@@ -129,7 +133,7 @@ local function refresh()
     if row and row.id == advance and row.staged >= 0 and view.remaining > 0 then
       for offset = 1, #view.rows-1 do
         local i = (view.selected + offset - 1) % #view.rows + 1
-        if view.rows[i].staged < 0 then
+        if not reviewed(view.rows[i]) then
           selectRow(i)
           API.settings.KeyDiagnostics(view)
           break
@@ -141,6 +145,15 @@ local function refresh()
   if revision == view.revision then return end
   revision = view.revision
   local row = view.rows[view.selected]
+  capturing = view.captureChoice > 0
+  if capturing then
+    local item = row.choices[view.captureChoice]
+    captureTarget = item.label .. (view.captureBank == 1 and "  /  Primary" or "  /  Alternate")
+    if view.captureKey ~= "" then
+      collisionHint = "Move here removes " .. view.captureKey .. " from the actions above."
+      resetConflicts = true
+    end
+  end
   if not row or row.id ~= selectedId then
     selectedId, choice, resetChoices, showSelected = row and row.id, 1, true, true
   end
@@ -151,7 +164,13 @@ local function refresh()
     heading, keep = row.title, byKind[row.kind].keep
     if row.kind == "conflict" then
       heading = (#row.choices == 2 and "Two actions share " or "Actions share ") .. row.key
-      if #row.choices > 2 then keep = "Keep all" end
+      if row.resolved then heading = "Conflict resolved" end
+      local first, owners = nil, 0
+      for i, item in ipairs(row.choices) do
+        if item.owns then first, owners = first or i, owners+1 end
+      end
+      if first and not row.choices[choice].owns then choice = first end
+      if owners > 2 then keep = "Keep all" end
     else
       bar, page, slot = "Hotbar " .. row.bar, "Page " .. row.page, "Button " .. row.slot
     end
@@ -164,11 +183,11 @@ local function refresh()
     local g = byKind[item.kind]
     g.count = g.count + 1
     g[g.count] = i
-    if item.staged < 0 then g.left = g.left + 1 end
+    if not reviewed(item) then g.left = g.left + 1 end
     local code = item.keyCode
     local previous = keyRows[code]
     if not previous or i == view.selected or
-        (previous ~= view.selected and view.rows[previous].staged >= 0 and item.staged < 0) then
+        (previous ~= view.selected and reviewed(view.rows[previous]) and not reviewed(item)) then
       keyRows[code] = i
     end
   end
@@ -187,7 +206,7 @@ local function refresh()
   end
 end
 local function tone(row)
-  return row.staged >= 0 and C.pet or byKind[row.kind].color
+  return reviewed(row) and C.pet or byKind[row.kind].color
 end
 local function keyRow(keys, y, h)
   local x = 28
@@ -267,11 +286,13 @@ local function finding(i, y, w)
   local key = row.key ~= "" and row.key or slots[row.slot] or "-"
   local cw = math.max(35, math.min(88, width(key, 13)+15))
   cap(26, y+6, cw, key, c)
-  local reviewed = row.staged >= 0
-  label(36+cw, y+17, row.title, reviewed and C.muted or C.text, 15, 0, w-cw-(reviewed and 60 or 42))
-  if reviewed then
+  local done = reviewed(row)
+  label(36+cw, y+17, row.title, done and C.muted or C.text, 15, 0, w-cw-((done or row.edited) and 60 or 42))
+  if done then
     line(w-17, y+17, w-13, y+21, c, 2)
     line(w-13, y+21, w-6, y+13, c, 2)
+  elseif row.edited then
+    disc(w-11, y+17, 3, C.accent)
   end
   ui.PopID()
 end
@@ -303,30 +324,54 @@ local function sidebar(top, w, h)
   ui.EndChild()
 end
 
-local function binding(x, y, key, conflict)
-  if key == "" then label(x, y, "-", C.faint, 14, 0.5) return end
-  local w = math.max(32, math.min(68, width(key, 13)+12))
-  cap(x-w/2, y-11, w, key, key == conflict and C.bad or nil)
+local function binding(x, y, row, i, bank, key, changed)
+  local primary = bank == 1
+  local active = capturing and i == view.captureChoice and bank == view.captureBank
+  local clicked = hit(primary and "##primary" or "##alternate", x-33, y-15, 66, 30)
+  local hover = not capturing and ui.IsItemHovered()
+  if not capturing then
+    if clicked then
+      action(primary and "capturePrimary" or "captureAlternate", view.selected, i)
+    elseif key ~= "" and ui.IsItemClicked(ui.Mouse.Right) then
+      action(primary and "clearPrimary" or "clearAlternate", view.selected, i)
+    end
+  end
+  local color = active and C.accent or changed and C.pet or (not row.resolved and key == row.key) and C.bad
+  fill(x-33, y-15, 66, 30, hover and C.frameHover or C.frame, 5)
+  if color then fill(x-33, y-15, 66, 30, color, 5, active and 0.24 or 0.11) end
+  rim(x-33, y-15, 66, 30, hover and C.accent or color or C.frameBorder, 5, 1, active and 2 or 1)
+  if hover then ui.SetTooltip(key ~= "" and "Click to remap. Right-click to clear." or "Click to assign a shortcut.") end
+  label(x, y, active and "Press..." or key ~= "" and key or "-", color or C.text, 13, 0.5, 61)
 end
 local function option(row, i, x, y, w)
   local item = row.choices[i]
+  local conflict = row.kind == "conflict"
+  local eligible = not conflict or (not row.resolved and item.owns)
+  local selectable = not capturing and eligible
   ui.PushID(i)
-  if hit("##choice", x, y, w, 45) then
+  -- Reserve the last two columns for their own buttons, even for empty key slots.
+  if selectable and hit("##choice", x, y, conflict and w-150 or w, 45) then
     choice, message = i, nil
     ui.Invalidate()
   end
-  local checked = choice == i
+  local checked = selectable and choice == i
+  local highlighted = checked or (capturing and view.captureChoice == i)
   fill(x, y, w, 45, C.inset, 6)
-  if checked or ui.IsItemHovered() then fill(x, y, w, 45, C.accent, 6, checked and 0.11 or 0.06) end
-  rim(x, y, w, 45, checked and C.accent or C.frameBorder, 6, checked and 1 or 0.48)
-  circle(x+18, y+22, 7, checked and C.accent or C.muted)
-  if checked then disc(x+18, y+22, 4.5, C.accent) end
-  if row.kind == "conflict" then
+  if highlighted or (selectable and ui.IsItemHovered()) then
+    fill(x, y, w, 45, C.accent, 6, highlighted and 0.11 or 0.06)
+  end
+  rim(x, y, w, 45, highlighted and C.accent or C.frameBorder, 6, highlighted and 1 or 0.48)
+  if selectable then
+    circle(x+18, y+22, 7, checked and C.accent or C.muted)
+    if checked then disc(x+18, y+22, 4.5, C.accent) end
+  end
+  if conflict then
     local name = icons.Name(item.label) ~= "dot" and item.label or "Actions"
-    icon(x+50, y+22, name, i == 1 and C.accent or C.gold, 22)
-    label(x+71, y+22, item.label, C.text, 15, 0, w-230)
-    binding(x+w-112, y+22, item.primary, row.key)
-    binding(x+w-40, y+22, item.alternate, row.key)
+    local from = eligible and 50 or 23
+    icon(x+from, y+22, name, i == 1 and C.accent or C.gold, 22)
+    label(x+from+21, y+22, item.label, C.text, 15, 0, w-from-180)
+    binding(x+w-112, y+22, row, i, 1, item.primary, item.primaryChanged)
+    binding(x+w-40, y+22, row, i, 2, item.alternate, item.alternateChanged)
   else
     local from, name, detail = 36, item.label, item.detail
     if gemIds[item.gem] then
@@ -377,6 +422,37 @@ local function hotbar(row, x, y, w, c)
     label(xx+(pitch-4)/2, y+27, numbers[i], active and C.onAccent or C.muted, 13, 0.5)
   end
 end
+
+local function collision(x, y, w, h)
+  local bottom = y+h-48
+  local cw = math.max(48, math.min(w*0.4, width(view.captureKey, 15)+20))
+  fill(x, y+17, cw, 45, C.bad, 7, 0.12)
+  rim(x, y+17, cw, 45, C.bad, 7)
+  label(x+cw/2, y+39, view.captureKey, C.bad, 15, 0.5, cw-8)
+  label(x+cw+13, y+27, "Shortcut already in use", C.text, 19, 0, w-cw-13)
+  label(x+cw+13, y+52, captureTarget, C.muted, 15, 0, w-cw-13)
+  label(x, y+89, "Currently assigned to", C.muted, 14)
+  local top, height = y+105, bottom-y-148
+  ui.SetCursorScreenPos(X + x*S, Y + top*S)
+  if ui.BeginChild("owners", w*S, height*S) then
+    if resetConflicts then ui.SetScrollY(0) resetConflicts = false end
+    local room, scroll = ui.GetContentRegionAvail()/S, ui.GetScrollY()/S
+    ui.Dummy(1, (#view.conflicts*42-4)*S)
+    for i = 1+math.floor(scroll/42), math.min(#view.conflicts, math.ceil((scroll+height)/42)) do
+      local yy = top-scroll+(i-1)*42
+      fill(x, yy, room, 38, C.inset, 6)
+      icon(x+19, yy+19, "Actions", C.bad, 18)
+      label(x+38, yy+19, view.conflicts[i], C.text, 15, 0, room-48)
+    end
+  end
+  ui.EndChild()
+  label(x, bottom-23, collisionHint, C.muted, 15, 0, w)
+  local bw = (w-16)/3
+  if button("##cancel", x, bottom, bw, "Cancel") then action("cancelCapture", view.selected, view.captureChoice) end
+  if button("##share", x+bw+8, bottom, bw, "Keep both") then action("share", view.selected, view.captureChoice) end
+  if button("##move", x+w-bw, bottom, bw, "Move here", true) then action("move", view.selected, view.captureChoice) end
+end
+
 local function details(x, y, w, h)
   fill(x, y, w, h, C.titleActive, 8)
   fill(x, y, w, h, C.accent, 8, 0.045)
@@ -389,6 +465,7 @@ local function details(x, y, w, h)
     return
   end
   x, w = x+16, w-32
+  if capturing and view.captureKey ~= "" then collision(x, y, w, h) return end
   local c = tone(row)
   local conflict = row.kind == "conflict"
   local badge = conflict and math.min(w*0.35, math.max(46, width(row.key, 16)+16)) or 46
@@ -402,8 +479,11 @@ local function details(x, y, w, h)
     icon(x+23, y+39, row.gem > 0 and "Spell Gems" or "Hotbar Manager", c, 29)
     hotbar(row, x, y+83, w, c)
   end
-  label(x+badge+13, y+27, heading, C.text, 20, 0, w-badge-13)
-  label(x+badge+13, y+52, row.reason, C.muted, 15, 0, w-badge-13)
+  local subtitle = row.reason
+  if capturing then subtitle = captureTarget
+  elseif conflict and row.staged < 0 then subtitle = "Click a key to remap. Right-click to clear." end
+  label(x+badge+13, y+27, capturing and "Press a shortcut" or heading, C.text, 20, 0, w-badge-13)
+  label(x+badge+13, y+52, subtitle, C.muted, 15, 0, w-badge-13)
   local bottom = y+h-48
   if row.staged >= 0 then
     local staged = row.choices[row.staged]
@@ -415,10 +495,20 @@ local function details(x, y, w, h)
   local item = row.choices[choice]
   if item then
     if conflict then
-      label(x+10, y+89, "Keep shortcut on", C.muted, 14, 0, w-172)
+      label(x+10, y+89, (row.resolved or capturing) and "Action" or "Keep shortcut on", C.muted, 14, 0, w-172)
       label(x+w-112, y+89, "Primary", C.muted, 14, 0.5, 70)
       label(x+w-40, y+89, "Alternate", C.muted, 14, 0.5, 78)
-      options(row, x, y+105, w, bottom-y-148)
+      options(row, x, y+105, w, bottom-y-(row.resolved and not capturing and 108 or 148))
+      if capturing then
+        local warning = view.captureMessage ~= ""
+        label(x, bottom-23, warning and view.captureMessage or "Press Esc to cancel.", warning and C.gold or C.muted, 15, 0, w)
+        if button("##cancel", x+w-112, bottom, 112, "Cancel") then action("cancelCapture", view.selected, view.captureChoice) end
+        return
+      end
+      if row.resolved then
+        label(x+w/2, bottom+17, "Apply changes to save these bindings.", C.pet, 15, 0.5, w)
+        return
+      end
     else
       label(x, y+140, "Replacement options", C.muted, 14)
       options(row, x, y+155, w, bottom-y-162)
@@ -430,7 +520,9 @@ local function details(x, y, w, h)
       text = conflict and "Keep on selected action" or "Link selected action"
     end
     local space = math.min(w-142, math.max(138, width(text, 15)+26))
-    if button("##fix", x+w-space, bottom, space, text, true) then action("stage", view.selected, choice) end
+    if button("##fix", x+w-space, bottom, space, text, true, conflict and not item.owns) then
+      action("stage", view.selected, choice)
+    end
     if ui.IsItemHovered() then
       if item.action ~= text then ui.SetTooltip(item.action)
       elseif not conflict and item.hint ~= "" then ui.SetTooltip(item.hint) end
@@ -459,9 +551,10 @@ local function header()
       ui.SetSetting(POSITION, string.format("%d,%d", math.floor(mx-dragX), math.floor(my-dragY)))
     end
   else dragX = nil end
-  if button("##rescan", W-153, 16, 92, "Rescan", false, view.pending > 0) then action("rescan") end
+  if button("##rescan", W-153, 16, 92, "Rescan", false, capturing or view.pending > 0) then action("rescan") end
   if ui.IsItemHovered() then
-    ui.SetTooltip(view.pending > 0 and "Apply or revert pending changes first." or "Check again, including issues you chose to keep.")
+    ui.SetTooltip(capturing and "Finish assigning the shortcut first." or view.pending > 0
+        and "Apply or revert pending changes first." or "Check again, including issues you chose to keep.")
   end
   local close = hit("##close", W-48, 16, 32, 34)
   local c = ui.IsItemHovered() and C.text or C.muted
@@ -487,8 +580,9 @@ local function footer()
     n = n + label(71+n, y, remaining, C.muted, 15)
     label(91+n, y, pending, C.accent, 14, 0, W-346-n)
   end
-  if button("##revert", W-247, H-45, 84, "Revert", false, view.pending == 0) then action("revert") end
-  if button("##apply", W-153, H-45, 135, "Apply changes", true, view.pending == 0) then action("apply") end
+  local disabled = capturing or view.pending == 0
+  if button("##revert", W-247, H-45, 84, "Revert", false, disabled) then action("revert") end
+  if button("##apply", W-153, H-45, 135, "Apply changes", true, disabled) then action("apply") end
 end
 
 local flags = ui.WindowFlags.NoDecoration | ui.WindowFlags.NoBackground | ui.WindowFlags.NoMove

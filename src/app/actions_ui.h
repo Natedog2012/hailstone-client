@@ -72,7 +72,7 @@ struct HotButtonHooks {
 
 class ActionsUi {
 public:
-    ActionsUi(Config& config, std::filesystem::path config_path);
+    ActionsUi(Config& config, std::filesystem::path config_path, bool physical_keyboard = true);
     ~ActionsUi();
 
     game::KeyMap& keymap() { return keymap_; }
@@ -115,6 +115,12 @@ public:
     const game::KeyCombo& hotbar_binding(int bar, int slot, int bank) const;
     bool hotbar_bindings_dirty() const;
     bool apply_hotbar_bindings(std::string& error);
+    // Diagnostics owns one press at a time, without changing the live map. Poll every frame until
+    // cancelled. Escape and reserved keys are left for the draft to handle.
+    bool begin_diagnostic_capture();
+    bool diagnostic_capture_active() const { return diagnostic_capture_.has_value(); }
+    void cancel_diagnostic_capture() { diagnostic_capture_.reset(); }
+    std::optional<game::KeyCombo> take_diagnostic_capture();
     bool apply_diagnostic_bindings(const game::KeyMap& before, const game::KeyMap& draft, std::string& error);
     game::HotButtonStore& hot_buttons() { return store_; }
     // Saved action contents, including the socials and abilities linked by hotbuttons. Page turns and timers
@@ -283,7 +289,10 @@ public:
     void save_character();
     // Read only (a box shown, step 3d: the character's hot buttons and socials are its box's to write): a change is
     // kept until the character is left, never saved.
-    void set_read_only(bool on) { read_only_ = on; }
+    void set_read_only(bool on) {
+        read_only_ = on;
+        if (on) cancel_diagnostic_capture();
+    }
     static constexpr std::int64_t kSaveDelayMs = 3000;
     // Saves when a change has waited kSaveDelayMs (on GameConnection::now_ms()'s clock); whether it saved.
     bool save_if_due(std::int64_t now_ms);
@@ -379,8 +388,11 @@ private:
         bool accepts_keys = false;
     };
     std::optional<HotbarBindings> hotbar_bindings_;
+    bool physical_keyboard_ = true;
+    std::optional<game::KeyCombo> diagnostic_capture_; // engaged with no key while waiting
+    bool diagnostic_renewed_ = false;
     bool save_key_edits(const game::KeyMap& before, const game::KeyMap& draft, std::string& error);
-    bool process_hotbar_binding_keys(const platform::InputState& in, std::vector<game::KeyMap::Event>& out);
+    bool process_binding_keys(const platform::InputState& in, std::vector<game::KeyMap::Event>& out);
     std::uint32_t key_category_ = 0; // 0 = all
     std::vector<std::pair<std::string, std::uint32_t>> messages_;
     bool attack_toggle_ = false;

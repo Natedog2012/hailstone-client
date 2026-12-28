@@ -986,7 +986,7 @@ The lists below name only what is still missing (checked against the registered 
 
 ## 3. UI
 
-- [x] **Keybinding Diagnostics** in both packs. Review shared shortcuts and broken hotbuttons from Options, Help or `/keydiagnostics`.
+- [x] **Keybinding Diagnostics** in both packs. Remap shared shortcuts and repair broken hotbuttons from Options, Help or `/keydiagnostics`.
 
 - [ ] Chat tab switch: the switch frame's scroll (docs/unknowns.md "Chat output"). Measure it on a built client before choosing a scroll model.
 - [ ] The C++ spell windows' icons (`ui/spell_windows.cpp` `SpellIconCache`) read stock RoF2's 7 `spells01..07.tga`

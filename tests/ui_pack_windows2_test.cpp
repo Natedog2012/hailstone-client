@@ -681,6 +681,100 @@ TEST_CASE("UI packs: keybinding diagnostics reuse a stable review between change
     }
 }
 
+TEST_CASE("UI packs: remap a conflicting shortcut from either bank and move a key only on Apply") {
+    for (const std::string pack : {"modern", "gamepad"}) {
+        CAPTURE(pack);
+        test::ScratchDir scratch("key_review_capture");
+        const auto dir = scratch.path();
+        fs::create_directories(dir / "game");
+        fs::copy(fs::path(__FILE__).parent_path().parent_path() / "ui" / pack, dir / pack, fs::copy_options::recursive);
+        std::unique_ptr<ImGuiContext, decltype(&ImGui::DestroyContext)> ctx(ImGui::CreateContext(), ImGui::DestroyContext);
+        auto& io = ImGui::GetIO();
+        io.IniFilename = nullptr;
+        io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+        Config config;
+        app::ActionsUi actions(config, dir / "hailstone.ini");
+        actions.enter_zone(dir / "hotbuttons.ini");
+        const game::KeyCombo w{0x11}, space{0x39};
+        const int jump = static_cast<int>(game::KeyCommand::JUMP);
+        REQUIRE(actions.keymap().bind(static_cast<int>(game::KeyCommand::INVENTORY), 0, w));
+        REQUIRE(actions.keymap().binding(jump, 0) == space);
+        actions.keymap().save(config);
+        REQUIRE(config.save_now(dir / "hailstone.ini"));
+        Session s(dir, pack);
+        s.display_size = {1600, 1000};
+        s.host.actions = &actions;
+        s.host.hot_buttons = &actions.hot_buttons();
+        s.lua.set_entry_scripts({"key_diagnostics.lua"});
+        s.api.show("KeyDiagnosticsWindow", true);
+        s.frames(3);
+        const auto& review = s.host.key_diagnostics.view(s.host);
+        REQUIRE(review.rows.size() == 1);
+        REQUIRE(review.rows[0].choices.size() == 2);
+        const int command = review.rows[0].choices[0].command;
+        // Measure the first action's controls in each pack. Leave hit testing and click dispatch to ImGui.
+        REQUIRE(s.lua.run_for_test("", R"lua(
+            local button = ui.InvisibleButton
+            ui.InvisibleButton = function(id, ...)
+                local clicked = button(id, ...)
+                if id == measure then
+                    local x, y, right, bottom = ui.GetItemRect()
+                    hitX, hitY, measure = (x+right)/2, (y+bottom)/2, nil
+                end
+                return clicked
+            end
+            v = hs.UI.settings.KeyDiagnostics({})
+            function refresh() return hs.UI.settings.KeyDiagnostics(v) == v end
+            return true
+        )lua") == "true");
+        auto click = [&](const std::string& id) {
+            CAPTURE(id);
+            s.lua.run_for_test("", "hitX, hitY, measure = nil, nil, '" + id + "'");
+            s.frames(1);
+            auto* lua = s.lua.state();
+            REQUIRE(lua_getglobal(lua, "hitX") == LUA_TNUMBER);
+            REQUIRE(lua_getglobal(lua, "hitY") == LUA_TNUMBER);
+            io.AddMousePosEvent(static_cast<float>(lua_tonumber(lua, -2)), static_cast<float>(lua_tonumber(lua, -1)));
+            lua_pop(lua, 2);
+            s.frames(2);
+            io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+            s.frames(1);
+            io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+            s.frames(2);
+            REQUIRE(s.lua.load_status().errors.empty());
+        };
+        click("##alternate");
+        REQUIRE(s.lua.run_for_test("", "return refresh() and v.captureChoice == 1 and v.captureBank == 2") == "true");
+        click("##cancel");
+        CHECK(s.lua.run_for_test("", "return refresh() and v.captureChoice == 0 and v.pending == 0") == "true");
+        click("##primary");
+        REQUIRE(actions.diagnostic_capture_active());
+        REQUIRE(s.lua.run_for_test("", "return refresh() and v.captureChoice == 1 and v.captureBank == 1") == "true");
+        platform::InputState input;
+        input.key_events = {{space.code, true, false}, {space.code, false, false}};
+        CHECK(actions.process_keys(input, true).empty());
+        s.frames(2);
+        REQUIRE(s.lua.run_for_test("", R"lua(
+            assert(refresh() and #v.conflicts > 0 and v.captureKey ~= "")
+            newKey = v.captureKey
+            return type(v.conflicts[1]) == "string"
+        )lua") == "true");
+        click("##move");
+        CHECK(s.lua.run_for_test("", R"lua(
+            assert(refresh() and #v.conflicts == 0 and v.captureBank == 0 and v.remaining == 0)
+            local row = v.rows[1]
+            local owner = row.choices[1]
+            return row.edited and row.resolved and owner.primaryChanged and owner.primary == newKey and not owner.owns
+        )lua") == "true");
+        CHECK(actions.keymap().binding(command, 0) == w);
+        CHECK(actions.keymap().binding(jump, 0) == space);
+        click("##apply");
+        CHECK(actions.keymap().binding(command, 0) == space);
+        CHECK_FALSE(actions.keymap().binding(jump, 0).bound());
+        CHECK(s.host.key_diagnostics.view(s.host).rows.empty());
+    }
+}
+
 TEST_CASE("UI packs (modern): diagnostics mark only the selected hotbutton's visible page and spell gem") {
     test::ScratchDir scratch("ui_pack_diagnostic_target");
     const auto dir = scratch.path();
