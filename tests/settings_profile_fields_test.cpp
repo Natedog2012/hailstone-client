@@ -66,11 +66,11 @@ TEST_CASE("Settings profiles: capture only recognized character settings from th
 
 TEST_CASE("Settings profiles: Beacon preferences travel as alerts, ping bindings stay local") {
     const ProfileFiles files{
-        {"options.ini", "[Hailstone]\nPingEnabled=1\nPingMute=1\nPingHideBar=0\nPingRadius=93\nPingRaid=1\n"},
+        {"options.ini", "[Hailstone]\nPingEnabled=1\nPingMute=1\nPingHideBar=0\nPingRadius=93\nPingAudience=1\n"},
         {"hailstone.ini", "KEYMAPPING_PING_WHEEL_1=34\nKEYMAPPING_PING_ALERT_2=30\n"},
     };
     const auto fields = capture_profile_fields(files, "modern");
-    CHECK(fields.size() == 7);
+    CHECK(fields.size() == 6);
     for (const auto& field : fields) {
         CAPTURE(field.key);
         CHECK(valid_profile_field(field, false));
@@ -80,7 +80,9 @@ TEST_CASE("Settings profiles: Beacon preferences travel as alerts, ping bindings
     CHECK(has(fields, {G::Alerts, "Hailstone", "PingRadius", "93"}));
     CHECK(has(fields, {G::Keys, "", "KEYMAPPING_PING_WHEEL_1", "34"}));
     CHECK_FALSE(valid_profile_field({G::Alerts, "Hailstone", "PingRadius", "121"}, false));
-    CHECK_FALSE(valid_profile_field({G::Alerts, "Hailstone", "PingRaid", "2"}, true));
+    // Importing another character's settings must never opt this one into sharing.
+    CHECK_FALSE(valid_profile_field({G::Alerts, "Hailstone", "PingAudience", "1"}, false));
+    CHECK_FALSE(valid_profile_field({G::Alerts, "Hailstone", "PingAudience", "1"}, true));
 }
 
 TEST_CASE("Settings profiles: defaults fill a sparse capture without inventing a target file") {

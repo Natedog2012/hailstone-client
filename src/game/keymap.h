@@ -118,7 +118,9 @@ public:
     struct Event {
         int command = 0;
         bool down = true;
-        KeyCombo key{}; // chord on press, code on a physical ping release; empty for release_all or direct commands
+        KeyCombo key{}; // Chord on a physical press. Gamepad and /keypress commands have no keyboard chord.
+        bool cancelled = false; // Forced release, e.g. when focus or the input device is lost.
+        static Event cancel(int cmd) { return {cmd, false, {}, true}; }
     };
     void key_down(const KeyCombo& combo, std::vector<Event>& out);
     void key_up(std::uint8_t code, std::vector<Event>& out);

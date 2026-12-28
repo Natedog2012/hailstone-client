@@ -25,7 +25,7 @@ Time now_ms() {
 }
 
 Scope audience(const net::GameConnection& c) {
-    return c.client_option(Option::PingRaid) ? Scope::Raid : Scope::Group;
+    return game::pings::audience(c.client_options().get(Option::PingAudience), c.group().active, c.raid().active);
 }
 
 const game::Spawn* actor(const game::WorldState& world, std::uint32_t id) {
@@ -45,12 +45,15 @@ void banner(ImDrawList* draw, ImVec2 center, const std::string& text, ImU32 colo
 
 void ClientApp::update_pings() {
     auto& p = pings_;
-    const auto* me = conn_ && screen_ == Screen::InGame && player_ready_ && !zone_settling() &&
-                     !showing_box() && conn_->in_zone_before_exit() && conn_->client_option(Option::PingEnabled) &&
-                     (!automation_ || !automation_->legacy_beacon_active())
+    const bool enabled = conn_ && conn_->client_option(Option::PingEnabled) &&
+                         (!automation_ || !automation_->legacy_beacon_active());
+    const auto* me = enabled && screen_ == Screen::InGame && player_ready_ && !zone_settling() &&
+                     !showing_box() && conn_->in_zone_before_exit()
                    ? conn_->world().player() : nullptr;
+    // The authenticated UCS session can outlive this zone. Drop the old scene immediately,
+    // but wait for the new roster before changing an existing room.
+    if (conn_ && !enabled) conn_->set_ping_channel({});
     if (p.player && (!me || p.epoch != world_epoch_ || p.player != me->id)) {
-        if (conn_) conn_->set_ping_channel({});
         p.suspend();
         repaint();
     }
@@ -58,16 +61,21 @@ void ClientApp::update_pings() {
     const auto& group = conn_->group();
     const auto& raid = conn_->raid();
     const auto& leader = raid.active ? raid.leader : group.leader;
-    if (!p.player || p.grouped != group.active || p.raided != raid.active || p.leader != leader) {
-        if (p.grouped != group.active) p.state.leave(Scope::Group);
-        if (p.raided != raid.active) p.state.leave(Scope::Raid);
-        if (p.feed_scope == Scope::Raid ? p.raided != raid.active : p.grouped != group.active) p.feed_until = 0;
+    const bool sharing = audience(*conn_) != Scope::Local;
+    if (!p.player || p.sharing != sharing || p.grouped != group.active || p.raided != raid.active || p.leader != leader) {
+        const auto leave = [&](Scope scope) {
+            p.state.leave(scope);
+            if (p.feed_scope == scope) p.feed_until = 0;
+        };
+        if (!sharing || p.grouped != group.active) leave(Scope::Group);
+        if (!sharing || p.raided != raid.active) leave(Scope::Raid);
         p.player = me->id;
         p.epoch = world_epoch_;
         p.grouped = group.active;
         p.raided = raid.active;
         p.leader = leader;
-        conn_->set_ping_channel(game::pings::teamChannel(group, raid));
+        p.sharing = sharing;
+        conn_->set_ping_channel(sharing ? game::pings::teamChannel(group, raid) : std::string{});
         repaint();
     }
     const auto now = now_ms();
@@ -179,12 +187,12 @@ void ClientApp::send_ping(Kind kind, PingTarget target) {
     if (kind == Kind::Camp) s = nullptr; // A camp stays where the actor was at dispatch.
     const Ping ping{kind, scope, conn_->zone_id(), conn_->zone_instance(), s ? s->id : 0u, point,
                     conn_->character_name(), s ? game::pings::npcTag(*s) : 0u};
-    const auto payload = game::pings::encode(ping, p.player);
-    if (payload.empty()) return p.message("Cannot ping here", now);
+    const auto payload = scope == Scope::Local ? std::string{} : game::pings::encode(ping, p.player);
+    if (scope != Scope::Local && payload.empty()) return p.message("Cannot ping here", now);
     if (!p.state.local.take(now))
         return p.message(std::format("Ping limit  ·  Wait {} s", (p.state.local.refill.front() - now + 999) / 1000), now);
     std::string delivery;
-    if (scope == Scope::Raid ? conn_->raid().active : conn_->group().active) {
+    if (scope != Scope::Local) {
         const auto error = conn_->send_ping(payload);
         if (!error.empty()) delivery = std::format("{}  ·  Chat only ({})", game::pings::channel(scope), error);
         conn_->say((scope == Scope::Raid ? "/rsay " : "/gsay ") + game::pings::callout(ping, s, p.player));
@@ -224,8 +232,8 @@ void ClientApp::ping_key(const game::KeyMap::Event& e) {
     if (!e.down) {
         if (e.command != game::kPingKeyFirst || !p.gesture) return;
         p.gesture->update(cursor);
-        const auto kind = p.gesture->release(now_ms());
-        if (!e.key.bound() || !kind) return p.cancel();
+        const auto kind = p.gesture->release(now_ms(), e.cancelled);
+        if (!kind) return p.cancel();
         return send_ping(*kind, *kind == Kind::Mana ? ping_actor(p.player) : p.target);
     }
     if (e.command != game::kPingKeyFirst) {
@@ -289,8 +297,8 @@ void ClientApp::ping_command(std::string_view args) {
     const auto where = next();
     auto& p = pings_;
     if (!next().empty() || (!where.empty() && (action == "clear" || action == "cancel" ||
-        action == "settings" || action == "group" || action == "raid"))) {
-        conn_->show_chat("Usage: /ping <kind> [cursor|target|ground|self] or /ping group | raid | settings | clear | cancel", 15);
+        action == "settings" || action == "local" || action == "group" || action == "raid"))) {
+        conn_->show_chat("Usage: /ping <kind> [cursor|target|ground|self] or /ping local | group | raid | settings | clear | cancel", 15);
         return;
     }
     if (action == "settings" && ui_api_) {
@@ -313,8 +321,8 @@ void ClientApp::ping_command(std::string_view args) {
         return;
     }
     if (!p.player || conn_->interface_locked() || p.epoch != world_epoch_) return;
-    if (action == "group" || action == "raid") {
-        set_option_value("ping_raid", action == "raid" ? 1 : 0);
+    if (action == "local" || action == "group" || action == "raid") {
+        set_option_value("ping_audience", action == "raid" ? 2 : action == "group" ? 1 : 0);
         return;
     }
     if (action == "clear") return send_ping(Kind::Clear, {});
@@ -341,7 +349,7 @@ void ClientApp::ping_command(std::string_view args) {
         if (action == commands[i] || (i == 0 && action == "danger")) return choose_ping(static_cast<Kind>(i), aim);
     }
     conn_->show_chat("/ping [wheel|alert|assist|move|mana|regroup|camp] [cursor|target|ground|self]", 15);
-    conn_->show_chat("/ping group | raid | settings | clear | cancel", 15);
+    conn_->show_chat("/ping local | group | raid | settings | clear | cancel", 15);
 }
 
 void ClientApp::draw_ping_controls() {
@@ -353,14 +361,24 @@ void ClientApp::draw_ping_controls() {
         ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoNav |
         ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoBringToFrontOnFocus;
     if (!conn_->client_option(Option::PingHideBar)) {
-        ImGui::SetNextWindowPos({size.x - 175, size.y * .78f});
-        ImGui::SetNextWindowSize({163, 36});
+        ImGui::SetNextWindowPos({size.x - 194, size.y * .78f}, ImGuiCond_FirstUseEver);
+        ImGui::SetNextWindowSize({182, 36});
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
-        if (ImGui::Begin("###native-ping-controls", nullptr, flags)) {
-            const auto scope = audience(*conn_);
+        if (ImGui::Begin("###native-ping-controls", nullptr, flags & ~(ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings))) {
+            const auto grip = ImGui::GetCursorScreenPos();
+            auto* bar = ImGui::GetWindowDrawList();
+            bar->AddRectFilled(grip, {grip.x + 16, grip.y + 34}, IM_COL32(10,18,28,226), 4);
+            for (float x : {6.f, 10.f})
+                for (float y : {11.f, 17.f, 23.f})
+                    bar->AddCircleFilled({grip.x + x, grip.y + y}, 1.f, IM_COL32(245,214,154,255));
+            // Leave the grip as window background so ImGui moves and saves it just like other HUD windows.
+            ImGui::Dummy({16, 34});
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Drag to move ping controls");
+            const int choice = conn_->client_options().get(Option::PingAudience);
+            const auto scope = game::pings::audience(choice, true, true);
             const int charges = p.state.local.available(now);
             for (int i = 0; i < 3; ++i) {
-                if (i) ImGui::SameLine(0, 3);
+                ImGui::SameLine(0, 3);
                 const float w = i == 0 ? 57.f : i == 1 ? 64.f : 32.f;
                 const auto pos = ImGui::GetCursorScreenPos();
                 const char* label = i == 0 ? (p.active() ? "Cancel" : "Ping") :
@@ -382,11 +400,11 @@ void ClientApp::draw_ping_controls() {
                     if (hovered)
                         ImGui::SetTooltip("%d of 3 ready  ·  UCS %s", charges, std::string(conn_->ping_status()).c_str());
                 } else if (hovered) {
-                    ImGui::SetTooltip("%s", i == 1 ? "Switch group / raid" : "Ping settings");
+                    ImGui::SetTooltip("%s", i == 1 ? "Cycle Local / Group / Raid. Sharing uses a UCS slot and posts to chat." : "Ping settings");
                 }
                 if (click) {
                     if (i == 0) ping_command(p.active() ? "cancel" : "wheel cursor");
-                    else if (i == 1) ping_command(scope == Scope::Group ? "raid" : "group");
+                    else if (i == 1) ping_command(choice == 0 ? "group" : choice == 1 ? "raid" : "local");
                     else ping_command("settings");
                 }
                 ImGui::PopID();

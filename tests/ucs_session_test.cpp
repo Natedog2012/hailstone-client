@@ -809,6 +809,65 @@ TEST_CASE("UCS native pings: stock wire format, quiet delivery and ignore withou
     CHECK(conn.ping_status() == "idle");
 }
 
+TEST_CASE("UCS native pings: zoning retains the room but waits for the new roster before delivering pings") {
+    ManualClock clock;
+    clock.hold();
+    plugin::Hooks hooks;
+    auto options = quick_options();
+    options.session.clock = clock.source();
+    options.hooks = &hooks;
+    auto config = MockConfig::standard();
+    config.send_chat_server = true;
+    Rig rig(std::move(config), options);
+    auto& conn = rig.conn;
+    auto& peer = rig.server.ucs;
+    auto& sent = rig.server.ucs_log;
+    REQUIRE(rig.to_zone());
+    REQUIRE(rig.until([&] { return !sent.empty(); }));
+    // A joined-only add-on observes delivery without keeping this room joined on its own.
+    int received = 0;
+    hooks.on_ucs(hooks.new_owner("observer"), [&](auto, auto, auto) { ++received; }, "BeaconGOne", true);
+    conn.set_ping_channel("BeaconGOne");
+    peer.send_reliable(mailbox_reply("SOE.EQ.mock.Gennro", 1));
+    const auto command = [&](std::size_t index, std::string_view expected) {
+        REQUIRE(rig.until([&] { return sent.size() > index; }));
+        CHECK(sent[index].data == strings(0x02, {"", expected}).data);
+    };
+    command(2, "join BeaconGOne");
+    peer.send_reliable(strings(0x02, {"BeaconGOne"}));
+    REQUIRE(rig.until([&] { return conn.ping_status() == "ready"; }));
+    peer.send_reliable(strings(0x03, {"BeaconGOne", "mock.Kael", "[HS1:beacon.ping] old"}));
+    REQUIRE(rig.until([&] { return received == 1; })); // queued but not yet drawn
+
+    rig.server.request_zone_change(1, 20.0f, 10.0f, 3.0f);
+    REQUIRE(rig.until([&] { return rig.server.zone_entries == 2 && conn.state() == ConnectionState::InZone; }));
+    CHECK(peer.sessions() == 1);
+    CHECK(conn.ping_status() == "offline");
+    CHECK(conn.send_ping("early") == "offline");
+    peer.send_reliable(strings(0x03, {"BeaconGOne", "mock.Kael", "[HS1:beacon.ping] settling"}));
+    REQUIRE(rig.until([&] { return received == 2; }));
+    conn.set_ping_channel("BEACONGONE");
+    REQUIRE(conn.ping_status() == "ready");
+    CHECK_FALSE(conn.poll_ping());
+    REQUIRE(conn.send_ping("resumed").empty());
+    command(3, "#BeaconGOne [HS1:beacon.ping] resumed"); // no intervening leave or join
+    peer.send_reliable(strings(0x03, {"BeaconGOne", "mock.Kael", "[HS1:beacon.ping] fresh"}));
+    REQUIRE(rig.until([&] { return received == 3; }));
+    const auto fresh = conn.poll_ping();
+    REQUIRE(fresh);
+    CHECK(fresh->payload == "fresh");
+
+    clock.advance(1s);
+    conn.set_ping_channel("BeaconRTwo");
+    command(4, "leave BeaconGOne");
+    command(5, "join BeaconRTwo");
+    peer.send_reliable(strings(0x02, {"BeaconRTwo"}));
+    REQUIRE(rig.until([&] { return conn.ping_status() == "ready"; }));
+    conn.set_ping_channel({});
+    command(6, "leave BeaconRTwo");
+    CHECK(conn.ping_status() == "idle");
+}
+
 TEST_CASE("UCS native pings: readable group and raid copies honor ignore without hiding ordinary GM speech") {
     auto config = MockConfig::standard();
     config.send_chat_server = true;

@@ -705,12 +705,12 @@ end
 
 local pingSettings = {
   { "Enable Beacon pings", "ping_enabled", "bool" },
-  { "Send to", "ping_raid", { "Group", "Raid" } },
+  { "Send to", "ping_audience", { "Local", "Group", "Raid" } },
   { "Mute ping sounds", "ping_mute", "bool" },
   { "Hide quick controls", "ping_hide_bar", "bool" },
   { "Wheel radius", "ping_radius", { 64, 120, 1, " px" } },
 }
-local pingHelp = { note = "Point at a player, NPC or the ground. Tap the wheel key (default G) for Alert, or hold, flick and release." }
+local pingHelp = { note = "Tap G for Alert or hold, flick and release. Group and Raid use a UCS slot and send a visible [PING] chat line." }
 local function pingRows()
   local rows = {}
   for _, entry in ipairs(pingSettings) do
@@ -1391,13 +1391,13 @@ local function pageTabs(x0, y0, x1)
 end
 
 ui.window("Options", function()
+  if W.shown(OW, true) and API.windows.TabPage(OW, "OPTW_OptionsSubwindows") == 100 then
+    API.windows.SetTabPage(OW, "OPTW_OptionsSubwindows", -1)
+    for i, p in ipairs(PAGES) do if p[1] == "Pings" then showPage(i) break end end
+  end
   if not W.shown(OW, true) then
     picking = nil
     return
-  end
-  if API.windows.TabPage(OW, "OPTW_OptionsSubwindows") == 100 then
-    API.windows.SetTabPage(OW, "OPTW_OptionsSubwindows", -1)
-    for i, p in ipairs(PAGES) do if p[1] == "Pings" then showPage(i) break end end
   end
   local hints = picking and { { "a", "Choose" }, { "b", "Back" } }
       or page == 2 and { { "a", "Choose action" }, { "lb", "Page" }, { "rb", "Page" }, { "b", "Close" } }

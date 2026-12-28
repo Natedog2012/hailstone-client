@@ -451,19 +451,19 @@ TEST_CASE("UI packs (gamepad): Options > Audio has reverb, Advanced the asset fo
 
 TEST_CASE("UI packs (gamepad): the Beacon shortcut opens Pings and edits settings and bindings") {
     PackFixture f;
-    f.options = {{"ping_enabled", 1}, {"ping_raid", 0}, {"ping_mute", 0}, {"ping_hide_bar", 0}, {"ping_radius", 82}};
+    f.options = {{"ping_enabled", 1}, {"ping_audience", 0}, {"ping_mute", 0}, {"ping_hide_bar", 1}, {"ping_radius", 82}};
     auto& s = *f.s;
     s.api.show("OptionsWindow", true);
     s.api.set_tab_page("OptionsWindow", "OPTW_OptionsSubwindows", 100);
     s.frames(3);
     REQUIRE(f.no_errors());
     CHECK(s.lua.setting("options.section") == "Pings");
-    for (auto key : {"ping_enabled", "ping_raid", "ping_mute", "ping_hide_bar", "ping_radius"})
+    for (auto key : {"ping_enabled", "ping_audience", "ping_mute", "ping_hide_bar", "ping_radius"})
         f.click_row(std::string("setting:") + key);
     CHECK(f.options["ping_enabled"] == 0);
-    CHECK(f.options["ping_raid"] == 1);
+    CHECK(f.options["ping_audience"] == 1);
     CHECK(f.options["ping_mute"] == 1);
-    CHECK(f.options["ping_hide_bar"] == 1);
+    CHECK(f.options["ping_hide_bar"] == 0);
     CHECK(f.options["ping_radius"] == 83);
     f.click_row("key:0");
     CHECK(s.host.actions->key_capture().first == static_cast<int>(game::KeyCommand::PING_WHEEL));

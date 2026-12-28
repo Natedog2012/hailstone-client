@@ -191,21 +191,26 @@ They are kept as `ChannelMap0..108` in the character's UI ini and `User_1..153` 
 ## Beacon pings
 
 In Modern and Gamepad, **Options → Pings** (or `/ping settings`) controls the character's pings. The defaults
-enable markers, quick controls and sound, select Group and set the wheel radius to 82 pixels. Pick a radius from
-64 to 120 pixels. The seven shortcuts use the normal key editor. A saved key takes precedence over a conflicting
-new default. Settings Profiles groups the five preferences under Alerts and keeps the shortcuts local.
+enable markers and sound, hide the quick bar and set the wheel radius to 82 pixels (range 64–120).
+**Local** is the default even in a group or raid. It joins no channel and posts nothing to chat.
+Selecting **Group** or **Raid** shares markers and posts a readable `[PING]` line to that audience.
+Settings Profiles keeps the audience choice per character. It groups the other four preferences under Alerts
+and keeps the seven shortcuts local. A saved key takes precedence over a conflicting new default.
 
 - Point at a nameplate, a body or visible ground. Tap **G** for Alert. Hold it for 180 ms to see the wheel, or
   flick immediately. Move more than 12 pixels from the press point and release in the desired direction.
   The wheel sits off to the side. The pointer never has to reach it. Returning to the centre after a flick,
-  releasing a stationary hold, right-clicking or pressing Escape cancels.
+  releasing a stationary hold, right-clicking or pressing Escape cancels. A gamepad binding and
+  `/keypress PING_WHEEL` use the same gesture. Losing focus or disconnecting the pad cancels the hold.
 - Clockwise from the top, **Ctrl+Shift+1** through **6** send Alert, Assist, Moving here, Low mana, Regroup
   and Camp. Low mana defaults to yourself. The initial pick stays locked during a flick. The current target is
   only a fallback when a world pick misses. Pinging never changes the combat target.
-- Click **Ping** to choose a call and then click its destination. The centre switches aiming modes.
+- To use the quick bar, uncheck **Hide quick controls**. Drag its grip to move it.
+  Click **Ping** to choose a call and then click its destination. The centre switches aiming modes.
   `/ping`, `/pings` and `/beacon` open the wheel. Follow the command with `alert`, `assist`, `move`, `mana`,
   `regroup` or `camp` and optionally `target`, `self`, `cursor` or `ground`. For example, `/ping assist target`
-  uses your selection. Switch audiences with `/ping group` or `/ping raid`. Outside that audience a ping stays local.
+  uses your selection. Switch audiences with `/ping local`, `/ping group` or `/ping raid`.
+  Outside the selected audience a ping stays local.
 - Calls last seven seconds. A camp stays put until replaced, cleared by its sender with `/ping clear`, or lost
   on leaving the audience or zone. Ignoring a sender also retires their active markers and banner.
   Three calls are allowed in eight seconds per sender. The [UCS data limit](protocol/session.md) applies separately.

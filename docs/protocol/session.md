@@ -227,11 +227,15 @@ Checked: `CEverQuest::ChatServerGiveTime` @0x5382d0.
 
 #### Beacon group and raid pings
 
-This Hailstone extension interoperates with Beacon 0.2.3. A group or raid call produces a readable
+This Hailstone extension interoperates with Beacon 0.2.3. The default Local mode uses no channel or chat.
+After the player chooses Group or Raid, a call produces a readable
 `[PING]` line on channel 2 or 15. Marker data travels separately as `[HS1:beacon.ping]` on the quietly
 managed UCS channel `BeaconG<group leader>` or, while raided, `BeaconR<raid leader>`. The selected audience
 is still checked per call. Quiet channels are ordinary UCS channels and offer no privacy guarantee.
-The per-server Add-on UCS setting, shared send allowance, channel slots and server chat policy apply.
+An existing listener on the same channel shares its slot. A different room, such as the default
+`HSAddons`, uses a separate slot. A zone change pauses delivery and drops old messages while retaining
+the room until the new roster is available. The per-server Add-on UCS setting, shared send allowance,
+channel slots and server chat policy apply.
 If UCS is disabled, full, unavailable or throttled, only the readable call goes out. Nothing retries it.
 
 The v1 body uses space-separated ASCII fields in this order. Version 1, scope (0 group or 1 raid), zone ID,

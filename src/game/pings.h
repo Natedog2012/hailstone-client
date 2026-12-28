@@ -21,10 +21,16 @@ namespace pings {
 
 // Beacon v1 uses these values on UCS. The first six kinds also give the wheel's clockwise order.
 enum class Kind { Danger, Assist, Move, Mana, Regroup, Camp, Clear };
-enum class Scope { Group, Raid };
+enum class Scope { Group, Raid, Local }; // Local never goes on the wire.
 inline constexpr std::array names{"Alert", "Assist", "Moving here", "Low mana", "Regroup", "Camp", "Clear camp"};
 constexpr const char* label(Kind k) { return names[static_cast<std::size_t>(k)]; }
-constexpr const char* channel(Scope s) { return s == Scope::Raid ? "Raid" : "Group"; }
+constexpr const char* channel(Scope s) { return s == Scope::Raid ? "Raid" : s == Scope::Group ? "Group" : "Local"; }
+// The saved option begins with Local. Keep the two older UCS wire values unchanged.
+constexpr Scope audience(int choice, bool grouped, bool raided) {
+    if (choice == 1 && grouped) return Scope::Group;
+    if (choice == 2 && raided) return Scope::Raid;
+    return Scope::Local;
+}
 
 using Point = glm::vec3; // Zone-file coordinates.
 struct Ping {
@@ -82,13 +88,13 @@ struct State {
         Budget limit;
     };
     std::array<Peer, 80> peers{};
-    std::array<Mark, 5> marks{}; // Three transient calls and one camp per audience.
+    std::array<Mark, 6> marks{}; // Three transient calls and one camp per audience.
     Time nextSound{};
 
     bool allowRemote(std::string_view sender, Time now);
     bool chime(Time now);
-    Mark& camp(Scope scope) { return marks[scope == Scope::Group ? 3 : 4]; }
-    const Mark& camp(Scope scope) const { return marks[scope == Scope::Group ? 3 : 4]; }
+    Mark& camp(Scope scope) { return marks[3 + static_cast<std::size_t>(scope)]; }
+    const Mark& camp(Scope scope) const { return marks[3 + static_cast<std::size_t>(scope)]; }
     void leave(Scope scope);
     void retireIgnored(const SocialState& social);
     bool apply(const Ping& ping, std::uint64_t incarnation, Time now);

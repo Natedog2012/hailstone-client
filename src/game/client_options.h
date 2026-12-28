@@ -98,7 +98,7 @@ enum class ClientOption : std::uint8_t {
     PingMute,
     PingHideBar,
     PingRadius,              // the wheel's radius in pixels
-    PingRaid,                // default audience: 0 group, 1 raid
+    PingAudience,            // 0 local, 1 group, 2 raid. Sharing is a per-character choice.
     Count
 };
 

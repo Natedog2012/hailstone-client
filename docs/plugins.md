@@ -16,10 +16,12 @@ Players install them with the add-on manager on the login screen (docs/addons.md
 more than the capabilities its manifest declares. docs/scripting-reference.md lists every TLO, member, function, hook
 and struct; this page gives the rules.
 
-[Beacon pings](dev-ui.md) are built in. A client that owns `/beacon` skips the optional player copy of
-`fryguy503/hailstone-beacon` or a manually installed `beacon` library. Its files stay on disk. A different
-recorded source keeps its own identity. If the server supplies or requires Beacon, its active plugin takes
-over the controls so a single gesture cannot send twice.
+When [built-in Beacon pings](dev-ui.md) are enabled, the client skips the optional player copy of
+`fryguy503/hailstone-beacon` or a manually installed `beacon` library. Its files stay on disk. Turning
+off built-in pings lets an enabled add-on load under the usual policy and take over `/beacon`, `/ping`
+and `/pings`. Turning built-in pings back on unloads that optional copy. A different recorded source
+keeps its own identity. Server-supplied or required copies retain priority while active.
+Scripts invoking a ping with `/keypress` need the actions, commands and chat capabilities.
 
 #### Where plugins and scripts keep their files
 

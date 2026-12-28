@@ -1,7 +1,11 @@
 // Adapted from Beacon 0.2.3, Copyright (c) 2026 Fryguy, MIT. See THIRD_PARTY.md.
 #include <doctest/doctest.h>
 
+#include <vector>
+
 #include "app/ping_control.h"
+#include "game/gamepad_bindings.h"
+#include "game/keymap.h"
 
 using namespace hailstone;
 using game::pings::Kind;
@@ -49,6 +53,64 @@ TEST_CASE("a short ping tap alerts once and a stationary hold cancels") {
     CHECK(gesture.visible(1180));
     CHECK_FALSE(gesture.release(1180));
     CHECK_FALSE(gesture.release(2000));
+}
+
+TEST_CASE("ping wheel releases from a gamepad or /keypress work without a keyboard chord") {
+    app::PingGesture gesture{{800, 450}, 100};
+    game::KeyMap::Event up;
+    SUBCASE("a gamepad button bound to the wheel") {
+        game::GamepadBindings bindings;
+        const auto action = game::parse_pad_action("PING_WHEEL");
+        REQUIRE(action);
+        bindings.set_binding({game::PadButton::Y}, action);
+        game::GamepadState pad;
+        const auto button = static_cast<std::size_t>(game::PadButton::Y);
+        std::vector<game::PadEvent> edges;
+        SUBCASE("a tap completed in one frame") {
+            pad.pressed[button] = pad.released[button] = true;
+            bindings.update(pad, edges);
+        }
+        SUBCASE("holding the button until a later frame") {
+            pad.pressed[button] = pad.down[button] = true;
+            bindings.update(pad, edges);
+            REQUIRE(edges.size() == 1);
+            pad = {};
+            pad.released[button] = true;
+            bindings.update(pad, edges);
+        }
+        REQUIRE(edges.size() == 2);
+        CHECK(edges.front().down);
+        CHECK(edges.front().action == game::PadAction::key(game::kPingKeyFirst));
+        CHECK(edges.back().action == edges.front().action);
+        up = {edges.back().action.command, edges.back().down};
+    }
+    SUBCASE("a command tap releases on the following frame") {
+        const auto command = game::command_by_key_name("ping_wheel");
+        REQUIRE(command);
+        up = {*command, false};
+    }
+    CHECK(up.command == game::kPingKeyFirst);
+    CHECK_FALSE(up.down);
+    CHECK_FALSE(up.key.bound());
+    CHECK(gesture.release(116, up.cancelled) == Kind::Danger);
+    gesture.update({840, 430});
+    CHECK(gesture.release(400, up.cancelled) == Kind::Assist);
+}
+
+TEST_CASE("forced ping wheel releases cancel a pending tap or flick") {
+    game::KeyMap keys;
+    std::vector<game::KeyMap::Event> events;
+    keys.key_down({0x22}, events);
+    keys.release_all(events);
+    REQUIRE(events.size() == 2);
+    const auto& up = events.back();
+    REQUIRE(up.command == game::kPingKeyFirst);
+    CHECK_FALSE(up.down);
+    CHECK(up.cancelled);
+    app::PingGesture gesture{{800, 450}, 100};
+    CHECK_FALSE(gesture.release(116, up.cancelled));
+    gesture.update({840, 430});
+    CHECK_FALSE(gesture.release(400, up.cancelled));
 }
 
 TEST_CASE("a ping flick uses the press location regardless of wheel offset or hold duration") {

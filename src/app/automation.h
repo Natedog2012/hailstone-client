@@ -153,7 +153,8 @@ public:
     // False with an empty problem while required native add-ons await consent or scripts start; a nonempty
     // problem identifies refusal/failure. The login's package check separately handles missing installations.
     bool required_addons_ready(std::string* problem = nullptr) const;
-    // Avoid two independent input handlers when the server requires the original Beacon plugin.
+    // One set of commands and input handlers, even when the original Beacon plugin runs.
+    void set_beacon_command(std::function<void(std::string_view)> command);
     bool legacy_beacon_active() const;
     // The player's Retry for required add-ons that failed (NativePlugins/ScriptHost::retry_required_addons): the
     // number of plugins and scripts tried again.

@@ -683,9 +683,7 @@ public:
             [this](std::uint32_t id) { left_click_spawn(id); },
             [this](std::uint32_t id) { right_click_spawn(id); }, [this] { return actions_ui_.get(); }});
         player_commands_->add_to(automation_->hooks());
-        for (const auto* name : {"/beacon", "/ping", "/pings"})
-            automation_->hooks().add_command(plugin::Hooks::kClient, name,
-                [this](std::string_view args) { ping_command(args); }, plugin::kCapChat | plugin::kCapCommands);
+        automation_->set_beacon_command([this](std::string_view args) { ping_command(args); });
         // MQ's /beep: a sound only, as /echo writes only (beep_command).
         automation_->hooks().add_command(plugin::Hooks::kClient, "/beep", [this](std::string_view args) {
             beep_command(args);

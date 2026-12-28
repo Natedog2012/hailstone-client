@@ -178,7 +178,10 @@ bool GameConnection::other_deity_team(const game::Spawn& s) const {
 }
 
 void GameConnection::reset_social_for_zone() {
-    set_ping_channel({});
+    // The UCS session can span several zones. Keep the room, but discard old and in-flight
+    // pings until the client selects a channel from the new zone's roster.
+    addon_ucs_.pings.clear();
+    ping_paused_ = !ping_channel_.empty();
     social_.follow_id = 0;
     enhanced_follow_.reset();
     if (follow_generation_ != std::numeric_limits<std::uint64_t>::max()) ++follow_generation_;
@@ -2690,17 +2693,20 @@ void GameConnection::ignore_command(const std::string& args) {
 // independently, including when the player or another listener already holds the same room.
 void GameConnection::set_ping_channel(std::string_view channel) {
     if (!ucs_channel_ok(channel)) channel = {};
+    ping_paused_ = false;
     if (iequals(ping_channel_, channel)) return;
     ping_channel_ = channel;
     addon_ucs_.pings.clear();
 }
 
 std::string_view GameConnection::ping_status() const {
+    if (ping_paused_) return "offline";
     if (ping_channel_.empty()) return "idle";
     return ucs_status(ping_channel_);
 }
 
 std::string_view GameConnection::send_ping(std::string_view payload) {
+    if (ping_paused_) return "offline";
     if (ping_channel_.empty()) return "idle";
     return ucs_send(kPingTopic, payload, ping_channel_);
 }
@@ -2826,7 +2832,7 @@ void GameConnection::update_addon_ucs() {
             if (!route.joined_only && try_join(plugin::Hooks::ucs_channel_name(route.channel))) return;
         }
     }
-    if (!ping_channel_.empty()) try_join(ping_channel_);
+    if (!ping_paused_ && !ping_channel_.empty()) try_join(ping_channel_);
 }
 
 std::string_view GameConnection::ucs_send(std::string_view topic, std::string_view payload,
@@ -2890,7 +2896,7 @@ bool GameConnection::receive_addon_ucs(const ChatServerEvent& e) {
         ++addon_ucs_.received;
         // Bound work for a stalled consumer, even when the UCS session keeps draining.
         auto& inbox = addon_ucs_.pings;
-        if (topic == kPingTopic && iequals(e.channel, ping_channel_) && inbox.size() < 32 &&
+        if (!ping_paused_ && topic == kPingTopic && iequals(e.channel, ping_channel_) && inbox.size() < 32 &&
             (inbox.empty() || !iequals(inbox.back().sender, name) || inbox.back().payload != payload))
             inbox.push_back({std::string(name), std::string(payload)});
         if (options_.hooks) options_.hooks->ucs(name, topic, payload, e.channel);

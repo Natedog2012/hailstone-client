@@ -220,7 +220,8 @@ TEST_CASE("Beacon keys: quick chords, real wheel releases and keyboard capture")
     CHECK(events.front().down);
     CHECK(events.back().command == wheel);
     CHECK_FALSE(events.back().down);
-    CHECK(events.back().key.code == 0x22);
+    CHECK(events.front().key.code == 0x22);
+    CHECK_FALSE(events.back().cancelled);
     CHECK(actions.process_keys(input, false).empty());
     input.key_events = {{0x22, true, false}};
     REQUIRE(actions.process_keys(input, true).size() == 1);
@@ -229,7 +230,7 @@ TEST_CASE("Beacon keys: quick chords, real wheel releases and keyboard capture")
     REQUIRE(events.size() == 1);
     CHECK(events.front().command == wheel);
     CHECK_FALSE(events.front().down);
-    CHECK_FALSE(events.front().key.bound());
+    CHECK(events.front().cancelled);
 
     for (int i = 0; i < 6; ++i) {
         CAPTURE(i);

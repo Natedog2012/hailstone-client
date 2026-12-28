@@ -171,7 +171,7 @@ Group option_group(View section, View key, View value) {
         O::ShowBuffLimitUse, O::ShowSongTimer, O::ShowSongCounters, O::ShowSongLimitUse, O::LookSpring,
         O::MouseLook, O::MouseTurnZoom, O::MouseRightHanded, O::NewMailNotify, O::NewMailSound,
         O::TrackPets, O::TrackMercs, O::TrackAutoUpdate, O::InvWinLabels, O::ShowExtendedSpellData,
-        O::PingEnabled, O::PingMute, O::PingHideBar, O::PingRadius, O::PingRaid,
+        O::PingEnabled, O::PingMute, O::PingHideBar, O::PingRadius, // PingAudience opts into UCS and chat.
     };
     for (O id : allowed) {
         const auto& option = game::client_option_info(id);
@@ -180,7 +180,7 @@ Group option_group(View section, View key, View value) {
             !((option.ini_bool || option.text == game::ClientOptionInfo::Text::TrueFalse) &&
               one_of(lower(value), {"true", "false"}))) break;
         if (id == O::NewMailNotify || id == O::NewMailSound || id == O::PingEnabled || id == O::PingMute ||
-            id == O::PingHideBar || id == O::PingRadius || id == O::PingRaid) return Group::Alerts;
+            id == O::PingHideBar || id == O::PingRadius) return Group::Alerts;
         return Group::Game;
     }
     return Group::Count;

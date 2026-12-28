@@ -564,6 +564,10 @@ std::size_t Automation::retry_required_addons() {
     return plugins + impl_->scripts->retry_required_addons();
 }
 
+void Automation::set_beacon_command(std::function<void(std::string_view)> command) {
+    impl_->plugins->set_beacon_command(std::move(command));
+}
+
 bool Automation::legacy_beacon_active() const { return impl_->plugins && impl_->plugins->legacy_beacon_active(); }
 
 bool Automation::required_addons_ready(std::string* problem) const {
@@ -628,6 +632,7 @@ void Automation::answer_plugin_consent(std::optional<bool> allow) {
 void Automation::frame() {
     Impl& m = *impl_;
     m.sync_policy();
+    m.plugins->sync_beacon();
     ui::lua::set_consent_guard(m.plugins->consent().has_value()); // (the question's windows: lua_host.h)
     // Another Hailstone of a box set may answer the same question: its answer is taken from the file.
     const auto now = std::chrono::steady_clock::now();

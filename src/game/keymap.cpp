@@ -355,8 +355,7 @@ void KeyMap::key_up(std::uint8_t code, std::vector<Event>& out) {
         auto i = static_cast<std::size_t>(cmd);
         if (!state_[i]) continue;
         if (keys_[0][i].code != code && keys_[1][i].code != code) continue;
-        // A wheel fires only on a physical release. A synthetic release on focus loss cancels it.
-        out.push_back({cmd, false, is_ping_command(cmd) ? KeyCombo{code} : KeyCombo{}});
+        out.push_back({cmd, false});
         state_[i] = false;
     }
 }
@@ -364,7 +363,7 @@ void KeyMap::key_up(std::uint8_t code, std::vector<Event>& out) {
 void KeyMap::release_all(std::vector<Event>& out) {
     for (int cmd = 0; cmd < kKeySlots; ++cmd)
         if (state_[static_cast<std::size_t>(cmd)]) {
-            out.push_back({cmd, false});
+            out.push_back(Event::cancel(cmd));
             state_[static_cast<std::size_t>(cmd)] = false;
         }
 }

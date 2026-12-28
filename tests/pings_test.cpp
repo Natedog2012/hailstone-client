@@ -69,6 +69,27 @@ game::Spawn guard() {
 
 } // namespace
 
+TEST_CASE("pings stay local until the player selects an available audience") {
+    CHECK(audience(0, true, true) == Scope::Local);
+    CHECK(audience(1, false, true) == Scope::Local);
+    CHECK(audience(2, true, false) == Scope::Local);
+    CHECK(audience(3, true, true) == Scope::Local);
+    CHECK(audience(1, true, true) == Scope::Group);
+    CHECK(audience(2, true, true) == Scope::Raid);
+
+    Ping camp{Kind::Camp, Scope::Local, 5, 9, 0, {1, 2, 3}, "Kael"};
+    CHECK(encode(camp, 12).empty());
+    CHECK_FALSE(Party{}.receive("1 2 5 9 88 0 0 5 2.00 1.00 3.00"));
+    State state;
+    REQUIRE(state.apply(camp, 0, 1));
+    state.leave(Scope::Group);
+    state.leave(Scope::Raid);
+    CHECK(state.camp(Scope::Local).present(2));
+    camp.kind = Kind::Clear;
+    CHECK(state.apply(camp, 0, 3));
+    CHECK_FALSE(state.camp(Scope::Local).present(4));
+}
+
 TEST_CASE("pings use the raid leader channel for both audiences while raided") {
     Party p;
     CHECK(teamChannel(p.group, p.raid) == "BeaconRLyra");

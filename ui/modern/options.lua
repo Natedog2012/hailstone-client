@@ -1721,13 +1721,13 @@ local function keyBindings(pings)
   end
 end
 
-local pingAudiences = { "Group", "Raid" }
+local pingAudiences = { "Local", "Group", "Raid" }
 local function pingRadius(v) return v .. " px" end
 local function pingSettings()
-  check("ping_enabled", "Enable pings", "Show and send Beacon pings for this character.")
-  combo("ping_raid", "Send to", pingAudiences, "Choose your group or raid for outgoing pings.")
+  check("ping_enabled", "Enable pings", "Enable built-in Beacon pings for this character.")
+  combo("ping_audience", "Send to", pingAudiences, "Local keeps pings on your screen. Group and Raid use a UCS channel slot and send a [PING] chat line visible to everyone in that audience.")
   check("ping_mute", "Mute ping sounds", "Keep the visual markers without playing a sound.")
-  check("ping_hide_bar", "Hide quick controls", "Keep keyboard shortcuts available with the ping bar hidden.")
+  check("ping_hide_bar", "Hide quick controls", "Drag the grip to move the bar. Shortcuts also work while it is hidden.")
   slider("ping_radius", "Wheel radius", 64, 120, pingRadius, "Size of the ping wheel in pixels. The default is 82.")
 end
 

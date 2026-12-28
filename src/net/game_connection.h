@@ -3412,7 +3412,8 @@ public:
     struct PingMessage {
         std::string sender, payload;
     };
-    void set_ping_channel(std::string_view channel); // empty releases the native subscription
+    // Select again after zoning, even for the same team. Empty releases the native subscription.
+    void set_ping_channel(std::string_view channel);
     std::string_view ping_status() const;
     std::string_view send_ping(std::string_view payload); // empty on success, never retries a rejected send
     std::optional<PingMessage> poll_ping();
@@ -5039,6 +5040,7 @@ private:
     bool chat_server_refresh_requested_ = false;
     // The native listener has no plugin owner. Its selection survives a UCS reconnect, the inbox does not.
     std::string ping_channel_;
+    bool ping_paused_ = false; // retain membership until the new zone's roster confirms the audience
     struct AddonUcs {
         struct Room {
             enum class State { Joining, Managed, Leaving, Unavailable };

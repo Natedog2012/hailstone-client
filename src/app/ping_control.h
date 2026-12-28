@@ -30,7 +30,8 @@ struct PingGesture {
         moved |= direction >= 0;
     }
     bool visible(game::pings::Time now) const { return moved || now - start >= 180; }
-    std::optional<game::pings::Kind> release(game::pings::Time now) const {
+    std::optional<game::pings::Kind> release(game::pings::Time now, bool cancelled = false) const {
+        if (cancelled) return {};
         if (!visible(now)) return game::pings::Kind::Danger;
         if (direction < 0) return {};
         return static_cast<game::pings::Kind>(direction);
@@ -40,7 +41,7 @@ struct PingGesture {
 struct PingControl {
     game::pings::State state;
     std::uint32_t epoch{}, player{};
-    bool grouped{}, raided{};
+    bool grouped{}, raided{}, sharing{};
     std::string leader, feed, sender, notice;
     game::pings::Time feed_until{}, notice_until{};
     game::pings::Kind color{};
