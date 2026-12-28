@@ -318,6 +318,9 @@ void ClientApp::login_action(ui::LoginAction action) {
     case ui::LoginAction::AddonReviewPending:
     case ui::LoginAction::AddonDismissPending:
     case ui::LoginAction::AddonKeep:
+    case ui::LoginAction::AddonCfgAsk:
+    case ui::LoginAction::AddonCfgAdd:
+    case ui::LoginAction::AddonCfgNo:
     case ui::LoginAction::AddonRevoke:
     case ui::LoginAction::AddonAskAgain:
     case ui::LoginAction::AddonSuggestLook:

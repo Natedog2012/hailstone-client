@@ -1809,6 +1809,8 @@ private:
     void addons_login_action(ui::LoginAction action);
     // Deletes a hand-placed add-on the player asked to remove (app/client_app_addons.cpp).
     void remove_manual_row(const ui::AddonRowView& row);
+    void update_addon_cfg_ask(const std::vector<InstalledAddon>& installed, const std::string& profile);
+    void answer_addon_cfg(const std::string* place); // the place's key; null: the lines stay out
     // Find servers (app/client_app_server_index.cpp, docs/server-index.md): the view, from the add-on manager's
     // status as update_addons() has it, and its buttons.
     void update_server_index_view(const AddonsStatus& st);
@@ -2780,6 +2782,11 @@ private:
     bool addons_view_built_ = false;
     std::uint32_t addons_changes_ = 0;
     std::string addons_view_key_;
+    // The InGame.cfg question (app/addon_cfg.h): the add-on whose row's button asked for it ("" the one waiting, if
+    // any), and what the one shown was built for (its places are read from the disk only when that changes).
+    // addon_cfg_asked_: the add-on and lines the serial stands for, so one put away for later stays away.
+    std::string addon_cfg_wanted_, addon_cfg_key_, addon_cfg_profile_, addon_cfg_asked_;
+    std::uint32_t addon_cfg_serial_ = 0;
     std::set<std::string> addons_pending_notices_;
     std::set<std::string> addons_dismissed_notices_;
     std::vector<ServerAddon> server_addons_;

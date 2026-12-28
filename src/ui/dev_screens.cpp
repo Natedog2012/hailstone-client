@@ -491,6 +491,59 @@ LoginAction addon_pending_notice(const AddonsView& a, bool busy) {
     return action;
 }
 
+// The question about an add-on's InGame.cfg lines (docs/addons.md "InGame.cfg lines"), over the login screen.
+LoginAction addon_cfg_window(AddonsView& a, bool busy) {
+    static std::uint32_t closed = 0, shown = 0;
+    static std::string picked;
+    if (!a.cfg_ask || a.cfg_ask->serial == closed) return LoginAction::None;
+    const AddonCfgAskView& q = *a.cfg_ask;
+    const bool there = std::any_of(q.places.begin(), q.places.end(),
+                                   [&](const AddonCfgPlaceView& p) { return p.key == picked; });
+    if (shown != q.serial || !there) {
+        shown = q.serial;
+        picked.clear();
+        for (const auto& p : q.places)
+            if (picked.empty() && !p.has) picked = p.key;
+    }
+    LoginAction action = LoginAction::None;
+    const float em = ImGui::GetFontSize();
+    ImGui::SetNextWindowSize(ImVec2(em * 32.0f, 0.0f), ImGuiCond_Appearing);
+    bool open = true;
+    if (ImGui::Begin("InGame.cfg##hailstone_addon", &open, ImGuiWindowFlags_NoSavedSettings)) {
+        ImGui::TextWrapped("%s asks to add this to InGame.cfg, whose commands run as if you typed them each time a "
+                           "character enters the world:", q.name.c_str());
+        for (const auto& l : q.lines) ImGui::TextWrapped("    %s", l.c_str());
+        for (const auto& l : q.replaces) ImGui::TextWrapped("It replaces: %s", l.c_str());
+        ImGui::TextUnformatted("Add it for:");
+        std::string note;
+        if (ImGui::BeginChild("##places", ImVec2(0.0f, em * 9.0f), ImGuiChildFlags_Borders)) {
+            for (const auto& p : q.places) {
+                if (p.key == picked) note = p.file + (p.note.empty() ? "" : "\n" + p.note);
+                ImGui::PushID(p.key.c_str());
+                if (ImGui::RadioButton(p.label.c_str(), p.key == picked)) picked = p.key;
+                ImGui::PopID();
+            }
+        }
+        ImGui::EndChild();
+        if (!note.empty()) ImGui::TextWrapped("%s", note.c_str());
+        const bool can = std::any_of(q.places.begin(), q.places.end(),
+                                     [&](const AddonCfgPlaceView& p) { return p.key == picked && !p.has; });
+        ImGui::BeginDisabled(busy || a.moving);
+        ImGui::BeginDisabled(!can);
+        if (ImGui::Button("Add it")) {
+            a.choice = picked;
+            action = LoginAction::AddonCfgAdd;
+        }
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        if (ImGui::Button("Don't add it")) action = LoginAction::AddonCfgNo;
+        ImGui::EndDisabled();
+    }
+    ImGui::End();
+    if (!open) closed = q.serial;
+    return action;
+}
+
 // The add-on manager's window (docs/addons.md): a GitHub link, the install card of what it names, and every script
 // and plugin with what it can do. The server's own are listed with no button that removes or stops them.
 LoginAction addons_window(AddonsView& a, bool busy, bool* open, bool review_pending) {
@@ -738,6 +791,12 @@ LoginAction addons_window(AddonsView& a, bool busy, bool* open, bool review_pend
                         ImGui::SameLine();
                         if (ImGui::Button("Repository")) choose(r.name, LoginAction::AddonPage);
                     }
+                    if (!r.cfg_lines.empty()) {
+                        ImGui::SameLine();
+                        ImGui::BeginDisabled(busy || a.moving);
+                        if (ImGui::Button("Add to InGame.cfg...")) choose(r.name, LoginAction::AddonCfgAsk);
+                        ImGui::EndDisabled();
+                    }
                     ImGui::BeginDisabled(!r.can_remove || busy || a.moving);
                     if (pending_removal && ImGui::Button("Keep add-on")) choose(r.name, LoginAction::AddonKeep);
                     if (!removal || pending_removal) ImGui::SameLine();
@@ -745,9 +804,14 @@ LoginAction addons_window(AddonsView& a, bool busy, bool* open, bool review_pend
                     ImGui::EndDisabled();
                     if (ImGui::BeginPopup("##remove")) {
                         ImGui::Text("Remove %s? Its own files go; yours in its folder stay.", r.name.c_str());
+                        static bool take_lines = true;
+                        if (ImGui::IsWindowAppearing()) take_lines = true;
+                        for (const auto& f : r.cfg_files) ImGui::Text("Hailstone added a line of its to %s.", f.c_str());
+                        if (!r.cfg_files.empty()) ImGui::Checkbox("Take that out too", &take_lines);
                         ImGui::BeginDisabled(!r.can_remove || busy || a.moving);
                         if (ImGui::Button("Remove")) {
                             choose(r.name, LoginAction::AddonRemove);
+                            a.choice_on = take_lines && !r.cfg_files.empty();
                             ImGui::CloseCurrentPopup();
                         }
                         ImGui::EndDisabled();
@@ -1402,6 +1466,7 @@ LoginAction login_screen(LoginView& view) {
         if (LoginAction a = addons_window(view.addons, view.busy, &view.addons.open, review_addons);
             a != LoginAction::None)
             action = a;
+    if (LoginAction a = addon_cfg_window(view.addons, view.busy); a != LoginAction::None) action = a;
     if (view.server_index.open)
         if (LoginAction a = server_index_window(view.server_index, view.busy, &view.server_index.open);
             a != LoginAction::None)

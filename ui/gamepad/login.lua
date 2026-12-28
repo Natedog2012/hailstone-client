@@ -2203,16 +2203,29 @@ local function addonActions(r, back)
     disabled = not r.canRemove,
     fn = function()
       st.confirm = { "Remove " .. r.name .. "? Its own files go; yours in its folder stay.", function()
-        API.pregame.LoginDo("addonRemove", r.name)
+        API.pregame.LoginDo("addonRemove", r.name, #(r.cfgFiles or {}) > 0)
       end }
     end,
   }
+  -- (Remove takes the InGame.cfg lines Hailstone added for it out too; the second one leaves them)
+  local keepLines
+  if #(r.cfgFiles or {}) > 0 then
+    local files = table.concat(r.cfgFiles, ", ")
+    remove.sub = "Its own files go, and its line in " .. files
+    keepLines = { label = "Remove, but keep its InGame.cfg line", sub = "It stays in " .. files,
+      disabled = not r.canRemove, fn = function()
+        st.confirm = { "Remove " .. r.name .. "? Its line stays in " .. files .. ".", function()
+          API.pregame.LoginDo("addonRemove", r.name, false)
+        end, wrap = true }
+      end }
+  end
   if removal then
     if not r.removalKept then
       items[#items + 1] = { label = "Keep add-on", disabled = not r.canRemove,
         fn = function() API.pregame.LoginDo("addonKeep", r.name) end }
     end
     items[#items + 1] = remove
+    if keepLines then items[#items + 1] = keepLines end
   end
   if r.group == "manual" and r.canRemove then
     items[#items + 1] = { label = "Remove", sub = "It is deleted for good",
@@ -2245,7 +2258,14 @@ local function addonActions(r, back)
     if r.page ~= "" then
       items[#items + 1] = { label = "Open its repository", sub = r.page, fn = function() API.pregame.LoginDo("addonPage", r.name) end }
     end
-    if not removal then items[#items + 1] = remove end
+    if #(r.cfgLines or {}) > 0 then
+      items[#items + 1] = { label = "Add to InGame.cfg...", sub = table.concat(r.cfgLines, ", "),
+        fn = function() API.pregame.LoginDo("addonCfgAsk", r.name) end }
+    end
+    if not removal then
+      items[#items + 1] = remove
+      if keepLines then items[#items + 1] = keepLines end
+    end
   end
   -- the server's compiled plugin: the player's word on it (docs/plugins.md "The server's compiled plugins ask first")
   if r.consent == "allowed" then
@@ -2269,6 +2289,27 @@ local function addonActions(r, back)
     st.pick.notice = { text = (r.removalKept and "Kept installed. Removal requested by " or "Removal requested by ")
       .. r.source .. ". " .. r.removalReason, lines = 5 }
   end
+end
+
+-- The question about an add-on's InGame.cfg lines (view.addons.cfgAsk, docs/addons.md "InGame.cfg lines"): the places
+-- they can go as a list, the lines above it. B puts it away until the next start.
+local function openCfgAsk(q)
+  local lines = table.concat(q.lines, ", ")
+  local items = {}
+  for _, p in ipairs(q.places) do
+    local add = function() API.pregame.LoginDo("addonCfgAdd", p.key) end
+    items[#items + 1] = { label = p.label, sub = p.note ~= "" and p.note or p.file, disabled = p.has,
+      fn = p.note == "" and add or function()
+        st.confirm = { "Add " .. lines .. " to " .. p.file .. "? " .. p.note, add, "Add it", wrap = true }
+      end }
+  end
+  items[#items + 1] = { label = "Don't add it", sub = "You are not asked again; its row in Add-ons can add it later",
+    fn = function() API.pregame.LoginDo("addonCfgNo") end }
+  openPick("Add to InGame.cfg?", items, F.last)
+  local text = q.name .. " asks to add this to InGame.cfg, whose commands run as if you typed them each time a "
+    .. "character enters the world: " .. lines
+  if #q.replaces > 0 then text = text .. "  (it replaces " .. table.concat(q.replaces, ", ") .. ")" end
+  st.pick.notice = { text = text, lines = 12 }
 end
 
 -- An add-on's install card (view.addons.offer): the add-ons page's, and Find servers' for a listing's add-ons.
@@ -2761,6 +2802,14 @@ ui.window(NAME, function()
   if v.addons.open and st.page ~= "addons" then st.page = "addons"
   elseif not v.addons.open and st.page == "addons" then st.page = "more" end
   if v.busy then st.edit, st.pick = nil, nil end -- (nothing can change while the server answers)
+
+  -- an add-on's InGame.cfg lines: asked once nothing else is open
+  local ask = v.addons.cfgAsk
+  if ask and ask.serial ~= st.cfgAsked and not v.busy and not v.addons.moving and not st.edit and not st.pick
+      and not st.confirm then
+    st.cfgAsked = ask.serial
+    openCfgAsk(ask)
+  end
 
   -- (a question keeps the page's size: it is drawn over it)
   local key = st.edit and "edit" or st.pick and "pick" or st.page

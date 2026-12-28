@@ -164,6 +164,24 @@ struct AddonRowView {
     bool enabled = false;    // the player's activation choice, separate from automatic updates
     bool switchable = false;   // the Enabled switch can be used (an installed add-on, a manual one; not a server's)
     bool required_here = false; // the picked server requires this add-on: warn before switching it off
+    std::vector<std::string> cfg_lines; // the InGame.cfg lines it asks for (AddonCfgAsk asks where to add them)
+    std::vector<std::string> cfg_files; // the files Hailstone added a line of it to (AddonRemove can take it out)
+};
+// The question about an add-on's InGame.cfg lines (app/addon_cfg.h, docs/addons.md "InGame.cfg lines"): after its
+// install, when an update asks for another line, or when the player pressed its row's button (AddonCfgAsk).
+struct AddonCfgPlaceView {
+    std::string key;   // what AddonCfgAdd's addons.choice names: "all", "server", "character:<world>/<name>"
+    std::string label; // "Every character", "Every character on Alpha", "Bob (World One)"
+    std::string file;  // the file, relative to the data folder
+    std::string note;  // what to know before choosing it ("" nothing)
+    bool has = false;  // the lines run there already: nothing to add
+};
+struct AddonCfgAskView {
+    std::uint32_t serial = 0; // another question has another one: a screen the player closed shows the next
+    std::string name, title;  // the add-on
+    std::vector<std::string> lines;    // shown whole: they run as the player's own typed lines
+    std::vector<std::string> replaces; // lines an earlier version added, which adding these takes out
+    std::vector<AddonCfgPlaceView> places;
 };
 // The key a row answers to in LoginDo (addonEnabled and the other add-on actions): its name, or for a manual row
 // "manual:<kind>:<name>", since a manual script and a plugin may share a name.
@@ -201,12 +219,14 @@ struct AddonsView {
     std::string pending_notice; // non-modal login notice, empty when there is nothing to show
     StatusLine status;
     std::optional<AddonOfferView> offer;
+    std::optional<AddonCfgAskView> cfg_ask;
     std::vector<AddonRowView> rows; // installed, then by hand, then the server's
     std::string server;             // the picked server's name ("" none picked)
     std::vector<AddonSuggestionView> suggestions; // the picked server's suggested add-ons the player does not have
     std::string choice;             // the row an action is for (its name); a suggestion's or store item's source
     bool choice_on = false;         // AddonAuto: on or off; AddonBrowse: fetch the list again; AddonInstall: an
-                                    // older version than the installed one is meant
+                                    // older version than the installed one is meant; AddonRemove: the InGame.cfg
+                                    // lines Hailstone added for it go too
     // The store: every add-on the add-on index lists (AddonBrowse fetches their manifests).
     bool browsing = false;          // being fetched
     bool browsed = false;           // fetched this run (store_error: why it is empty)
@@ -438,6 +458,8 @@ struct LoginView {
 // addons.choice, AddonAskAgain forgets the answer so that the next visit asks (plugin/consent.h). The AddonSuggest*
 // actions are for the suggestion whose source is addons.choice: Look opens its install card, Later puts it away for
 // this run, Never for good on this server. AddonBrowse fetches the store's list (again with choice_on);
+// AddonCfgAsk asks where the installed add-on addons.choice's InGame.cfg lines go, AddonCfgAdd adds those of
+// addons.cfg_ask at the place addons.choice, AddonCfgNo leaves them out and does not ask again.
 // AddonStoreLook opens the install card of the store item whose source is addons.choice; AddonStart starts the
 // installed tool addons.choice. ResumeToken asks the app to consume its returned ticket for this endpoint.
 // The ServerIndex* actions are Find servers' (ServerIndexView), for the listing server_index.choice: Add saves it as
@@ -455,7 +477,7 @@ enum class LoginAction {
     AddonCheck,
     AddonRevoke, AddonAskAgain, AddonSuggestLook, AddonSuggestLater, AddonSuggestNever, AddonBrowse, AddonStoreLook,
     AddonStart, ResumeToken, AddonEnabled,
-    AddonReviewPending, AddonDismissPending, AddonKeep,
+    AddonReviewPending, AddonDismissPending, AddonKeep, AddonCfgAsk, AddonCfgAdd, AddonCfgNo,
     ServerIndexAdd, ServerIndexMove, ServerIndexAddon, ServerIndexAddonAll, ServerIndexOpen, ServerIndexRefresh,
     BoxSetsChanged, BoxPlay, BoxCopy, BoxCopyUndo, BoxPasswords, BoxAccountNew,
     BoxMqPick, BoxMqImport

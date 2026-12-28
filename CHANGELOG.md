@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- An add-on can ask for a line in `InGame.cfg`, such as `/mono e3`, once you install it. Hailstone shows the line and asks where to add it: for every character, the picked server or one character, or not at all. It adds nothing that is there already. **Add to InGame.cfg...** in My add-ons asks again later, and Remove offers to take the line out. Add-on authors: the manifest's `ingame` record (`make_addon.py --ingame`).
 - The Box Set window in the world starts characters from any set while those of another set still run. It used to refuse with "The set ... still runs from this window".
 - The Box Set window in the world has a **Box** checkbox for each character on **Start characters**: ticked, the character starts as a box, with no window. It starts from the set's own choice and is not saved. In the Gamepad interface, RT changes it.
 - Box sets can be imported from MacroQuest's AutoLogin: **Import from MQ autologin...** under **More...** on the Box set screen reads MacroQuest's `config/login.db`, asks for its master password if it has one, and makes a box set of each profile group you pick, with the accounts' passwords in your system's keyring. A set name you already use gets `-imported`, which the next import replaces. Passwords you saved in Hailstone yourself are kept. The Box set screen now also opens on a server without saved accounts.

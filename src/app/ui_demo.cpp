@@ -462,6 +462,9 @@ void UiDemo::draw(const DemoFrameInput& in) {
         case ui::LoginAction::AddonStart:
         case ui::LoginAction::AddonEnabled:
         case ui::LoginAction::AddonKeep:
+        case ui::LoginAction::AddonCfgAsk:
+        case ui::LoginAction::AddonCfgAdd:
+        case ui::LoginAction::AddonCfgNo:
             login_.status = {"Demo: add-ons are not installed here.", false};
             break;
         case ui::LoginAction::ServerIndexAdd:

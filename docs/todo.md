@@ -127,6 +127,8 @@ Server-dependent systems stock EQEmu never sends keep their live checks open pas
 - [ ] **Letting a required add-on run above `player_caps`** (asked for in PR #93).
   - Needs a load-time check that its files are the ones a signed manifest named.
   - The client keeps neither the signed manifest nor per-file signed hashes, so naming a repository grants no capabilities for now.
+- [x] An add-on can ask for `InGame.cfg` lines, with the player's yes and choice of place (docs/addons.md "InGame.cfg lines").
+  - [ ] Try it live with an E3 release whose manifest has `ingame /mono e3`: the question, the line, E3 starting at world entry.
 - [x] Minimum versions on required add-ons (`required = owner/repo:1.0.0-preview.4`, SemVer order, highest minimum wins, malformed = invalid policy). From fryguy503's PR #93.
 - [x] **Decided at the zone-in by its own rules.**
   - The cached copy only informs the login screen.

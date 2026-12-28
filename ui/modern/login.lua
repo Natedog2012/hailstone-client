@@ -33,6 +33,7 @@ local T = P.T
 local C = T.color
 local NAME_FONT = T.font[LS.values.nameFont] or T.font.large
 local LINE_FONT = T.font[LS.values.lineFont] or T.font.normal
+local addonCfg = dofile("lib/addon_cfg.lua") -- the question about an add-on's InGame.cfg lines (view.addons.cfgAsk)
 local addons = dofile("lib/addons_screen.lua") -- the add-on manager's card (view.addons)
 
 local ENTER = ui.InputTextFlags.EnterReturnsTrue
@@ -2337,6 +2338,7 @@ local CARDS = {
   addons = { key = "login.addons", draw = addonsCard, w = 940 },
   notes = { key = "login.notes", draw = notesCard, w = 560 },
 }
+local ADDON_CFG = { key = "login.addon-cfg", draw = addonCfg.Card, w = 480 }
 local BAR_OPTS = { padX = 12, padY = 8, alpha = 0.82 }
 local ADDON_NOTICE_OPTS = { padX = 12, padY = 8, noFocusOnAppearing = true }
 
@@ -2451,7 +2453,15 @@ ui.window("Login", function()
   if st.panel == "notes" and #view.about.notes == 0 then st.panel = nil end
   -- Escape closes the card on top (not while a field has the keyboard)
   local io = ui.GetIO()
-  if st.panel and not io.typing and ui.IsKeyPressed(ui.Key.Escape) then st.panel = nil end
+  local asksCfg = addonCfg.Wanted(view)
+  if (asksCfg or st.panel) and not io.typing and ui.IsKeyPressed(ui.Key.Escape) then
+    if asksCfg then
+      addonCfg.Close(view)
+      asksCfg = false
+    else
+      st.panel = nil
+    end
+  end
 
   local s = P.Scale()
   local _, lh = ui.CalcTextSize("Ag")
@@ -2475,7 +2485,8 @@ ui.window("Login", function()
   -- a little of its width for that); a narrower screen shows the add-ons or the panel in the card's place. When the
   -- card stands at the left (view.sceneSide: a character is picked and its scene shows, can come, or waits for its
   -- first login) the panel stands beside it, as in the mockup; otherwise the cards are centred as before.
-  local panel = view.addons.open and CARDS.addons or CARDS[st.panel]
+  -- (the question about an add-on's InGame.cfg lines takes the panel's place until it is answered or put away)
+  local panel = asksCfg and ADDON_CFG or view.addons.open and CARDS.addons or CARDS[st.panel]
   local maxH = function(y) return math.max(1, io.height - margin - y) end
   -- The sign-in card's width when at the left, and whether it stands there: not during the first-start setup, and
   -- only when the free place beside it exists.

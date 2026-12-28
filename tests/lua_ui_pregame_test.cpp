@@ -1108,6 +1108,38 @@ TEST_CASE("hs.LoginScreen: the add-on manager's view and its actions (docs/addon
     CHECK(v.addons.choice_on);
     v.addons.offer->older = false;
 
+    // The InGame.cfg question: only while it is there, only at a place it names that lacks the lines.
+    CHECK(ui("return hs.LoginScreen().addons.cfgAsk") == "nil");
+    CHECK(ui("return hs.LoginDo('addonCfgAdd', 'all')") == "false");
+    CHECK(ui("return hs.LoginDo('addonCfgNo')") == "false");
+    CHECK(ui("return hs.LoginDo('addonCfgAsk', 'autoloot')") == "false"); // it asks for no lines
+    v.addons.rows[0].cfg_lines = {"/lua run autoloot"};
+    v.addons.rows[0].cfg_files = {"cfg/InGame.cfg"};
+    CHECK(ui("local r = hs.LoginScreen().addons.rows[1] return r.cfgLines[1] .. ' ' .. r.cfgFiles[1]") ==
+          "/lua run autoloot cfg/InGame.cfg");
+    CHECK(ui("return hs.LoginDo('addonCfgAsk', 'autoloot')") == "true");
+    CHECK(ui.host.login_action == static_cast<int>(A::AddonCfgAsk));
+    CHECK(v.addons.choice == "autoloot");
+    ui::AddonCfgAskView ask;
+    ask.serial = 3;
+    ask.name = "autoloot";
+    ask.lines = {"/lua run autoloot"};
+    ask.places = {{"all", "Every character", "cfg/InGame.cfg", "Already there.", true},
+                  {"server", "Every character on Alpha", "servers/alpha/cfg/InGame.cfg", "", false}};
+    v.addons.cfg_ask = ask;
+    CHECK(ui("local q = hs.LoginScreen().addons.cfgAsk return q.serial .. q.lines[1] .. q.places[2].file .. "
+             "tostring(q.places[1].has)") == "3/lua run autolootservers/alpha/cfg/InGame.cfgtrue");
+    CHECK(ui("return hs.LoginDo('addonCfgAdd', 'all')") == "false");
+    CHECK(ui("return hs.LoginDo('addonCfgAdd', 'elsewhere')") == "false");
+    CHECK(ui("return hs.LoginDo('addonCfgAdd', 'server')") == "true");
+    CHECK(ui.host.login_action == static_cast<int>(A::AddonCfgAdd));
+    CHECK(v.addons.choice == "server");
+    CHECK(ui("return hs.LoginDo('addonCfgNo')") == "true");
+    CHECK(ui.host.login_action == static_cast<int>(A::AddonCfgNo));
+    v.addons.cfg_ask.reset();
+    CHECK(ui("return hs.LoginDo('addonRemove', 'autoloot', true)") == "true");
+    CHECK(v.addons.choice_on); // its lines go too
+
     // A row's actions are for that row; the server's own cannot be removed, updated or switched.
     CHECK(ui("return hs.LoginDo('addonUpdate', 'autoloot')") == "true");
     CHECK(ui.host.login_action == static_cast<int>(A::AddonUpdate));

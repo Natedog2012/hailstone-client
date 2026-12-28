@@ -312,6 +312,28 @@ void emit_addons(Out& o, const ui::AddonsView& a) {
         o.boolean("neededByServer", of.needed_by_server);
         o.close("offer");
     }
+    if (a.cfg_ask) {
+        const ui::AddonCfgAskView& q = *a.cfg_ask;
+        o.table();
+        o.integer("serial", static_cast<lua_Integer>(q.serial));
+        o.str("name", q.name);
+        o.str("title", q.title);
+        emit_strings(o, "lines", q.lines);
+        emit_strings(o, "replaces", q.replaces);
+        o.table();
+        for (std::size_t i = 0; i < q.places.size(); ++i) {
+            const ui::AddonCfgPlaceView& p = q.places[i];
+            o.table();
+            o.str("key", p.key);
+            o.str("label", p.label);
+            o.str("file", p.file);
+            o.str("note", p.note);
+            o.boolean("has", p.has);
+            o.close(i);
+        }
+        o.close("places");
+        o.close("cfgAsk");
+    }
     o.table();
     for (std::size_t i = 0; i < a.rows.size(); ++i) {
         const ui::AddonRowView& r = a.rows[i];
@@ -347,6 +369,8 @@ void emit_addons(Out& o, const ui::AddonsView& a) {
         o.boolean("canUpdate", r.can_update);
         o.boolean("canRemove", r.can_remove);
         o.str("removeWarning", r.remove_warning);
+        emit_strings(o, "cfgLines", r.cfg_lines);
+        emit_strings(o, "cfgFiles", r.cfg_files);
         o.boolean("canStart", r.can_start);
         o.str("folder", r.folder);
         o.close(i);
@@ -733,11 +757,15 @@ void emit_login(Out& o, const ui::LoginView& v) {
 //     with neededByServer, the server Find servers added, which requires it), hostFirst (a hosted add-on's host,
 //     whose card addonInstall opens first and then this one again; "" none), bundled (a plugin's code of its own
 //     besides its library, a sentence; "" none)},
+//     cfgAsk (nil: nothing to ask; docs/addons.md "InGame.cfg lines") {serial (another question, another number), name,
+//     title, lines (the commands, to be shown whole), replaces (lines adding these takes out), places {key (for
+//     LoginDo "addonCfgAdd"), label, file, note ("" none), has (they run there already)}},
 //     rows {name, title ("" none), kind ("script"/"plugin"/"tool"/"upscaler"), group ("installed", "manual", "server"), version, source, page, author,
 //     description, state, stateText, newVersion, removalReason ("" when absent), removalKept (the player kept this
 //     add-on on this request), caps, strongCaps, needs (a sentence each), notes ("" none: the release notes' link,
 //     hs.LoginDo "addonNotes"), newCaps, modified, note, autoUpdate, signed, canUpdate,
-//     canRemove, removeWarning (a manual add-on's Remove question: what goes; "" else), canStart (an installed tool: hs.LoginDo "addonStart"), folder, consent (the server's compiled plugins: "allowed", "denied", "unasked"; else "")},
+//     canRemove, removeWarning (a manual add-on's Remove question: what goes; "" else), cfgLines (InGame.cfg lines it asks for),
+//     cfgFiles (the files Hailstone added them to), canStart (an installed tool: hs.LoginDo "addonStart"), folder, consent (the server's compiled plugins: "allowed", "denied", "unasked"; else "")},
 //     store {name, title, source ("owner/repo", the key hs.LoginDo "addonNotes" and "addonStoreLook" name), kind, version,
 //     author, description, worlds ("" for any server), state ("install", "update", "installed", "manual", "unavailable"),
 //     installedVersion, problem, caps, strongCaps, needs (a sentence each), minClient ("" none), notes ("" none),
@@ -1202,6 +1230,9 @@ bool box_do(lua_State* L, ui::LoginView& v, std::string_view what, std::optional
 //                      "addonCancel" drops it
 //   "addonUpdate", n   update add-on n now (approves what it asks for more; overwrites the player's changes)
 //   "addonRemove", n   remove add-on n (ask first): an installed one's name, or "manual:<kind>:<name>" for one in the player's own folders (deleted for good); never the server's
+//                      an installed one: then true takes the InGame.cfg lines Hailstone added for it (cfgFiles) out too
+//   "addonCfgAsk", n   ask where add-on n's InGame.cfg lines go (its cfgLines): addons.cfgAsk is then there
+//   "addonCfgAdd", key  add addons.cfgAsk's lines at the place key; "addonCfgNo": leave them out, and do not ask again
 //   "addonAuto", n, on  auto-update for add-on n
 //   "addonFolder", n   open row n's folder; "addonPage" [, n]: its page (none: the offer's)
 //   "addonNotes" [, key]  its release notes (a link; none: the offer's; a row's name, or a store item's source)
@@ -1264,7 +1295,8 @@ int LoginDo(lua_State* L) {
                                                              "addonSuggestLook",
                                                              "addonSuggestLater", "addonSuggestNever",
                                                              "addonBrowse",  "addonStoreLook", "addonStart", "addonEnabled",
-                                                             "addonReviewPending", "addonDismissPending", "addonKeep"};
+                                                             "addonReviewPending", "addonDismissPending", "addonKeep",
+                                                             "addonCfgAsk", "addonCfgAdd", "addonCfgNo"};
         if (std::find(std::begin(kAddonActions), std::end(kAddonActions), what) == std::end(kAddonActions))
             return luaL_error(L, "hs.LoginDo: no action %s", lua_tostring(L, 1));
         if (what != "addonBrowse") luaL_optstring(L, 2, ""); // (addonBrowse's is a flag: any value)
@@ -1304,7 +1336,21 @@ int LoginDo(lua_State* L) {
         } else if (what == "addonRemove") {
             ok = row && row->can_remove && !v.busy && !a.moving &&
                  (row->group == "installed" || (row->group == "manual" && name == addon_row_key(*row)));
-            if (ok) action = A::AddonRemove;
+            if (ok) {
+                a.choice_on = lua_toboolean(L, 3) != 0;
+                action = A::AddonRemove;
+            }
+        } else if (what == "addonCfgAsk") {
+            ok = row && row->group == "installed" && !row->cfg_lines.empty() && !v.busy && !a.moving;
+            if (ok) action = A::AddonCfgAsk;
+        } else if (what == "addonCfgAdd") {
+            ok = a.cfg_ask && !v.busy && !a.moving &&
+                 std::any_of(a.cfg_ask->places.begin(), a.cfg_ask->places.end(),
+                             [&](const ui::AddonCfgPlaceView& p) { return p.key == name && !p.has; });
+            if (ok) action = A::AddonCfgAdd;
+        } else if (what == "addonCfgNo") {
+            ok = a.cfg_ask && !v.busy && !a.moving;
+            if (ok) action = A::AddonCfgNo;
         } else if (what == "addonEnabled") {
             ok = row && row->switchable && !v.busy && !a.moving && lua_type(L, 3) == LUA_TBOOLEAN;
             if (ok) {

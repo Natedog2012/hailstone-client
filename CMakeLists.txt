@@ -679,6 +679,7 @@ add_library(hailstone_engine STATIC
   src/app/addon_dependency_gate.cpp
   src/app/addon_fetch.cpp
   src/app/addon_hosted.cpp
+  src/app/addon_cfg.cpp
   src/app/addon_install.cpp
   src/app/addon_manager.cpp
   src/app/addon_manual_remove.cpp
@@ -2481,6 +2482,7 @@ if(HAILSTONE_BUILD_TESTS)
     tests/leaf_sheets_test.cpp
     tests/addon_tool_test.cpp
     tests/addon_upscaler_test.cpp
+    tests/addon_cfg_test.cpp
     tests/addon_hosted_test.cpp
     tests/addon_switch_test.cpp
     tests/addon_manual_remove_test.cpp
