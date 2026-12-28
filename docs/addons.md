@@ -1163,9 +1163,9 @@ Not checked yet:
 - **macOS.** No plugin add-on has been installed there.
 - **Hosted add-ons live.** E3 was installed on Windows and ran in HSMono. Updating and removing a hosted add-on are
   checked on disk only, with made-up assemblies.
-- **InGame.cfg lines live.** E3 was installed on Windows, the login screen asked where its line goes, and **Every
-  character** put it in `cfg/InGame.cfg`. The world entry seen after that ran a server's own `InGame.cfg` instead, so
-  the added line has not been seen running. A line for one server or one character, an update that changes the line, and
-  Remove taking it out are checked on disk in tests only.
+- **InGame.cfg lines live.** E3 was installed on Windows, the login screen asked where its line goes, and adding it
+  for every character and for one character both worked. The world entry in the log ran a server's own `InGame.cfg`
+  instead, so an added line has not been seen running. A line for one server, an update that changes the line, and Remove
+  taking it out are checked on disk in tests only.
 - **Dependencies live.** The records, the cards one after another and the waiting are checked in memory and with the
   test hosts; no add-on with a `requires` has been released or installed from GitHub yet.
