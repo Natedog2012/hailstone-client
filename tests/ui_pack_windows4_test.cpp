@@ -2027,6 +2027,10 @@ TEST_CASE("UI packs: Options changes the Find trail style, Tab targeting and res
                 end
                 ui.SliderInt = function(label, value, low, high, fmt)
                     local newValue, changed = slider(label, value, low, high, fmt)
+                    if label == "##group_indicator_height" or label == "##group_indicator_inset" then
+                        local x0, y0, x1, y1 = ui.GetItemRect()
+                        widgets[label] = { x1 - 3, (y0 + y1) / 2 }
+                    end
                     if label == "##ui_refresh_fps" then
                         local x0, y0, x1, y1 = ui.GetItemRect()
                         widgets["refresh minimum"] = { x0 + 3, (y0 + y1) / 2 }
@@ -2057,6 +2061,7 @@ TEST_CASE("UI packs: Options changes the Find trail style, Tab targeting and res
                 end
                 ui.Checkbox = function(label, ...)
                     local value, changed = checkbox(label, ...)
+                    if label:match("^##group_indicator") then record(label) end
                     if label == "##show_invis_undead" then record("Bracket Invis vs. Undead")
                     elseif label == "##streamer_mode" then record("Stream window")
                     elseif label == "##streamer_vitals" then record("Stream vitals")
@@ -2236,6 +2241,26 @@ TEST_CASE("UI packs: Options changes the Find trail style, Tab targeting and res
                 click(point("refresh uncapped"));
                 CHECK(settings.at("ui_refresh_fps") == 0);
                 REQUIRE(luaL_dostring(L, "assert(refreshText == 'Uncapped')") == LUA_OK);
+                settings["group_indicators"] = 0;
+                settings["group_indicator_numbers"] = 1;
+                settings["group_indicator_compact"] = 0;
+                settings["group_indicator_height"] = 4;
+                settings["group_indicator_inset"] = 10;
+                REQUIRE(luaL_dostring(L, "optionSearch = 'offscreen group indicators'") == LUA_OK);
+                s.frames(3);
+                CHECK_FALSE(changes.contains("group_indicators"));
+                click(point("##group_indicators"));
+                CHECK(settings.at("group_indicators") == 1);
+                click(point("##group_indicator_numbers"));
+                click(point("##group_indicator_compact"));
+                click(point("##group_indicator_height"));
+                click(point("##group_indicator_inset"));
+                CHECK(settings.at("group_indicator_numbers") == 0);
+                CHECK(settings.at("group_indicator_compact") == 1);
+                CHECK(settings.at("group_indicator_height") == 30);
+                CHECK(settings.at("group_indicator_inset") == 80);
+                click(point("##group_indicators"));
+                CHECK(changes["group_indicators"] == std::vector<int>{1, 0});
             } else {
                 ImGui::GetIO().AddMouseWheelEvent(0, 10);
                 s.frames(3);

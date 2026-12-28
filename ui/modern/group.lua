@@ -25,7 +25,7 @@ for i = 1, 5 do
   SLOTS[i] = {
     gauge = "Gauge" .. i, hit = "##Gauge" .. i, hp = "group.hp" .. i, mana = "group.mana" .. i,
     endurance = "group.end" .. i, pet = "group.pet" .. i, petGauge = "PetGauge" .. i,
-    details = "Hailstone_PartyMember" .. i, prefix = "group." .. i,
+    details = "Hailstone_PartyMember" .. i, pin = "Hailstone_GroupPin" .. i, prefix = "group." .. i,
     m = { i = i, hpText = { font = T.font.tiny }, manaText = { font = T.font.tiny },
       enduranceText = { font = T.font.tiny }, petText = { font = T.font.tiny } },
     tint = { 0, 0, 0, 1 }, color = { 0, 0, 0, 1 },
@@ -67,6 +67,8 @@ local function member(i)
     m.color = c
   end
   m.roles = roles.Mask(WINDOW, i)
+  local _, pinned = API.windows.ChildState(WINDOW, slot.pin)
+  m.pinned = pinned -- nil when off, false for an unpinned member
   return m
 end
 
@@ -252,7 +254,8 @@ local function customSize(cfg, s)
     local hpBar = layout and layout.rects.health
     local header = m and (UF.NameText(cfg, m.name, hpBar) or
       UF.HeaderStatus(cfg, m.status, hpBar) or (cfg.showRoles ~= false and m.roles ~= 0) or
-      (cfg.showLevel and m.level) or (cfg.showClass and m.class) or readouts or cfg.slotNumbers) and 18 or 0
+      (cfg.showLevel and m.level) or (cfg.showClass and m.class) or readouts or cfg.slotNumbers
+      or m.pinned ~= nil) and 18 or 0
     local petName = layout and layout.rects.pet and cfg.petName and m.petName or nil
     local height = layout and math.max(22, 2 * padding + header + layout.height + (petName and 15 or 0)) or 24
     heights[row] = math.max(heights[row] or 0, height)
@@ -359,6 +362,20 @@ local function drawButtons(x, cy, w, s)
   end
 end
 
+-- The card owns one hit box so dragging still moves the whole frame. Partition its header before
+-- handling a double click or a member / pet click. Sorted cards retain the original gauge index.
+local function pinButton(m, right, top, s, hovered, clicked, alpha)
+  if m.pinned == nil then return false end
+  local hot = hovered and ui.IsMouseHoveringRect(right - 20 * s, top, right, top + 18 * s)
+  local color = hot and C.text or m.pinned and C.accent or C.muted
+  roles.Pin(right - 17 * s, top + 2 * s, 14 * s, m.pinned, color, alpha)
+  if hot then
+    ui.SetTooltip(m.pinned and "Hide offscreen arrow" or "Show offscreen arrow")
+    if clicked then API.windows.ClickChild(WINDOW, SLOTS[m.i].pin, "left") end
+  end
+  return hot
+end
+
 local customUnit = {}
 local function drawCustomCard(cfg, card, x, y, w, s)
   local m, h = card.member, card.height * s
@@ -383,8 +400,6 @@ local function drawCustomCard(cfg, card, x, y, w, s)
     if hovered and not ui.GetIO().alt and ui.IsMouseClicked(ui.Mouse.Right) then
       if API.windows.ClickChild(window, slot.gauge, "right") then T.TakeRightClick() end
     end
-    -- a double click on a member a box plays attaches to it (the first click targeted them)
-    if hovered and not own and ui.IsMouseDoubleClicked(ui.Mouse.Left) then BL.AttachTo(m.name) end
   end
 
   local fade = m.faded and cfg.rangeOpacity / 100 or 1
@@ -405,10 +420,13 @@ local function drawCustomCard(cfg, card, x, y, w, s)
 
   local pad = frame.cardPad * s
   local sx, sw = x + pad, w - 2 * pad
+  if pinButton(m, sx + sw, y + pad, s, hovered, clicked, alpha) then hovered, clicked = false, false end
+  if hovered and not own and ui.IsMouseDoubleClicked(ui.Mouse.Left) then BL.AttachTo(m.name) end
   local roleHovered = false
   local name = cfg.slotNumbers and m.i > 0 and (m.i .. ". " .. m.name) or m.name
   customUnit.name, customUnit.status, customUnit.classColor, customUnit.alpha = name, m.status, m.classColor, fade
   if card.header > 0 then
+    local headerW = m.pinned ~= nil and math.max(1, sw - 20 * s) or sw
     local textY = y + pad + 2 * s
     local nameFont = cfg.textSize == "Large" and T.font.normal or cfg.textSize == "Small" and T.font.tiny or T.font.small
     local roleMask = cfg.showRoles ~= false and m.roles or 0
@@ -418,14 +436,14 @@ local function drawCustomCard(cfg, card, x, y, w, s)
     local identity = level and class and (level .. " " .. class) or class or level and tostring(level)
     local rightText = status or card.readouts
     local details = identity and rightText and (identity .. "  " .. rightText) or identity or rightText
-    local dx, detailW = sx, sw
+    local dx, detailW = sx, headerW
     local headName = UF.NameText(cfg, name, card.layout.rects.health)
     local nameOnRight = cfg.nameAnchor == "Right"
     local nameX = sx
-    local nameArea = sw
+    local nameArea = headerW
     if details and headName then
-      detailW, nameArea = sw * 0.45, sw * 0.51
-      if nameOnRight then nameX = sx + sw - nameArea else dx = sx + sw - detailW end
+      detailW, nameArea = headerW * 0.45, headerW * 0.51
+      if nameOnRight then nameX = sx + headerW - nameArea else dx = sx + headerW - detailW end
     end
     if details then
       local tx, alignment = UF.TextAnchor(cfg.statusAnchor, dx, detailW)
@@ -506,21 +524,23 @@ local function body(x0, y, w0, h, s)
     if hovered and not ui.GetIO().alt and ui.IsMouseClicked(ui.Mouse.Right) then
       if API.windows.ClickChild(WINDOW, slot.gauge, "right") then T.TakeRightClick() end
     end
-    -- a double click on a member a box plays attaches to it (the first click targeted them)
-    if hovered and ui.IsMouseDoubleClicked(ui.Mouse.Left) then BL.AttachTo(m.name) end
     ui.DrawRectFilled(x, cy, x + w, cy + ch, C.ink[1], C.ink[2], C.ink[3], hovered and 0.07 or 0.035, 6 * s)
     if hovered then ui.DrawRect(x, cy, x + w, cy + ch, C.accent[1], C.accent[2], C.accent[3], 0.6, 6 * s, 1.5 * s) end
     local pad = 8 * s
+    if pinButton(m, x + w - 4 * s, cy + 3 * s, s, hovered, clicked, 1) then hovered, clicked = false, false end
+    -- A double click on a member a box plays attaches to it (the first click targeted them).
+    if hovered and ui.IsMouseDoubleClicked(ui.Mouse.Left) then BL.AttachTo(m.name) end
+    local headerW = m.pinned ~= nil and w - 20 * s or w
     local _, nh = T.TextSize("Ag", T.font.small)
     local iconSize, iconGap = 14 * s, 3 * s
     local iconW = roles.Width(m.roles, iconSize, iconGap)
-    local name = T.Fit(m.name, w - 60 * s - (iconW > 0 and iconW + 4 * s or 0), T.font.small)
+    local name = T.Fit(m.name, headerW - 60 * s - (iconW > 0 and iconW + 4 * s or 0), T.font.small)
     local nameW = T.TextSize(name, T.font.small)
     T.Text(x + pad, cy + 5 * s, name, m.color or C.text, T.font.small)
     local roleHovered = roles.Draw(m.roles, x + pad + nameW + 4 * s, cy + 5 * s + (nh - iconSize) / 2,
       iconSize, iconGap, ROLE_COLORS)
     local status = (m.dead and "Dead") or (m.away and "Away") or (not m.hpText.text and m.hpText.right)
-    if status then T.Text(x + w - pad, cy + 5 * s, status, m.dead and C.danger or C.muted, T.font.small, "right") end
+    if status then T.Text(x + headerW - pad, cy + 5 * s, status, m.dead and C.danger or C.muted, T.font.small, "right") end
     local by = cy + 5 * s + nh + 3 * s
     local hpHeight = (m.hpText.text and READOUT_H or 10) * s
     T.Bar(slot.hp, x + pad, by, x + w - pad, by + hpHeight, s, m.dead and 0 or m.hp,

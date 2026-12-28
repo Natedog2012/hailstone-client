@@ -697,6 +697,7 @@ std::optional<int> ClientApp::option_value(std::string_view o) const {
     if (o == "login_character") return login_view_.show_character ? 1 : 0;
     if (auto blocked = app::qol_blocked_option(server_rules(), o)) return *blocked ? 1 : 0;
     if (app::qol_allowed(server_rules(), o) == false) return 0;
+    if (auto v = group_indicator_options_.option(o)) return v;
     if (auto value = game::startup_option(config_, o)) return value;
     if (o == "hide_swarm_pet_deaths")
         return conn_ ? std::optional<int>(conn_->chat_filters().mode(game::kFilterSwarmPetDeath) == 1) : std::nullopt;
@@ -917,6 +918,10 @@ void ClientApp::set_option_value(std::string_view o, int v) {
     }
     // A QoL option the server turns off keeps the player's choice for other servers; *_blocked cannot be set.
     if (app::qol_blocked_option(server_rules(), o) || app::qol_allowed(server_rules(), o) == false) return;
+    if (group_indicator_options_.set(config_, o, v)) {
+        save_config_soon();
+        return;
+    }
     if (game::set_startup_option(config_, o, v)) {
         save_config_soon();
         return;
@@ -1346,6 +1351,7 @@ void ClientApp::apply_settings() {
     head_tracking_ = config_.get_bool("display.head_tracking", true);
     npc_looks_ = config_.get_bool("display.npc_looks", true);
     target_plate_through_walls_ = config_.get_bool("display.target_plate_through_walls", false);
+    group_indicator_options_ = GroupIndicatorOptions::load(config_);
     own_name_ = config_.get_bool("display.own_name", true);
     player_menu_ = config_.get_bool("mouse.player_menu", true);
     right_click_consider_ = config_.get_bool("mouse.right_click_consider", true);
@@ -1472,6 +1478,7 @@ void ClientApp::apply_connection_settings() {
 void ClientApp::use_character_settings(const std::filesystem::path& character_dir) {
     std::filesystem::path file = character_dir.empty() ? std::filesystem::path() : CharacterFiles{character_dir}.settings();
     if (file == config_.character_path()) return;
+    ui_host_.group_indicator_pins.clear();
     flush_config(); // the Options window's last change belongs to the settings being left
     // A box window's size and place are its character's (set_display_per_character): kept for the character it leaves,
     // as a quit keeps them, before it goes.

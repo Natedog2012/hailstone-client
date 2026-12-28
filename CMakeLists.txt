@@ -943,6 +943,7 @@ add_library(hailstone_engine STATIC
   src/app/chat_tab_bar.cpp
   src/app/chat_bubble_feed.cpp
   src/app/chat_bubble_renderer.cpp
+  src/app/group_indicators.cpp
   src/app/chat_tabs_command.cpp
   src/app/lua_ui_spellbook.cpp
   src/app/lua_ui_abilities.cpp
@@ -2155,6 +2156,7 @@ if(HAILSTONE_BUILD_TESTS)
     tests/chat_bubble_manager_test.cpp
     tests/chat_bubble_renderer_test.cpp
     tests/chat_bubbles_settings_test.cpp
+    tests/group_indicators_test.cpp
     tests/hot_button_drag_test.cpp
     tests/ui_keyboard_capture_test.cpp
     tests/hotbutton_diagnostics_test.cpp

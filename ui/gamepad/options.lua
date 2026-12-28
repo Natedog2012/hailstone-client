@@ -35,6 +35,13 @@ local ARROW_HIT = 14   -- half the side of an arrow's click target, unscaled pix
 local TEST_CHIP_W = 80 -- the Test chip's width, unscaled pixels
 local CHIP_INSET = 8   -- the chip's gap above and below, unscaled pixels
 local TEST_LABEL = "Test"
+local GROUP_INDICATORS = {
+  { "Offscreen group indicators", "group_indicators", "bool" },
+  { "Show height difference", "group_indicator_numbers", "bool" },
+  { "Use F-key labels", "group_indicator_compact", "bool" },
+  { "Level within", "group_indicator_height", { 0, 30, 1, " units" } },
+  { "Arrow edge inset", "group_indicator_inset", { 4, 80, 1, " px" } },
+}
 
 local function contributedRows(rows, targets)
   local groups, result = {}, {}
@@ -877,6 +884,16 @@ local PAGES = {
       if x then
         x.ext = o[3] == true
         rows[#rows + 1] = x
+      end
+    end
+    for _, o in ipairs(GROUP_INDICATORS) do
+      local x = optionRow(o[1], o[2], o[3])
+      if x then
+        x.ext = true
+        rows[#rows + 1] = x
+        if o[2] == "group_indicators" then
+          rows[#rows + 1] = { note = "Press " .. pad.label("y") .. " on a member in Group to pin their arrow." }
+        end
       end
     end
     -- The name plates' text (game/nameplate_style.h).

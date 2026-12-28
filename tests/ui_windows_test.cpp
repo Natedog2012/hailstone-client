@@ -331,6 +331,72 @@ TEST_CASE("Group gauges, row clicks and F2 resolve the same player and current p
     }
 }
 
+TEST_CASE("Group indicator pins: local toggles follow the member across roster changes and ignore stale menus") {
+    test::ScratchDir scratch("group_pin");
+    GameDir game(scratch.path());
+    Harness t(game);
+    net::PlayerProfile profile;
+    profile.name = "Viewer";
+    t.conn.set_profile_for_test(profile);
+    net::GroupUpdateB group;
+    group.leader = "Leader";
+    group.members.resize(3);
+    group.members[0].name = profile.name;
+    group.members[1].slot = 1;
+    group.members[1].name = "Leader";
+    group.members[2].slot = 2;
+    group.members[2].name = "Other";
+    t.conn.receive_zone_packet_for_test(net::encode(group));
+    auto& pins = t.host.group_indicator_pins;
+    bool enabled = false;
+    t.host.get_option = [&](std::string_view key) { return key == "group_indicators" && enabled ? 1 : 0; };
+    CHECK_FALSE(t.api->child_shown("GroupWindow", "Hailstone_GroupPin1").value_or(true));
+    CHECK_FALSE(t.api->click_child("GroupWindow", "Hailstone_GroupPin1"));
+    CHECK(pins.empty());
+
+    enabled = true;
+    CHECK_FALSE(t.api->click_child("GroupWindow", "Hailstone_GroupPin3"));
+    REQUIRE(t.api->click_child("PlayerWindow", "PlayerHP", "right"));
+    REQUIRE(t.host.menus.size() == 1);
+    CHECK(t.host.menus[0].rows.size() == 5); // no pin for self
+    REQUIRE(t.api->click_child("GroupWindow", "Gauge1", "right"));
+    REQUIRE(t.host.menus[0].rows.size() == 6);
+    const auto& rows = t.host.menus[0].rows;
+    CHECK(rows[1].text == "Show offscreen arrow");
+    CHECK(rows[1].enabled);
+    CHECK_FALSE(rows[1].check);
+    CHECK_FALSE(rows[2].enabled); // not the leader
+    REQUIRE(t.api->menu_click(0, 1));
+    CHECK(pins.pinned("leader"));
+    CHECK(t.api->child_checked("GroupWindow", "Hailstone_GroupPin1").value_or(false));
+    REQUIRE(t.api->click_child("GroupWindow", "Gauge1", "right"));
+    CHECK(t.host.menus[0].rows[1].check);
+    std::swap(group.members[1].name, group.members[2].name);
+    t.conn.receive_zone_packet_for_test(net::encode(group));
+    pins.retain(t.conn.group());
+    CHECK_FALSE(t.api->child_checked("GroupWindow", "Hailstone_GroupPin1").value_or(true));
+    CHECK(t.api->child_checked("GroupWindow", "Hailstone_GroupPin2").value_or(false));
+    REQUIRE(t.api->click_child("GroupWindow", "Hailstone_GroupPin1"));
+    REQUIRE(t.api->menu_click(0, 1));
+    CHECK_FALSE(pins.pinned("Leader"));
+    CHECK(pins.pinned("OTHER"));
+    CHECK(t.conn.world().target_id == 0);
+
+    REQUIRE(t.api->click_child("GroupWindow", "Gauge2", "right"));
+    group.leader = "New";
+    group.members[2].name = "New";
+    group.members[1].name = "Replacement";
+    t.conn.receive_zone_packet_for_test(net::encode(group));
+    pins.retain(t.conn.group());
+    CHECK(pins.empty());
+    REQUIRE(t.api->menu_click(0, 1)); // the previous leader is no longer grouped
+    CHECK(pins.empty());
+    REQUIRE(t.api->click_child("GroupWindow", "Gauge1", "right"));
+    enabled = false;
+    REQUIRE(t.api->menu_click(0, 1));
+    CHECK(pins.empty());
+}
+
 TEST_CASE("Group role menus: self, member rows, permissions and confirmed role checks") {
     hailstone::test::ScratchDir game_scratch("ui_windows_group_roles");
     GameDir game(game_scratch.path());
@@ -1168,6 +1234,108 @@ constexpr const char* kTextRectHook = R"lua(
 )lua";
 
 } // namespace
+
+TEST_CASE("Group indicator pins: Modern stock and custom card pin clicks do not target the member") {
+    RolePackRig r("modern", {"group.lua"});
+    r.group("Leader");
+    auto& conn = r.t.conn;
+    net::GameConnectionTestAccess::state(conn) = net::ConnectionState::InZone;
+    r.t.api->show("GroupWindow", true);
+    net::Spawn member;
+    member.spawn_id = 20;
+    member.name = "Member";
+    member.race = 1;
+    member.hp_percent = 95;
+    member.targetable = member.targetable_with_hotkey = true;
+    conn.receive_zone_packet_for_test(net::encode(member));
+    bool enabled = false;
+    r.t.host.get_option = [&](std::string_view key) { return key == "group_indicators" && enabled ? 1 : 0; };
+    // Record the real pin's centre, leaving hit testing, dragging and drawing in the pack.
+    REQUIRE(r.run(R"lua(
+      local load = dofile
+      dofile = function(path)
+        local module = load(path)
+        if path == "lib/role_icons.lua" then
+          local draw = module.Pin
+          module.Pin = function(x, y, size, on, ...)
+            roleTextRect = {x, y, size, size}
+            pinChecked = on
+            return draw(x, y, size, on, ...)
+          end
+        end
+        return module
+      end
+      return true
+    )lua") == "true");
+    r.frames(3);
+    CHECK(drawn_text_rect(r).empty());
+    enabled = true;
+    const auto click_pin = [&] {
+        REQUIRE(r.run("roleTextRect = nil; return true") == "true");
+        r.frames(3);
+        const auto rect = drawn_text_rect(r);
+        REQUIRE(rect.size() == 4);
+        auto& io = ImGui::GetIO();
+        io.AddMousePosEvent(rect[0] + rect[2] / 2, rect[1] + rect[3] / 2);
+        r.frames(2);
+        io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+        r.frames(1);
+        io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+        r.frames(2);
+        CHECK(conn.world().target_id == 0);
+    };
+    click_pin();
+    CHECK(r.t.host.group_indicator_pins.pinned("Member"));
+    CHECK(r.run("return pinChecked") == "true");
+    REQUIRE(r.run("return dofile('lib/unit_frames.lua').Apply('Party', 'Class Blocks', false)") == "true");
+    click_pin();
+    CHECK(r.t.host.group_indicator_pins.empty());
+    CHECK(r.run("return pinChecked") == "false");
+}
+
+TEST_CASE("Group indicator pins: warmed group HUDs reuse their Lua storage in both packs") {
+    for (const bool pad : {false, true}) {
+        const auto* pack = pad ? "gamepad" : "modern";
+        RolePackRig r(pack, {pad ? "hud.lua" : "group.lua"});
+        r.group("Leader");
+        auto& conn = r.t.conn;
+        net::GameConnectionTestAccess::state(conn) = net::ConnectionState::InZone;
+        r.t.api->show("GroupWindow", true);
+        net::Spawn member;
+        member.spawn_id = 20;
+        member.name = "Member";
+        member.race = 1;
+        member.hp_percent = 95;
+        conn.receive_zone_packet_for_test(net::encode(member));
+        bool enabled = false;
+        r.t.host.get_option = [&](std::string_view key) { return key == "group_indicators" && enabled ? 1 : 0; };
+        constexpr int frames = 120;
+        const std::string_view section = pad ? "Lua window HUD Group" : "Lua window Group";
+        auto& bytes = core::frame_sections::current_bytes();
+        auto& times = core::frame_sections::current();
+        const auto sample = [&] {
+            r.frames(30);
+            bytes.clear();
+            times.clear();
+            r.frames(frames);
+            const auto by_name = [&](const auto& entry) { return entry.first == section; };
+            const auto alloc = std::find_if(bytes.begin(), bytes.end(), by_name);
+            const auto time = std::find_if(times.begin(), times.end(), by_name);
+            REQUIRE(alloc != bytes.end());
+            REQUIRE(time != times.end());
+            MESSAGE(pack, (enabled ? " pinned " : " off "), static_cast<double>(alloc->second) / frames,
+                    " B/frame, ", time->second / frames, " ms/frame");
+            return alloc->second;
+        };
+        const auto off = sample();
+        enabled = true;
+        REQUIRE(r.t.api->click_child("GroupWindow", "Hailstone_GroupPin1"));
+        const auto on = sample();
+        CHECK(on <= off + 32 * frames);
+        bytes.clear();
+        times.clear();
+    }
+}
 
 TEST_CASE("Modern Group: clicking the pet bar targets the pet and clicking the owner bar targets the member") {
     RolePackRig r("modern", {"group.lua"});
@@ -3812,6 +3980,16 @@ TEST_CASE("Group role UI packs: Y on a gamepad Group window row opens that membe
     CHECK(menu->Active);
     REQUIRE(ImGui::GetCurrentContext()->NavWindow);
     CHECK(ImGui::GetCurrentContext()->NavWindow->RootWindow == menu);
+
+    r.t.host.get_option = [](std::string_view key) { return key == "group_indicators" ? 1 : 0; };
+    press_y_on("##m1");
+    REQUIRE(r.t.host.menus.size() == 1);
+    REQUIRE(r.t.host.menus[0].rows.size() == 6);
+    CHECK(r.t.host.menus[0].rows[1].text == "Show offscreen arrow");
+    REQUIRE(r.t.api->menu_click(0, 1));
+    r.frames(2);
+    CHECK(r.t.host.group_indicator_pins.pinned("Member"));
+    CHECK(r.t.conn.world().target_id == 0);
 
     // The player's own row (first in a group) opens the player's role menu.
     press_y_on("##self");

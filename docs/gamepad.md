@@ -342,6 +342,10 @@ for the roles the server confirmed.
 - Y on a row opens the member's role menu (Main Tank, Main Assist, Puller), as a right click on a name does
   (docs/dev-ui.md). A toggles a role, B closes; rows are greyed for all but the leader.
 - The HUD's group rows and player name open it with a right click too.
+- Turn on **Offscreen group indicators** under **Options > Interface** to pin group members. In **Group**,
+  press Y on another member, choose **Show offscreen arrow** and press A. Repeat to unpin. You can do this
+  without being the leader. The HUD shows the pin beside the name and an arrow when the member is out of
+  view. See [Offscreen group indicators](dev-ui.md#offscreen-group-indicators) for height and label settings.
 
 ### Main menu
 

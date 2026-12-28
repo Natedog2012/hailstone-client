@@ -415,6 +415,33 @@ TEST_CASE("UI packs (gamepad): Options > Interface opens the colour picker on a 
     CHECK(f.no_errors());
 }
 
+TEST_CASE("UI packs (gamepad): Options > Interface changes offscreen group indicators") {
+    PackFixture f({{"options.section", "Interface"}});
+    f.options = {{"group_indicators", 0}, {"group_indicator_numbers", 1}, {"group_indicator_compact", 0},
+                 {"group_indicator_height", 4}, {"group_indicator_inset", 10}};
+    f.s->api.show("OptionsWindow", true);
+    f.s->frames(3);
+    REQUIRE(f.no_errors());
+    REQUIRE(f.drew("Offscreen group indicators"));
+    CHECK(f.options["group_indicators"] == 0);
+    f.click_row("setting:group_indicators");
+    CHECK(f.options["group_indicators"] == 1);
+    if (!f.drew("Arrow edge inset")) f.wheel(-2); // the interface status rows can push the last controls below the fold
+    REQUIRE(f.drew("Arrow edge inset"));
+    f.click_row("setting:group_indicator_numbers");
+    f.click_row("setting:group_indicator_compact");
+    f.click_row("setting:group_indicator_height");
+    f.click_row("setting:group_indicator_inset");
+    CHECK(f.options["group_indicator_numbers"] == 0);
+    CHECK(f.options["group_indicator_compact"] == 1);
+    CHECK(f.options["group_indicator_height"] == 5);
+    CHECK(f.options["group_indicator_inset"] == 11);
+    f.wheel(20);
+    f.click_row("setting:group_indicators");
+    CHECK(f.options["group_indicators"] == 0);
+    CHECK(f.no_errors());
+}
+
 TEST_CASE("UI packs (gamepad): Options > Interface toggles full nameplates") {
     PackFixture f({{"options.section", "Interface"}});
     f.options = {{"plate_full_names", 0}};

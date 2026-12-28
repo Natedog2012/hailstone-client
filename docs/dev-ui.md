@@ -954,6 +954,40 @@ In a group, right-click a member's name in the Group window, or your own in the 
 
 Rules: docs/mechanics.md "Group roles". The controls use the GroupWindow / PlayerWindow models (`app/lua_ui_hud.cpp`) and the `OP_GroupRoles` sender `/grouproles` uses. `ui.StyleVar.WindowMinSize` is bound for windows under ImGui's 32 px default.
 
+#### Offscreen group indicators
+
+**Options > Interface > Offscreen Group Indicators** is a Hailstone convenience, off by default. Enable
+**Show Offscreen Arrows** and click the pin on a Modern group card, or right-click a member's name and choose
+**Show offscreen arrow**. On Gamepad, press Y on the member in Group. Anyone can pin another member.
+Selecting a pin leaves your target and group roles alone. A filled pin stays on the card while the member
+is in view. The edge labels themselves take no clicks.
+
+An arrow shows which way to turn from the camera. **Behind** means the member is behind the camera.
+Blue with an up chevron means higher, amber with a down chevron means lower, and green with an equals sign
+means level. Height compares the members' feet in world units. A small difference counts as level even
+when the models are different sizes. This is a bearing, with no path or floor detection.
+
+The character's `hailstone.ini` stores the following display options.
+
+| Setting | Default | Effect |
+| --- | --- | --- |
+| `display.group_indicators` | 0 | Show pin controls and arrows in both packs |
+| `display.group_indicator_height` | 4 | Count differences up to this many world units as level (0–30) |
+| `display.group_indicator_inset` | 10 | Space from the 3D view's edge in scaled UI pixels (4–80) |
+| `display.group_indicator_numbers` | 1 | Show the amount above or below |
+| `display.group_indicator_compact` | 0 | Label by the member's F2–F6 key instead of name |
+
+Pins last for the current group, follow names across row changes and are cleared when leaving the character.
+A missing, dead, offline, invisible or out-of-zone member has no arrow. The map's marker permission and vanilla
+mode apply. A member inside the camera frame has no arrow even if a wall hides the nameplate. The overlay
+moves labels around windows and other arrows, uses an F-key when a name is too wide, and skips a label if
+there is no room. A headless box drawing its Group window remotely has no local overlay or pin controls.
+
+The group window exposes `Hailstone_GroupPin1` through `Hailstone_GroupPin5`. Read the checked value with
+`hs.UI.windows.ChildState` and toggle with `hs.UI.windows.ClickChild` using the left button. The native
+overlay (`app/group_indicators.cpp`) uses the current unjittered view on each rendered frame, independently
+of the cached Lua windows.
+
 #### Group invite, Auto-Inventory and unit frame children
 
 - **Group invite** (`groupinvite.lua`, Hailstone): a popup in the upper middle while an invitation waits, showing the inviter (GroupWindow's `Hailstone_Inviter`) with Accept and Decline (FollowButton, DeclineButton). Its X dismisses that invitation.

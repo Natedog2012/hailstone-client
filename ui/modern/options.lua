@@ -674,6 +674,19 @@ local function displayTab()
     check("offer_layout_copy", "Offer Layouts to New Characters",
       "Hailstone: a character's first time in the world opens Copy Layout, to start from another character's windows, hot buttons and settings.")
   end)
+  section("Offscreen Group Indicators", function()
+    check("group_indicators", "Show Offscreen Arrows",
+      "Show the direction and height of pinned group members outside your view in this zone, where map markers are allowed.")
+    note("Pin a member in the Group window or right-click their name to switch their arrow on or off.")
+    check("group_indicator_numbers", "Show Height Difference",
+      "Show the number of units above or below you alongside the elevation cue.")
+    check("group_indicator_compact", "Use F-Key Labels",
+      "Use the group slot (F2 to F6) in place of the member's name.")
+    slider("group_indicator_height", "Level Within", 0, 30, function(v) return v .. " units" end,
+      "Treat members this many units above or below your feet as level with you.")
+    slider("group_indicator_inset", "Edge Inset", 4, 80, function(v) return v .. " px" end,
+      "Leave at least this much space between the arrows and the edge of the view.")
+  end)
   -- Hailstone's accessibility options (game/accessibility.h; docs/dev-ui.md "Accessibility"), the player's own
   -- (hailstone.ini accessibility.*, shared by every character).
   section("Accessibility", function()
@@ -2038,7 +2051,7 @@ end
 -- ---------------------------------------------------------------- window
 local WINDOW_SECTIONS = { Window = true, ["Frame Rates"] = true }
 local RENDER_SECTIONS = { Particles = true, Picture = true, ["Character Models and Lighting (restart)"] = true }
-local HUD_SECTIONS = { Interface = true, ["Target Ring"] = true, Windows = true }
+local HUD_SECTIONS = { Interface = true, ["Offscreen Group Indicators"] = true, ["Target Ring"] = true, Windows = true }
 local CHARACTER_SECTIONS = { Character = true, Combat = true, Items = true, Purchases = true,
   ["Mercenaries and Offline Mode"] = true, ["Movement and Clicking"] = true }
 local SOCIAL_SECTIONS = { Social = true, Mail = true }
