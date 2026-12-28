@@ -2181,6 +2181,36 @@ behaviour (`LockedActiveWindow=-1`, kept). The original has no locked window unt
   1447. CastSpell asks the same check.
 - Group invites: 148 bytes out. In: declines 1 / 4 / 5 or the pending invitation with the u32 at +0x94.
 
+## Recent Teammates
+
+Open the Recent tab in Friends, choose **Players → Recent Teammates** or type
+`/recent`. This is a Hailstone feature. The server's confirmed roster supplies
+the other players in a group. An invitation alone adds no one. Your own
+character and mercenaries are left out.
+
+**By Group** keeps the latest 40 groups, newest first. A party filling up
+shares one entry. People leaving stay on that entry so you can find them
+again. A replacement or a new group after disbanding starts another entry.
+The zone and time are from the last recorded roster or zone change.
+**By Player** shows each name once using the most recent sighting.
+**By Guild** groups the same players by the guild visible at that sighting,
+with unknown affiliations together at the end. The number of guilds counts
+known guilds only. These are historical details. They do not indicate who
+is online. Race portraits come from the installed game's character creation
+art when the race and gender are known.
+
+Select a player to write a private note of up to 180 characters. Saving
+an empty note clears it. Notes follow a name across groups on this
+character and server until the last entry for that name leaves the history.
+The history and notes stay in [the character's folder](layout.md).
+
+**Invite** sends the ordinary named group invitation. **Regroup** lets you
+check the players to invite before sending. The selection fits the available
+places and skips players already in the group. Only the leader or a solo
+player can invite, and an incoming invitation blocks both actions. The page
+reserves a place for each invitation it sends for up to 30 seconds to avoid
+duplicate sends. The server still decides who joins.
+
 ## Group targeting
 
 F1 targets yourself and F2–F6 target the corresponding group member. When that player is already targeted, the

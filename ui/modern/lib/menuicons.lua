@@ -430,7 +430,7 @@ local ICONS = {
 local BY_TEXT = {
   ["Compass"] = "compass", ["Find"] = "find", ["Navigation"] = "map",
   ["Group Status"] = "group", ["Guild"] = "guild", ["Raid"] = "raid", ["Friends/Ignore"] = "friends",
-  ["Players"] = "players",
+  ["Players"] = "players", ["Recent Teammates"] = "group",
   ["Combat Abilities"] = "swords", ["Discipline Window"] = "swords", ["Target"] = "target", ["Extended Target"] = "xtarget",
   ["Bandolier"] = "bandolier", ["Actions"] = "bolt",
   ["Alarm"] = "alarm",

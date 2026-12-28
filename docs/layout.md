@@ -118,7 +118,8 @@ hailstone/
     worlds.ini               [<world>] name, listed: the worlds the login server listed last
     characters/<world>/<character>/
                              UI.ini, hotbuttons.ini, BZR.ini, BART.ini (buy lines), btrlog.txt (barter
-                             log), AddressBook.txt, IgnoreList.txt, GuildNotes.txt, chat.ini, options.ini,
+                             log), AddressBook.txt, IgnoreList.txt, GuildNotes.txt, recent_teammates.ini,
+                             chat.ini, options.ini,
                              scripts.ini (the Lua scripts started for this character: the Scripts window's Autorun);
                              chat_history.txt (the chat windows' last lines, each its last 1000, put back at the
                              next entry into the world; the new lines are appended every 10 seconds in the world,
@@ -1001,6 +1002,7 @@ files are in `servers/<profile>/characters/<world>/<name>/` (`core/character_fil
 | `AddressBook.txt` | the mail address book |
 | `IgnoreList.txt` | the mail ignore list (the address book's Ignore button), the same format |
 | `GuildNotes.txt` | the guild window's personal notes ("%08X %s %s" lines) |
+| `recent_teammates.ini` | Recent Teammates keeps up to 40 group rosters and private notes for the players still in them. Each character has its own history on each server. |
 | `chat.ini` | chat filters and user colours |
 | `nameplates.txt` | Applied nameplate layout and named profiles. A fresh character has Classic configured with custom plates off. If this file is absent, Hailstone checks the character's Crest settings. |
 | `options.ini` | the game options (Options window, /hidecorpses, /lootnodrop, /trackplayers, /log ...) |

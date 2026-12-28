@@ -1024,7 +1024,8 @@ Testing: `test.open.<screen>=<seconds>`, `test.select.<window>.<list>=<row>`.
 
 Helper: `lib/social.lua`.
 
-- **FriendsWindow**: friends and ignored, add, Who / Remove.
+- **FriendsWindow** has Friends, Ignored and [Recent Teammates](mechanics.md#recent-teammates)
+  tabs. The Players menu and `/recent` select the Recent tab directly.
 - **RaidWindow**: twelve reflowing group cards, ungrouped players above, roles, search, the invitation banner. Leave and Make Leader ask first, Make Leader naming the selected member (Hailstone, as the gamepad pack).
   Both packs offer Invite Expedition and Invite Task before the first member joins. These use the native roster buttons and need no target.
   - A member dropped on a card, or "Move here", is selected in the game's list and that group's button pressed. The game enables those buttons only in a locked raid, so an unlocked raid's leader gets it locked first. A full group refuses the drop.
@@ -1473,6 +1474,19 @@ ItemDisplayWindow (.. #6) over `game/item_display.h`, pieces placed where the ga
 `hs.DisplaySpellId(n)` and `hs.DisplayItemData(n)` (`lua_ui_spellbook.cpp`; n 1..6) say what each display shows.
 
 #### `lua_ui_social.cpp`
+
+The Friends window's `Subwindows` pages are Friends (0), Ignored (1) and Recent (2).
+Both packs read `RecentGroups`, `RecentPlayers` and `RecentGuilds` with
+`hs.UI.windows.ListRange`. The same child names give counts through `Text`.
+The native model in `app/recent_teammates_ui.cpp` keeps the ordered rows and
+refreshes them when the history, roster, selection, invite eligibility or
+displayed time changes. A header has its kind, title, count and open state
+in columns 1–4. A player has kind, name, level, class name, class ID, portrait
+animation, guild, zone, elapsed time, note, action and row key in columns 1–12.
+Use `ListActivate` with the row token and zero-based action column 0 to fold a
+header or edit a note, or 1 to invite or open Regroup. The latter's `RecentPicks`
+list adds the selection flag in column 13. The native model checks available
+places again when sending. Closing the window or switching tabs discards edits.
 
 The GuildManagementWnd child `Hailstone_GuildRoster` returns `visible,online,revision` through
 `hs.UI.windows.Text`. The counts apply the MemberList offline and alt filters. Compare the entire value

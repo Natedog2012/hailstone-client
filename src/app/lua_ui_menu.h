@@ -71,6 +71,7 @@ inline constexpr int kMenuBuffSongBarManager = 0x10006;
 inline constexpr int kMenuUnitFrameManager = 0x10007;
 inline constexpr int kMenuChatWindowManager = 0x10008;
 inline constexpr int kMenuNameplateManager = 0x10009;
+inline constexpr int kMenuRecentTeammates = 0x1000a;
 // Hailstone: the plugins' menu entries (plugin/ui_bridge.h) in a "Plugins" submenu; entry i's row returns
 // kMenuPluginFirst + i.
 inline constexpr int kMenuPluginFirst = 0x20000;
@@ -82,6 +83,7 @@ struct CascadeWindowAvailability {
     bool unit_frame_manager = false;
     bool chat_window_manager = false;
     bool nameplate_manager = false;
+    bool recent_teammates = false;
 
     bool operator==(const CascadeWindowAvailability&) const = default;
 };
@@ -105,7 +107,7 @@ public:
     // Hailstone's own layout, in CascadeMenu.txt's format (flag^kind^icon^text^command; the icon a cell of the
     // player's menuicons01.tga, the command a key map name).
     // Loaded, it is put in alphabetical order: the submenus first, then the other rows, then Help, Report a Bug and
-    // Camp & Quit; each submenu's rows alphabetical.
+    // Camp & Quit. Submenu rows are alphabetical with Recent Teammates next to Friends/Ignore.
     static std::string_view hailstone_layout();
     // load() from CascadeMenu.txt's text (the tests).
     void load_text(std::string_view text, std::uint32_t expansions, std::int32_t pvp_rules,

@@ -209,6 +209,7 @@ Server-dependent systems stock EQEmu never sends keep their live checks open pas
 ### Social and friends
 
 - [x] **`/who friends` sends OP_FriendsWho** with RoF2's zone/all scope and saved names, and shows the server's normal who results. Native serialization checked.
+- [x] **Recent Teammates** in Friends and the Players menu (`/recent`). Browse recent groups by group, player or guild, keep private notes and invite teammates back in both UI packs.
 - [ ] **Compare `/who friends` and `/who all friends` live with RoF2.**
   - Seen live 2026-11-18: both list an online friend in another zone and nothing once it camps; no logon/logoff notice.
   - Open: anonymous and roleplaying friends, a comparison with RoF2.

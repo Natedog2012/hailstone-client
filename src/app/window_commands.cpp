@@ -188,6 +188,14 @@ bool run_window_command(WindowCommandContext& ctx, std::string_view h, const std
         else if (!args.empty()) c.show_chat("Usage: /layoutprofiles", 15);
         return true;
     }
+    if (h == "Hailstone_recent") {
+        if (!args.empty()) c.show_chat("Usage: /recent", 15);
+        else if (ui && ui->replaces("FriendsWindow")) {
+            ui->set_tab_page("FriendsWindow", "Subwindows", 2);
+            ui->show("FriendsWindow", true);
+        } else c.show_chat("The current interface does not draw Recent Teammates.", 15);
+        return true;
+    }
     if (h == "Hailstone_chatmanager") {
         if (!args.empty()) c.show_chat("Usage: /chatmanager", 15);
         else if (ui && ui->replaces("ChatWindowManagerWindow")) ui->show("ChatWindowManagerWindow", true);

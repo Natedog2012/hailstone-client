@@ -264,6 +264,8 @@ void CascadeMenu::load_text(std::string_view file, std::uint32_t expansions, std
                 items.push_back({1, icon, "Ability Book", kAbilityBookCommand, -1});
             if (command == static_cast<int>(game::KeyCommand::INVENTORY) && (!offered || offered(kInventoryManagerCommand)))
                 items.push_back({1, icon, "Advanced Inventory", kInventoryManagerCommand, -1});
+            if (command == static_cast<int>(game::KeyCommand::TOGGLE_FRIENDSWIN) && windows.recent_teammates)
+                items.push_back({1, icon, "Recent Teammates", kMenuRecentTeammates, -1});
         };
         switch (kind) {
         case 1: add_row(menus_[0].items); break;
@@ -477,7 +479,11 @@ void CascadeMenu::arrange() {
         for (char c : t) k += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
         return k;
     };
-    auto by_text = [&](const Item& a, const Item& b) { return key(a.text) < key(b.text); };
+    // Keep both destinations in the Friends window together in the built-in menu.
+    auto sort_key = [&](const Item& item) {
+        return item.command == kMenuRecentTeammates ? std::string("friends/ignore") : key(item.text);
+    };
+    auto by_text = [&](const Item& a, const Item& b) { return sort_key(a) < sort_key(b); };
     for (std::size_t m = 1; m < menus_.size(); ++m) {
         if (static_cast<int>(m) == plugin_menu_) continue;
         auto& items = menus_[m].items;

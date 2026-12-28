@@ -347,7 +347,7 @@ Each tile opens the gamepad window, or the C++ window in cursor mode where
 there is none:
 
 - Inventory, Find Items (the Advanced Inventory), Spells, Buffs, Abilities, AA, Skills, Map, Group, Targets, Pet,
-  Potion Belt, Raid, Guild, Friends, Who, Bazaar, Quests, Mail, Chat, Options;
+  Potion Belt, Raid, Guild, Friends, Recent Teammates, Who, Bazaar, Quests, Mail, Chat, Options;
 - All Windows: every window of the EQ menu;
 - More (`system.lua`), the game's other windows: help, a bug report, the storyline, the NPC journal, adventures,
   expeditions, PvP, the zone guide, alerts, trophies, the display and the user interface, the notes, the Lua
@@ -698,7 +698,13 @@ edit boxes on the on-screen keys, lists as W.list.
   saves and presses it (Stop while running); Hot bar uses the slot picker.
 - **Hailstone's Lua social editor**: the code as lines (A types one with a row of code keys, X adds, Y deletes), or
   the text editor for a real keyboard.
-- Friends and ignore have a Search beside the page tabs; the Lua Scripts window has one over its list.
+- **Friends** has three pages. LB and RB cycle through Friends, Ignore and Recent Teammates.
+  The first two have a Search beside the page tabs. The Lua Scripts window has one over its list.
+- **Recent Teammates** opens directly from the main menu or with `/recent`. Y switches between
+  past groups, individual players and guilds. A expands or folds a group or guild. On a player, A opens
+  the keyboard for a private note. Choose Done to save it, or save an empty note to delete it.
+  X invites one player or opens Regroup on a group heading. In Regroup, A changes who is selected
+  and X sends invitations to the selected players. B cancels the note or the invitations.
 - **The address book and the ignore list** (from the mail windows' Address Book): X adds a name to an open message's
   To.
 - Raid options, the combat abilities list (Make Hotkey goes through the slot picker), group search and its filters,

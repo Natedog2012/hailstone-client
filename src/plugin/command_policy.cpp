@@ -81,6 +81,7 @@ constexpr ExtendedCommand kExtended[] = {
     {"/popup", "Show a line in the centre of the screen.", kHelpers},
     {"/popupecho", "Show a line in the centre of the screen and in chat.", kHelpers},
     {"/plugin", "Manage compiled plugins."},
+    {"/recent", "Open Recent Teammates in the Friends window."},
     {"/removeaura", "Remove one of your auras by name."},
     {"/removebuff", "Click off one of your or your pet's buffs by name."},
     {"/removelev", "Click off your levitation."},

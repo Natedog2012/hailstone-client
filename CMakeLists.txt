@@ -824,6 +824,7 @@ add_library(hailstone_engine STATIC
   src/game/ability_book.cpp
   src/game/training.cpp
   src/game/guild_notes.cpp
+  src/game/recent_teammates.cpp
   src/game/guild_ranks.cpp
   src/game/real_estate.cpp
   src/game/housing_layout.cpp
@@ -913,6 +914,7 @@ add_library(hailstone_engine STATIC
   src/app/lua_ui_menu.cpp
   src/app/spawn_interaction.cpp
   src/app/lua_ui_social.cpp
+  src/app/recent_teammates_ui.cpp
   src/app/lua_ui_realestate.cpp
   src/app/lua_ui_progress.cpp
   src/app/lua_ui_rewards.cpp
@@ -2340,6 +2342,10 @@ if(HAILSTONE_BUILD_TESTS)
     tests/addons_screen_test.cpp
     tests/social_test.cpp
     tests/friends_who_test.cpp
+    tests/recent_teammates_test.cpp
+    tests/recent_teammates_ui_test.cpp
+    tests/modern_recent_teammates_test.cpp
+    tests/gamepad_recent_teammates_test.cpp
     tests/options_social_test.cpp
     tests/player_market_test.cpp
     tests/spawn_rename_test.cpp
