@@ -472,7 +472,8 @@ void ClientApp::record_scene(const SceneFrame& input, render::FrameInfo& target,
             rec.flush(*f);
             lap.mark(waiting);
         };
-        const auto draw_background = [&] {
+        const bool classic_sky = !modern && sky_drawn && zone_renderer_;
+        const auto draw_sky = [&] {
             const char* const section = rec.active() ? "sky queued" : "sky";
             lap.begin(section);
             scene_pass(*f, "sky");
@@ -485,6 +486,10 @@ void ClientApp::record_scene(const SceneFrame& input, render::FrameInfo& target,
                 rec.add(*f, zone_renderer_.get(), [&](const render::FrameInfo& fr) { zone_renderer_->draw_backdrop(fr, vp); });
             lap.mark(section);
             scene_mark(*f, "sky");
+        };
+        const auto draw_background = [&] {
+            // In Classic with a sky the background draws between the zone's two phases (draw_zone_colour).
+            if (!classic_sky) draw_sky();
         };
         // The modern water reads the opaque world: the zone's other draws wait for VkContext::begin_translucent.
         const render::ZonePhase first = modern ? render::ZonePhase::Opaque : render::ZonePhase::All;
@@ -513,10 +518,24 @@ void ClientApp::record_scene(const SceneFrame& input, render::FrameInfo& target,
             }
             if (rec.active()) lap.begin("zone queued"); // (drawn at once, it has the renderer's own "zone draw")
             scene_pass(*f, "zone");
-            if (zone_renderer_)
-                rec.add(*f, zone_renderer_.get(), [&](const render::FrameInfo& fr) {
-                    zone_renderer_->draw(fr, vp, camera_.position, lit, t, first);
-                });
+            if (zone_renderer_) {
+                const auto draw_part = [&](render::ZonePhase part) {
+                    rec.add(*f, zone_renderer_.get(), [&, part](const render::FrameInfo& fr) {
+                        zone_renderer_->draw(fr, vp, camera_.position, lit, t, part);
+                    });
+                };
+                if (classic_sky) {
+                    draw_part(render::ZonePhase::ClassicSolid);
+                    lap.mark(rec.active() ? "zone queued" : "zone draw");
+                    scene_mark(*f, "zone");
+                    draw_sky();
+                    if (rec.active()) lap.begin("zone queued");
+                    scene_pass(*f, "zone");
+                    draw_part(render::ZonePhase::ClassicRest);
+                } else {
+                    draw_part(first);
+                }
+            }
             lap.mark(rec.active() ? "zone queued" : "zone draw");
             scene_mark(*f, "zone");
         };
@@ -683,7 +702,7 @@ void ClientApp::record_scene(const SceneFrame& input, render::FrameInfo& target,
             vk_.expect_late_depth(flora_renderer_ && grass_);
             // What reads the copies: water, the flames, the particles and the spells' bolts.
             const bool merged = modern && vk_.draws_tile_part(render::tile_part::kMergedPasses);
-            if (merged || (modern && f->split_stats)) {
+            if (merged || modern) {
                 using Split = render::SceneSplits;
                 bool needed = false;
                 // During measurement keep all reasons. Otherwise stop testing at the first reader as usual.
@@ -710,7 +729,7 @@ void ClientApp::record_scene(const SceneFrame& input, render::FrameInfo& target,
                     return (actor_emitters_ && actor_emitters_->in_view(vp)) || (actor_glows_ && actor_glows_->in_view(vp)) ||
                            (spell_particles_ && in_game && spell_particles_->in_view(vp));
                 });
-                if (merged) f->snapshot_unread = !needed;
+                f->snapshot_unread = !needed;
             }
             vk_.begin_translucent(*f);
         };

@@ -76,13 +76,15 @@ public:
 
 } // namespace
 
-TEST_CASE("camera obstruction: only the obstructing hand fades, including its glow") {
+TEST_CASE("camera obstruction: only the obstructing hand and its glow fade after opting in") {
     Scene s;
     using Slot = assets::AttachmentSlot;
     s.mesh.attachments[0] = {Slot::Secondary, 0, {-0.2f,-1,-1}, {0.2f,1,1}};
     s.mesh.attachments[1] = {Slot::Primary, 1, {-1,4,0}, {1,6,2}};
     s.mesh.attachments[2] = {Slot::Head, 2, {3.6f,-0.4f,0}, {4.4f,0.4f,1}};
     s.hand = glm::translate(glm::mat4(1), glm::vec3(-4,0,5));
+    CHECK(s.step(1) == render::CameraFade{});
+    s.settings.equipment = true;
     const auto fade = s.step(1, 0.15f);
     CHECK(fade.body == 1);
     CHECK(fade.primary == 1);

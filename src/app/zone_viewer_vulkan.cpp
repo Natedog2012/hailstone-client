@@ -1079,12 +1079,17 @@ int run_scene_viewer(const render::SceneApi& pipeline, Options& opts, std::uniqu
         if (zone_renderer) {
             const bool sky_drawn = sky_renderer && fog_frame.sky;
             const bool backdrop_drawn = water_color || (opts.modern && !sky_drawn);
-            const auto draw_background = [&] {
+            const bool classic_sky = !opts.modern && sky_drawn && !water_color;
+            const auto draw_sky = [&] {
                 if (opts.modern) vk.gpu_pass(*f, "sky");
                 if (sky_drawn) sky_renderer->draw(*f, proj, camera.view(), sky_frame);
                 // As the client: the modern haze where no sky is drawn; under water, the water.
                 if (backdrop_drawn) zone_renderer->draw_backdrop(*f, vp);
                 if (opts.modern) vk.gpu_mark(*f, "sky");
+            };
+            const auto draw_background = [&] {
+                // In Classic with a sky the background draws between the zone's two phases (draw_zone).
+                if (!classic_sky) draw_sky();
             };
             const auto depth = [&] {
                 if (!opts.modern) return;
@@ -1108,7 +1113,13 @@ int run_scene_viewer(const render::SceneApi& pipeline, Options& opts, std::uniqu
             };
             const auto draw_zone = [&] {
                 if (!opts.modern) {
-                    zone_renderer->draw(*f, vp, camera.position, draw_view, t);
+                    if (classic_sky) {
+                        zone_renderer->draw(*f, vp, camera.position, draw_view, t, render::ZonePhase::ClassicSolid);
+                        draw_sky();
+                        zone_renderer->draw(*f, vp, camera.position, draw_view, t, render::ZonePhase::ClassicRest);
+                    } else {
+                        zone_renderer->draw(*f, vp, camera.position, draw_view, t);
+                    }
                     return;
                 }
                 // The zone's light first where it has a pass of its own (--zone-light).
