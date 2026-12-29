@@ -396,6 +396,7 @@ set(HAILSTONE_VULKAN_SOURCES
   src/render/world_decal_renderer.cpp
   src/render/world_geometry_renderer.cpp
   src/render/zone_renderer.cpp
+  src/render/zone_plain_build.cpp
   src/render/depth_tiles_pass.cpp
   src/render/lawn_cull_pass.cpp
   src/render/vulkan/frame_dump.cpp
@@ -1298,6 +1299,16 @@ foreach(stage zone.vert zone.frag post.frag)
   hailstone_add_shader_variant(hailstone_steady_${stage_target}_shader steady_${stage} shaders/${stage} -DHAILSTONE_FAR_STEADY=1)
   add_dependencies(hailstone_engine hailstone_steady_${stage_target}_shader)
 endforeach()
+# The zone's plain surfaces (render/zone_plain_build.h): the opaque and light-pass builds with them fixed on.
+hailstone_add_shader_variant(hailstone_plain_zone_shader plain_zone.frag shaders/zone.frag -DHAILSTONE_ZONE_PLAIN=1)
+hailstone_add_shader_variant(hailstone_steady_plain_zone_shader steady_plain_zone.frag shaders/zone.frag
+                             -DHAILSTONE_FAR_STEADY=1 -DHAILSTONE_ZONE_PLAIN=1)
+hailstone_add_shader_variant(hailstone_plain_zone_light_shader plain_zone_light.frag shaders/zone.frag
+                             -DHAILSTONE_ZONE_LIGHT=1 -DHAILSTONE_ZONE_PLAIN=1)
+hailstone_add_shader_variant(hailstone_classic_zone_shader classic_zone.frag shaders/zone.frag
+                             -DHAILSTONE_ZONE_CLASSIC=1)
+add_dependencies(hailstone_engine hailstone_plain_zone_shader hailstone_steady_plain_zone_shader
+                 hailstone_plain_zone_light_shader hailstone_classic_zone_shader)
 # The solid characters and objects of a tile-based GPU (DeviceCaps::tile_memory): no discard and no sample mask.
 hailstone_add_shader_variant(hailstone_actor_solid_shader actor_solid.frag shaders/actor.frag -DHAILSTONE_SOLID=1)
 hailstone_add_shader_variant(hailstone_object_solid_shader object_solid.frag shaders/object.frag -DHAILSTONE_SOLID=1
@@ -1925,6 +1936,7 @@ if(HAILSTONE_BUILD_TESTS)
     tests/heap_ranges_test.cpp
     tests/overlay_sight_test.cpp
     tests/zone_light_pass_test.cpp
+    tests/zone_plain_build_test.cpp
     tests/debug_labels_test.cpp
     tests/gpu_requirements_test.cpp
     tests/graphics_tier_test.cpp
@@ -1999,6 +2011,7 @@ if(HAILSTONE_BUILD_TESTS)
     tests/depth_tiles_test.cpp
     tests/ground_layers_test.cpp
     tests/ground_levels_test.cpp
+    tests/depth_snapshot_test.cpp
     tests/ground_shade_test.cpp
     tests/shadow_chunks_test.cpp
     tests/wrap_math_test.cpp

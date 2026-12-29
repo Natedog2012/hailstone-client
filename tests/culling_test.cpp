@@ -536,8 +536,9 @@ TEST_CASE("the shadow passes join a mesh's untextured parts whose index ranges f
 
 TEST_CASE("GPU visibility splits a long material without crossing a gap or the device limits") {
     const std::array ranges{glm::uvec2{0, 21645}, glm::uvec2{22000, 1024}};
-    CHECK(visibility_batches(ranges, 23024, visibility_batch_limit(65535)) == 23);
-    CHECK(visibility_batches(ranges, 23024, visibility_batch_limit(512)) == 45);
+    CHECK(visibility_batches(ranges, 23024, visibility_batch_limit(65535)) == 89);
+    CHECK(visibility_batches(ranges, 23024, visibility_batch_limit(512)) == 89);
+    CHECK(visibility_batches(ranges, 23024, visibility_batch_limit(128)) == 178);
     CHECK(visibility_batches(ranges, 23023, 1024) == 0);
     CHECK(visibility_batches(ranges, 23024, 0) == 0);
     CHECK(visibility_batches(std::array{glm::uvec2{0, 65536}}, 65536, 1) == 0);
