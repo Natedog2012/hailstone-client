@@ -455,6 +455,22 @@ TEST_CASE("Nameplate Manager: Modern previews and profile changes use the native
     CHECK(personal.fade.held);
     CHECK(personal.fade.to == 1);
     rig.conn.set_auto_attack(false);
+    draw_personal(16ms);
+    draw_personal(200ms);
+    draw_personal(51ms);
+    CHECK(personal.fade.to == 0);
+    rig.conn.set_auto_fire(true);
+    REQUIRE_FALSE(rig.conn.auto_attack());
+    REQUIRE_FALSE(rig.conn.in_combat());
+    draw_personal(16ms);
+    draw_personal(200ms);
+    CHECK(personal.fade.held);
+    CHECK(personal.fade.to == 1);
+    rig.conn.set_auto_fire(false);
+    draw_personal(16ms);
+    CHECK_FALSE(personal.fade.held);
+    draw_personal(101ms);
+    CHECK(personal.fade.to == 0);
     app::draw_nameplate_personal(host, personal, false, false, now());
     CHECK_FALSE(personal.fade.started);
 

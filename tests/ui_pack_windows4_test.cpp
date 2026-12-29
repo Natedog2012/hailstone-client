@@ -2120,6 +2120,14 @@ TEST_CASE("UI packs (modern): global idle fading follows auto attack and a held 
     s.conn.set_auto_attack(false);
     s.frames(20);
     CHECK(run("return alpha < .002") == "true");
+    s.conn.set_auto_fire(true);
+    s.frames(20);
+    CHECK(run("local c = hs.UI.hotbars.Context() return c.autoFire and not c.autoAttack and not c.combat and alpha == 1") == "true");
+    s.conn.set_auto_fire(false);
+    s.frames(3);
+    CHECK(run("return not hs.UI.hotbars.Context().autoFire and alpha == 1") == "true");
+    s.frames(10);
+    CHECK(run("return alpha < .002") == "true");
 
     for (const bool legacy : {false, true}) {
         if (legacy) {

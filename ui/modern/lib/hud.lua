@@ -361,7 +361,8 @@ local function contextActive(c)
   if not (c.fadeCombat or c.fadePet or c.fadeTarget) then return false end
   hotbars = hotbars or dofile("lib/hotbar_layout.lua")
   local ctx = hotbars.context()
-  return (c.fadeCombat and (ctx.combat or ctx.autoAttack)) or (c.fadePet and ctx.pet) or (c.fadeTarget and ctx.target)
+  return (c.fadeCombat and (ctx.combat or ctx.autoAttack or ctx.autoFire))
+      or (c.fadePet and ctx.pet) or (c.fadeTarget and ctx.target)
 end
 
 -- For controls whose contents are first known in the body, after Begin has taken the frame's alpha.

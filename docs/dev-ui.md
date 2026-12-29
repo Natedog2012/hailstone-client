@@ -853,8 +853,8 @@ Choose any combination of **Show on hover**, **Show on change**, **In combat**, 
 **Have a pet**. While any selected condition holds, the element stays visible. The countdown starts when the
 last condition ends or the element finishes fading in. Another change restarts the countdown.
 Holding a slider or scrollbar under the pointer counts as hovering. For fading, **In combat** means
-the server reports combat or melee auto attack is on. Combat-only visibility, hotbar paging and nameplate
-combat sizes still use the server flag alone.
+the server reports combat, melee auto attack is on, or ranged autofire (`/autofire`) is on. Combat-only
+visibility, hotbar paging and nameplate combat sizes still use the server flag alone.
 
 | Manager | Where to look | What triggers Show on change |
 | --- | --- | --- |

@@ -95,7 +95,7 @@ FadeInput observe_fade(const UiHost& host, const net::GameConnection& conn)
     const auto& source = layout.boolean("idle_fade") ? layout : host.global_idle_fade();
     if (!source.boolean("idle_fade")) return input;
     input.settings = &source;
-    input.auto_attack = conn.auto_attack();
+    input.auto_attack = conn.auto_attack() || conn.auto_fire();
     input.target = conn.target() && conn.world().spawns.contains(conn.target());
     input.pet = conn.pets().focused && conn.world().spawns.contains(conn.pets().focused);
     return input;

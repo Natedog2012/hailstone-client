@@ -642,7 +642,7 @@ local function idleFadeOptions()
   range("fadeDuration", "Fade duration", 3000, "%d ms", "Time to fade in or out. Set to zero for an instant change.")
   toggle("fadeHover", "Show on hover", "Keep the element visible while the pointer is over it.")
   toggle("fadeChange", "Show on change", "Reveal the element when its contents change. Timers and counters are ignored.")
-  toggle("fadeCombat", "In combat", "Stay visible during server combat or while melee auto attack is on.")
+  toggle("fadeCombat", "In combat", "Stay visible during server combat or while melee auto attack or ranged autofire is on.")
   toggle("fadeTarget", "Have a target", "Stay visible while you have a target.")
   toggle("fadePet", "Have a pet", "Stay visible while you have a pet.")
 end
