@@ -524,6 +524,8 @@ preserves the actions and keys of every slot.
 
 **Options → Interface → Idle fading** sets the character's managed HUD defaults (`hud.idleFade.*`).
 In the Hotbar Manager, **Global settings → All hotbars** can override them for all numbered bars.
+**Fade numbered bars together** (`hud.hotbar.global.fadeTogether`, off by default) gives bars that
+follow those settings a shared fade timer.
 Each bar's **Visibility** page lets it follow those settings, use its own or opt out. Existing
 hover-only bars keep that behavior. In the same manager,
 **Spell Bar → Customize → Fading**, **Discipline Window → Fading** and **Actions → Fading** each have their

@@ -6510,6 +6510,86 @@ TEST_CASE("Hotbar Manager HUD: bar overrides and legacy fades survive changes to
     CHECK(r.run("return checkFades(.3, .3)") == "true");
 }
 
+TEST_CASE("Hotbar Manager HUD: linked bars share hover, changes and transitions while respecting overrides") {
+    RolePackRig r("modern", {"hotbuttons.lua"});
+    game::HotButtonStore store;
+    r.t.host.hot_buttons = &store;
+    for (const auto* screen : {"HotButtonWnd", "HotButtonWnd2", "HotButtonWnd3", "HotButtonWnd4"})
+        r.t.api->show(screen, true);
+    REQUIRE(r.lua->set_setting("hud.pos.HotButtonWnd", "100,100"));
+    REQUIRE(r.lua->set_setting("hud.pos.HotButtonWnd2", "100,300"));
+    REQUIRE(r.lua->set_setting("hud.hotbar.global.fadeTogether", "1"));
+    REQUIRE(r.lua->set_setting("hud.idleFade.fade", "1"));
+    REQUIRE(r.lua->set_setting("hud.idleFade.fadeOpacity", "0"));
+    REQUIRE(r.lua->set_setting("hud.idleFade.fadeDelay", "180"));
+    REQUIRE(r.lua->set_setting("hud.idleFade.fadeDuration", "100"));
+    REQUIRE(r.lua->set_setting("hud.hotbar.3.fadeMode", "Custom"));
+    REQUIRE(r.lua->set_setting("hud.hotbar.3.fadeOpacity", "30"));
+    REQUIRE(r.lua->set_setting("hud.hotbar.3.fadeDelay", "0"));
+    REQUIRE(r.lua->set_setting("hud.hotbar.3.fadeDuration", "0"));
+    REQUIRE(r.lua->set_setting("hud.hotbar.4.fadeMode", "Off"));
+    auto& io = ImGui::GetIO();
+    io.AddMousePosEvent(-100, -100);
+    r.frames(2);
+    REQUIRE(r.run(R"lua(
+        alpha = {}
+        local info = hs.HotButtonInfo
+        hs.HotButtonInfo = function(w, ...)
+            alpha[w] = ui.GetStyleAlpha()
+            return info(w, ...)
+        end
+        function linked()
+            return alpha.HotButtonWnd == alpha.HotButtonWnd2 and math.abs(alpha.HotButtonWnd3 - .3) < .01
+                and alpha.HotButtonWnd4 == 1
+        end
+        return true
+    )lua") == "true");
+    r.frames(25);
+    CHECK(r.run("return linked() and alpha.HotButtonWnd < .002") == "true");
+    store.current(1, 0) = {game::HotButtonType::MenuButton, 4, -1, -1, "0000000000000000", 0, "Sit"};
+    r.frames(5);
+    CHECK(r.run("return linked() and alpha.HotButtonWnd > .1 and alpha.HotButtonWnd < .9") == "true");
+    r.frames(6);
+    CHECK(r.run("return linked() and alpha.HotButtonWnd == 1") == "true");
+    r.frames(20);
+    CHECK(r.run("return linked() and alpha.HotButtonWnd < .002") == "true");
+    // Replay uses real redraw deadlines. Keep the hold at zero while advancing ImGui's clock.
+    REQUIRE(r.lua->set_setting("hud.idleFade.fadeDelay", "0"));
+    r.lua->set_paint_cache(true, true);
+    const auto frames = [&](int count) {
+        for (int i = 0; i < count; ++i) {
+            r.frames(1);
+            r.lua->after_render();
+        }
+    };
+    frames(4);
+    io.AddMousePosEvent(112, 112);
+    frames(30);
+    CHECK(r.run("return linked() and alpha.HotButtonWnd == 1") == "true");
+    io.AddMousePosEvent(-100, -100);
+    frames(5);
+    CHECK(r.run("return linked() and alpha.HotButtonWnd > .1 and alpha.HotButtonWnd < .9") == "true");
+    frames(10);
+    CHECK(r.run("return linked() and alpha.HotButtonWnd < .002") == "true");
+    io.AddMousePosEvent(112, 112);
+    frames(12);
+    r.t.api->show("HotButtonWnd", false);
+    frames(28);
+    CHECK(r.run("return alpha.HotButtonWnd2 < .002") == "true");
+    r.lua->set_paint_cache(false, false);
+    r.t.api->show("HotButtonWnd", true);
+    REQUIRE(r.lua->set_setting("hud.hotbar.global.fadeMode", "Custom"));
+    REQUIRE(r.lua->set_setting("hud.hotbar.global.fadeOpacity", "20"));
+    REQUIRE(r.lua->set_setting("hud.hotbar.global.fadeDuration", "0"));
+    REQUIRE(r.lua->set_setting("hud.hotbar.global.fadeDelay", "0"));
+    REQUIRE(r.lua->set_setting("hud.hotbar.2.opacity", "70"));
+    r.frames(5);
+    CHECK(r.run("return alpha.HotButtonWnd == 1 and math.abs(alpha.HotButtonWnd2 - .7) < .01") == "true");
+    REQUIRE(r.lua->set_setting("hud.hotbar.global.fadeTogether", "0"));
+    r.frames(5);
+    CHECK(r.run("return alpha.HotButtonWnd == 1 and math.abs(alpha.HotButtonWnd2 - .2) < .01") == "true");
+}
+
 TEST_CASE("Hotbar Manager HUD: memorizing, changing a discipline and switching actions each wake their window") {
     RolePackRig r("modern", {"spellgems.lua", "combatability.lua", "actions.lua"});
     net::PlayerProfile profile;

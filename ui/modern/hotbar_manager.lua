@@ -149,6 +149,14 @@ local function fadeSettings(values, width, s, change, scope)
   fieldLabel(all and "Idle fading" or "Source", width, s)
   local picked = choose("fadeMode", indexOf(Fade.modes, values.fadeMode), all and allBarModes or Fade.modes)
   if picked then change("fadeMode", Fade.modes[picked]) end
+  if all then
+    ui.BeginDisabled(values.fadeMode == "Off")
+    toggle("Fade numbered bars together", "fadeTogether", values, change)
+    if ui.IsItemHovered() then
+      ui.SetTooltip("Bars set to Use global share hover and content changes.\nCustom, Off and window-menu Fades stay independent.")
+    end
+    ui.EndDisabled()
+  end
   if values.fadeMode == "Off" then return end
   if values.fadeMode == "Use global" then
     if values.legacyFade or (scope == "bar" and ui.GetSetting("hud.fades." .. State.window(State.selected)) == "1") then

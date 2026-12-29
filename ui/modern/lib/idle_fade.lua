@@ -1,4 +1,4 @@
--- Managed HUD elements share settings, never timers. The native renderers read
+-- Managed HUD elements inherit settings. The native renderers read
 -- these same per-character keys in UiHost::global_idle_fade.
 if modernIdleFade then return modernIdleFade end
 local Fade = {

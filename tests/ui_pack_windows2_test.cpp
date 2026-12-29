@@ -396,7 +396,7 @@ TEST_CASE("UI packs (modern): warmed hot bars and the manager keep Lua allocatio
     for (int bar = 2; bar <= 5; ++bar) s.api.show("HotButtonWnd" + std::to_string(bar), true);
 
     namespace sections = core::frame_sections;
-    auto measure = [&](const char* mode, bool moving_other_window = false) {
+    auto measure = [&](const char* mode, bool moving_other_window = false, bool paging = false) {
         CAPTURE(std::string_view(mode));
         constexpr int sample_frames = 60;
         s.frames(30);
@@ -405,15 +405,22 @@ TEST_CASE("UI packs (modern): warmed hot bars and the manager keep Lua allocatio
         for (int frame = 0; frame < sample_frames; ++frame) {
             if (moving_other_window)
                 REQUIRE(s.lua.set_setting("hud.pos.CompassWindow", frame % 2 ? "500,500" : "501,500"));
+            if (paging) actions.hot_buttons().set_page(0, frame % 2);
             s.frames(1);
         }
         const auto rows = sections::take_bytes();
-        sections::take();
+        const auto times = sections::take();
         REQUIRE(s.lua.load_status().errors.empty());
         REQUIRE(s.api.replaces("HotbarManagerWindow"));
         const auto allocation = [&](std::string_view name) {
             const auto row = std::ranges::find_if(rows, [&](const auto& value) { return value.first == name; });
             REQUIRE(row != rows.end());
+            if (std::getenv("HAILSTONE_HOTBAR_BENCH")) {
+                const auto time = std::ranges::find_if(times, [&](const auto& value) { return value.first == name; });
+                REQUIRE(time != times.end());
+                MESSAGE(std::string_view(mode), " ", name, " - ", static_cast<double>(row->second) / sample_frames, " B/frame, ",
+                        time->second / sample_frames, " ms/frame");
+            }
             return row->second;
         };
         CHECK(allocation("Lua window Hotbuttons") < 128 * sample_frames);
@@ -423,6 +430,14 @@ TEST_CASE("UI packs (modern): warmed hot bars and the manager keep Lua allocatio
     };
     measure("gameplay");
     measure("moving another HUD window", true);
+    REQUIRE(s.lua.set_setting("hud.hotbar.global.fadeMode", "Custom"));
+    REQUIRE(s.lua.set_setting("hud.hotbar.global.fadeDelay", "100"));
+    REQUIRE(s.lua.set_setting("hud.hotbar.global.fadeDuration", "100"));
+    measure("independent idle");
+    measure("independent paging", false, true);
+    REQUIRE(s.lua.set_setting("hud.hotbar.global.fadeTogether", "1"));
+    measure("linked idle");
+    measure("linked paging", false, true);
     s.api.show("HotbarManagerWindow", true);
     measure("editor");
     REQUIRE(luaL_dostring(s.lua.state(), "dofile('lib/hotbar_manager_state.lua').beginPlacement()") == LUA_OK);

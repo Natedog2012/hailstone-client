@@ -47,7 +47,7 @@ local globalFields = {
   { "tooltipPolicy", State.tooltipPolicies[1], State.tooltipPolicies },
   { "rangeCue", State.rangeCues[3], State.rangeCues },
   { "buttonLockOverride", State.buttonLockOverrides[1], State.buttonLockOverrides },
-  fadeMode, table.unpack(Fade.fields, 2),
+  { "fadeTogether", false }, fadeMode, table.unpack(Fade.fields, 2),
 }
 local globalKeys = {}
 for _, definition in ipairs(globalFields) do globalKeys[definition[1]] = "hud.hotbar.global." .. definition[1] end

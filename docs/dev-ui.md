@@ -834,11 +834,15 @@ A window's transparency is its own Opacity (right-click menu) times Options' Win
 With Fades ticked (`hud.fades.<window>`, off by default; the original's per-window Fades), it fades as CXWnd::OnProcessFrame does: to the Fade-to Transparency (`GlobalFadeToAlpha`) once the mouse has been away for the Fade Delay (`GlobalFadeDelay`), back while the mouse is over it, each over the Fade Duration (`GlobalFadeDuration`).
 
 In Modern, turn on **Fade while idle** under **Options → Interface → Idle fading** to set defaults for
-this character. The feature starts off. The settings are shared, but each element has its own timer.
+this character. The feature starts off. By default each element has its own timer.
 A new buff reveals its tray. Changing a hotbar page reveals only that bar.
 
 - **Hotbar Manager → Global settings → All hotbars** controls the numbered bars. Choose **Use UI global**
   to follow Options, **Custom** for a separate set of defaults or **Off** to disable fading on bars that follow it.
+- Enable **Fade numbered bars together** there to share the timer across bars using those settings.
+  Hovering one bar or changing its page or assignments wakes all linked bars when that trigger is enabled.
+  They fade out together and keep their individual active opacity. Bars set to **Custom** or **Off** and
+  bars using the frame menu's **Fades** stay independent.
 - In **EQ → UI Managers**, each element starts on **Use global**. Numbered bars follow **All hotbars**.
   Everything else follows Options, including the Spell Bar, Discipline Window and Actions.
 - Choose **Custom** to set an element's own fade or **Off** to keep it visible. Choose **Use global** again

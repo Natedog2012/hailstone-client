@@ -10,6 +10,7 @@ local binds = dofile("lib/hotbar_manager_bindings.lua")
 local actions = dofile("lib/hotbar_manager_actions.lua")
 local snap = dofile("lib/snap.lua")
 local T, C = hud.T, hud.T.color
+local linkedFade = hud.NewFadeGroup()
 local SLOT_COUNT = 12
 local PANEL = { radius = 6 }
 local labelFrame, labelCount = -1, 0
@@ -451,7 +452,7 @@ local function bar(index)
 
   ui.window(name, function()
     if not API.session.InGame() then return end
-    if not state.mode and not API.windows.Shown(window) then return end
+    if not state.mode and not API.windows.Shown(window) then hud.ForgetFade(window); return end
     actions.tick()
     config, settings, context = state.bar(index), state.settings(), layout.context()
     placing = state.mode == "place"
@@ -478,6 +479,7 @@ local function bar(index)
     appearance.fadeDelay = state.hasOverride(index, "fadeDelay") and config.fadeDelay / 1000 or nil
     local inherited = config.fadeMode == "Use global" and Fade.resolve(settings)
     opts.idleFade = Fade.resolve(config, inherited or false, inherited and T.Setting(frameFadeKey) == "1")
+    opts.fadeGroup = settings.fadeTogether and inherited and linkedFade or nil
     opts.fadeOff = config.fadeMode == "Off"
     opts.appearance = appearance
     hud.Window(window, name, opts, body)

@@ -354,7 +354,8 @@ local function fadeSettings()
   return globals
 end
 
--- The manager owns the settings. Each visible window keeps its own transition.
+-- Windows normally keep their own transition. Linked bars share a transition,
+-- but each still reports hover from inside its own window.
 local fades = {}
 local hotbars
 local function contextActive(c)
@@ -365,43 +366,48 @@ local function contextActive(c)
       or (c.fadePet and ctx.pet) or (c.fadeTarget and ctx.target)
 end
 
+-- Earlier bars have already drawn. Invalidate them and ask any later bars
+-- that still receive this frame's old alpha to draw again as well.
+local function wakeGroup(group)
+  if group.pending then return end
+  group.pending = true
+  ui.Invalidate()
+end
+
 -- For controls whose contents are first known in the body, after Begin has taken the frame's alpha.
 function hud.FadeChanged(key)
   local f = fades[key]
+  f = f and (f.group or f)
   if f and f.onChange then
+    if f.members then wakeGroup(f) end
     f.changed = true
     ui.RedrawIn(0)
   end
 end
 
--- An extension of the per-window Fades option. Keep the original Display settings for unmanaged windows.
--- A state stays active until it ends. A change is a pulse. Both get the full hold after fading back in.
-local function windowAlpha(key, k, layout, opts, managed)
-  local appearance = opts.appearance
-  if appearance and appearance.editing then fades[key] = nil; return 1 end
-  local g = fadeSettings()
+function hud.ForgetFade(key)
   local f = fades[key]
-  if not f then
-    f = { from = g.alpha, to = g.alpha }
-    fades[key] = f
+  if f and f.group then
+    local group = f.group
+    group.members[key] = nil
+    if f.hovered then wakeGroup(group) end
+    if not next(group.members) then
+      group.from, group.to = 1, 1
+      group.since, group.over, group.held, group.changed = nil, nil, nil, nil
+    end
   end
-  local target = g.alpha
-  local opacity = managed and managed.opacity / 100 or (appearance and appearance.opacity) or num(k.alpha, 1.0)
-  local c = opts.idleFade
-  -- Keep the legacy frame-menu Fades setting until the player explicitly overrides it.
-  if c and c.uiGlobal and Setting(k.fades) == "1" then c = nil end
-  local fade = appearance and appearance.fade
-  if opts.fadeOff then fade = false
-  elseif c then fade = true end
-  if fade == nil then fade = Setting(k.fades) == "1" end
-  local duration = c and c.fadeDuration / 1000 or g.duration
+  fades[key] = nil
+end
+
+-- A state stays active until it ends. A change is a pulse. Both get the full hold after fading back in.
+local function transition(f, peak, idle, duration, delay, fade, c, opts)
+  local target = peak
   local now
-  if fade and not layout then
+  if fade then
     f.onHover = not c or c.fadeHover
     f.onChange = c and c.fadeChange
     local held = (f.onHover and f.hovered) or (c and (opts.fadeActive or contextActive(c)))
     local pulse = f.onChange and (opts.fadeChanged or f.changed)
-    local delay = c and c.fadeDelay / 1000 or (appearance and appearance.fadeDelay) or g.delay
     if held or f.held or pulse or not f.over then
       now = ui.Clock()
       f.over = now
@@ -413,15 +419,13 @@ local function windowAlpha(key, k, layout, opts, managed)
       now = now or ui.Clock()
       local left = f.over + delay - now
       if left > 0 then ui.RedrawIn(left)
-      elseif not pulse then
-        local idle = c and c.fadeOpacity / 100 or (appearance and appearance.fadeOpacity)
-        target = idle and opacity > 0 and g.alpha * math.min(1, idle / opacity) or g.to
+      elseif not pulse then target = idle
       else ui.RedrawIn(0) end
     end
   else
     f.over, f.held, f.hovered, f.changed, f.onHover, f.onChange = nil, nil, nil, nil, nil, nil
   end
-  if target == f.to and not f.since then return opacity * f.to end
+  if target == f.to and not f.since then return f.to end
   now = now or ui.Clock()
   local t = (f.since and duration > 0) and math.min(1, (now - f.since) / duration) or 1
   local current = f.from + (f.to - f.from) * t
@@ -432,7 +436,57 @@ local function windowAlpha(key, k, layout, opts, managed)
     f.since = nil -- eased all the way: settled
   end
   if f.since then ui.RedrawIn(0) end
-  return opacity * current
+  return current
+end
+
+-- A bar can report a change after earlier bars have drawn. Sample the group
+-- once per frame, carrying its next redraw deadline to every cached bar.
+function hud.NewFadeGroup()
+  local group = { members = {}, from = 1, to = 1 }
+  function group.advance()
+    group.pending, group.hovered = false, false
+    for _, member in pairs(group.members) do
+      if member.hovered then group.hovered = true; break end
+    end
+    local c = group.config
+    return transition(group, 1, 0, c.fadeDuration / 1000, c.fadeDelay / 1000, true, c, group)
+  end
+  return group
+end
+
+local function windowAlpha(key, k, layout, opts, managed)
+  local appearance = opts.appearance
+  if appearance and appearance.editing then hud.ForgetFade(key); return 1 end
+  local g = fadeSettings()
+  local opacity = managed and managed.opacity / 100 or (appearance and appearance.opacity) or num(k.alpha, 1.0)
+  local c = opts.idleFade
+  -- Keep the legacy frame-menu Fades setting until the player explicitly overrides it.
+  if c and c.uiGlobal and Setting(k.fades) == "1" then c = nil end
+  local group = (c and not layout and not opts.fadeActive and opts.fadeGroup) or nil
+  local f = fades[key]
+  if f and f.group ~= group then hud.ForgetFade(key); f = nil end
+  if not f then
+    f = { from = g.alpha, to = g.alpha, group = group }
+    fades[key] = f
+    if group then group.members[key] = f end
+  end
+  if group then
+    group.config = c
+    f.onHover = c.fadeHover
+    local visible = ui.FrameShared(group, group.advance)
+    if group.pending then ui.RedrawIn(0) end
+    local idle = math.min(opacity, c.fadeOpacity / 100)
+    return g.alpha * (idle + (opacity - idle) * visible)
+  end
+  local fade = appearance and appearance.fade
+  if opts.fadeOff then fade = false
+  elseif c then fade = true end
+  if fade == nil then fade = Setting(k.fades) == "1" end
+  local duration = c and c.fadeDuration / 1000 or g.duration
+  local delay = c and c.fadeDelay / 1000 or (appearance and appearance.fadeDelay) or g.delay
+  local idle = c and c.fadeOpacity / 100 or (appearance and appearance.fadeOpacity)
+  local target = idle and opacity > 0 and g.alpha * math.min(1, idle / opacity) or g.to
+  return opacity * transition(f, g.alpha, target, duration, delay, fade and not layout, c, opts)
 end
 
 -- Ask inside the real window so a cached HUD can keep it until the mouse enters or leaves.
@@ -449,6 +503,7 @@ local function noteHover(key, clickThrough)
     over = ui.IsMouseHoveringRect(x, y, x + w, y + h)
   end
   if over ~= f.hovered then
+    if f.group and (over or f.hovered) then wakeGroup(f.group) end
     f.hovered = over
     if over or f.held then ui.RedrawIn(0) end
   end
@@ -456,7 +511,8 @@ end
 
 -- (from its right-click menu, while open: the window stays in full view)
 local function fadesMenuItem(key, opts)
-  if fades[key] then fades[key].over = ui.Clock() end
+  local f = fades[key]
+  if f then (f.group or f).over = ui.Clock() end
   local on = ui.GetSetting("hud.fades." .. key) == "1"
   if opts.fadeOff or (opts.idleFade and not (opts.idleFade.uiGlobal and on)) then
     ui.TextDisabled("Fades (set in manager)")
@@ -660,6 +716,7 @@ end
 --   opts.moveGrid() -> g or nil  an alternate drag grid, in screen pixels
 --   opts.appearance               optional opacity, fade, fadeOpacity, fadeDelay (seconds), and editing (full alpha)
 --   opts.idleFade                 resolved manager settings (percent, milliseconds)
+--   opts.fadeGroup                optional shared transition for bars inheriting the same settings
 --   opts.fadeOff                  explicitly override both inherited and frame-menu fades
 --   opts.fadeChanged, fadeActive  a content change this draw, or an interaction to keep visible
 --   opts.editorHandle = true     the body owns the frame's input while editing
@@ -696,10 +753,10 @@ function hud.Window(screen, title, opts, body)
   wasShown[key] = shown and true or false
   if not shown then
     opened[key] = nil
-    fades[key] = nil
+    hud.ForgetFade(key)
     return
   end
-  if opts.hideWhen and not layout and not opened[key] and opts.hideWhen() then fades[key] = nil; return end
+  if opts.hideWhen and not layout and not opened[key] and opts.hideWhen() then hud.ForgetFade(key); return end
   local k = keysOf(key)
   local locked = hud.Locked(key)
   if opts.locked then locked = opts.locked() end

@@ -3641,6 +3641,35 @@ TEST_CASE("UI packs (modern): Hotbar Manager text, visibility and global widgets
     CHECK(ImGui::FindWindowByName("UI errors") == nullptr);
 }
 
+TEST_CASE("UI packs (modern): Hotbar Manager stages, reverts and saves linked numbered bar fades") {
+    HotbarManagerFixture f("ui_pack_hotbar_linked_fades");
+    auto& ui = f.controls;
+    f.session.frames(3);
+    ui.click("Global settings");
+    ui.run(R"lua(
+        bars = dofile('lib/hotbar_manager_state.lua')
+        assert(bars.settings().fadeMode == 'Use global' and bars.settings().fadeTogether == false)
+    )lua");
+    ui.click("Fade numbered bars together");
+    ui.run(R"lua(
+        assert(bars.dirty() and bars.settings().fadeTogether)
+        assert(ui.GetSetting('hud.hotbar.global.fadeTogether', '') == '')
+    )lua");
+    ui.click("Revert");
+    ui.run("assert(not bars.dirty() and not bars.settings().fadeTogether)");
+    ui.click("Fade numbered bars together");
+    ui.click("Apply changes");
+    CHECK(f.saved_settings().find("hud.hotbar.global.fadeTogether=1\n") != std::string::npos);
+    ui.run("assert(not bars.dirty() and bars.settings().fadeTogether and bars.bar(1).fadeTogether == nil)");
+    ui.click("##fadeMode");
+    ui.click("Custom##fadeMode2");
+    ui.click("Fade numbered bars together");
+    ui.click("Apply changes");
+    CHECK(f.saved_settings().find("hud.hotbar.global.fadeTogether=0\n") != std::string::npos);
+    ui.run("assert(bars.settings().fadeMode == 'Custom' and not bars.settings().fadeTogether)");
+    CHECK(f.session.lua.load_status().errors.empty());
+}
+
 TEST_CASE("UI packs (modern): fallback chat appears only without a chat replacement") {
     namespace tabs = app::chat_tabs;
     const auto src = fs::path(__FILE__).parent_path().parent_path() / "ui" / "modern";
