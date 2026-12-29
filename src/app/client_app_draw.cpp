@@ -3,6 +3,7 @@
 #include "app/nameplate_module.h"
 #include "app/client_app_internal.h"
 #include "app/camera_obstruction.h"
+#include "app/group_indicators.h"
 #include "ui/scene_services.h"
 #include "app/nameplate_layer.h"
 #include "app/nameplate_canvas_context.h"
@@ -26,6 +27,15 @@
 #include "plugin/ui_bridge.h"
 
 namespace hailstone::app::client_internal {
+
+void ClientApp::draw_group_indicators(const glm::mat4& view_proj) {
+    if (!group_indicator_options_.enabled || !conn_) return;
+    const auto indicators = group_indicators(ui_host_, view_proj, feet_, hidden_spawn(), market_hidden_,
+                                             group_indicator_options_, group_indicator_snapshot_);
+    if (indicators.count)
+        paint_group_indicators(*ui_.world_draw_list(), indicators, group_indicator_options_,
+                               {view_area_.x, view_area_.y, view_area_.w, view_area_.h}, ui_.scale());
+}
 
 void ClientApp::draw_text_overlay() {
     // CTextOverlay::Draw @0x41f610 (game/text_overlay.h): the line wrapped in {x0 + W/4, y0 + 0.33 H, x0 + 3W/4, y1},
@@ -771,6 +781,7 @@ void ClientApp::update_ui_host() {
     h.registry = automation_ ? &automation_->registry() : nullptr;
     if (!h.tlo_context && automation_) h.tlo_context = [this]() -> const mq::Context& { return automation_->context(); };
     h.in_game = screen_ == Screen::InGame && player_ready_ && conn_;
+    if (h.in_game && !h.group_indicator_pins.empty()) h.group_indicator_pins.retain(h.conn->group());
     h.ui_ready = h.in_game || screen_ == Screen::Characters;
     h.game_state = h.in_game ? 5 : screen_ == Screen::Characters ? 1 : screen_ == Screen::Create ? 2 : 0;
     h.server_select = screen_ == Screen::Servers && !play_launching_ ? &server_view_ : nullptr;

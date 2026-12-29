@@ -321,7 +321,8 @@ end)
 -- ---------------------------------------------------------------- group
 local MEMBER_IDS = {} -- each row's button and the group window's gauge for it
 for i = 1, 5 do
-  MEMBER_IDS[i] = { button = "##member" .. i, gauge = "Gauge" .. i, pet = "PetGauge" .. i }
+  MEMBER_IDS[i] = { button = "##member" .. i, gauge = "Gauge" .. i, pet = "PetGauge" .. i,
+    pin = "Hailstone_GroupPin" .. i }
 end
 local members = {} -- the members shown this frame (records kept from frame to frame)
 
@@ -357,6 +358,8 @@ ui.window("HUD Group", function()
       m.rowH = 62 + (m.manaText ~= "" and 23 or 0) + (m.enduranceText ~= "" and 23 or 0) + (m.pet and 23 or 0)
       height = height + m.rowH + 6
       m.roles = roles.Mask("GroupWindow", i)
+      local _, pinned = API.windows.ChildState("GroupWindow", MEMBER_IDS[i].pin)
+      m.pinned = pinned
       if tr then
         m.tint = m.rgba
         m.tint[1], m.tint[2], m.tint[3] = tr, tg, tb
@@ -387,6 +390,10 @@ ui.window("HUD Group", function()
       local iconSize, iconGap = T.px(18), T.px(4)
       local iconW = roles.Width(m.roles, iconSize, iconGap)
       local readoutW = ui.CalcTextSize(m.hpText)
+      if m.pinned then
+        readoutW = readoutW + iconGap + iconSize
+        roles.Pin(x1 - p - readoutW, y + T.px(6) + (th - iconSize) / 2, iconSize, true, C.accent)
+      end
       local name = T.fit(m.name:gsub("\n.*", ""), x1 - x0 - 2 * p - readoutW - T.px(8)
         - (iconW > 0 and iconW + T.px(6) or 0))
       local nameW = ui.CalcTextSize(name)

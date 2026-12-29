@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "app/camera_fade_options.h"
+#include "app/group_indicator_options.h"
 #include "app/ui_refresh_option.h"
 #include "core/atomic_file.h"
 #include "core/config.h"
@@ -694,6 +695,88 @@ TEST_CASE("Settings files: Find trail choice is restored independently for each 
     CHECK(config.get_int("display.find_trail_style", 0) == 1);
     config.detach_character();
     CHECK(config.get_int("display.find_trail_style", 0) == 0);
+}
+
+TEST_CASE("Settings files: offscreen group indicators start disabled and follow each character") {
+    using app::GroupIndicatorOptions;
+    test::ScratchDir tmp("group_indicator_settings");
+    const auto shared = tmp.path() / "hailstone.ini";
+    const auto one = tmp.path() / "One" / "hailstone.ini";
+    const auto two = tmp.path() / "Two" / "hailstone.ini";
+    Config config;
+    REQUIRE(config.save_now(shared));
+    REQUIRE(config.attach_character(one));
+    auto options = GroupIndicatorOptions::load(config);
+    CHECK_FALSE(options.enabled);
+    CHECK(options.numbers);
+    CHECK_FALSE(options.compact);
+    CHECK(options.height == 4);
+    CHECK(options.inset == 10);
+    CHECK_FALSE(options.option("unrelated"));
+    CHECK_FALSE(options.set(config, "unrelated", 1));
+    REQUIRE(options.set(config, "group_indicators", 1));
+    REQUIRE(options.set(config, "group_indicator_numbers", 0));
+    REQUIRE(options.set(config, "group_indicator_compact", 1));
+    REQUIRE(options.set(config, "group_indicator_height", 31));
+    REQUIRE(options.set(config, "group_indicator_inset", -1));
+    const std::pair<std::string_view, int> custom[] = {
+        {"group_indicator_all", 1}, {"group_indicator_name", 0}, {"group_indicator_elevation", 0},
+        {"group_indicator_rear", 0}, {"group_indicator_distance", 1}, {"group_indicator_health", 1},
+        {"group_indicator_background", 0}, {"group_indicator_placement", GroupIndicatorOptions::Top},
+        {"group_indicator_shape", GroupIndicatorOptions::Chevron}, {"group_indicator_size", 125},
+        {"group_indicator_opacity", 90}, {"group_indicator_fade", 50}, {"group_indicator_fade_span", 300},
+        {"group_indicator_fade_min", 0}, {"group_indicator_color_text", 0}, {"group_indicator_color_panel", 0xaabbee},
+        {"group_indicator_color_above", 0x123456}, {"group_indicator_color_level", 0xabcdef},
+        {"group_indicator_color_below", 0xffffff},
+    };
+    for (const auto& [key, value] : custom) {
+        CHECK(options.option(key) != value);
+        REQUIRE(options.set(config, key, value));
+        CHECK(options.option(key) == value);
+    }
+    CHECK(options.enabled);
+    CHECK(options.height == 30);
+    CHECK(options.inset == 4);
+    REQUIRE(config.save_now(shared));
+    REQUIRE(config.attach_character(two));
+    options = GroupIndicatorOptions::load(config);
+    for (const auto& setting : custom)
+        CHECK(options.option(setting.first) == GroupIndicatorOptions{}.option(setting.first));
+    CHECK_FALSE(options.enabled);
+    CHECK(options.numbers);
+    CHECK_FALSE(options.compact);
+    CHECK(options.height == 4);
+    CHECK(options.inset == 10);
+
+    Config restarted;
+    REQUIRE(restarted.load(shared));
+    REQUIRE(restarted.attach_character(one));
+    options = GroupIndicatorOptions::load(restarted);
+    CHECK(options.option("group_indicators") == 1);
+    CHECK(options.option("group_indicator_numbers") == 0);
+    CHECK(options.option("group_indicator_compact") == 1);
+    CHECK(options.option("group_indicator_height") == 30);
+    CHECK(options.option("group_indicator_inset") == 4);
+    for (const auto& [key, value] : custom) CHECK(options.option(key) == value);
+    REQUIRE(options.set(restarted, "group_indicator_color_below", -1));
+    CHECK(options.color_below == GroupIndicatorOptions{}.color_below);
+    CHECK(options.color_text == 0);
+    // Hand-edited values go through the same limits as live edits.
+    restarted.set_int("display.group_indicator_height", -5);
+    restarted.set_int("display.group_indicator_inset", 100);
+    restarted.set_int("display.group_indicator_fade_span", 0);
+    restarted.set_int("display.group_indicator_placement", 7);
+    restarted.set_int("display.group_indicator_opacity", -30);
+    restarted.set_int("display.group_indicator_color_panel", 0x1000000);
+    options = GroupIndicatorOptions::load(restarted);
+    CHECK(options.height == 0);
+    CHECK(options.inset == 80);
+    CHECK(options.fade_span == 10);
+    CHECK(options.placement == GroupIndicatorOptions::Bottom);
+    CHECK(options.opacity == 20);
+    CHECK(options.color_panel == GroupIndicatorOptions{}.color_panel);
+    restarted.detach_character();
+    CHECK_FALSE(GroupIndicatorOptions::load(restarted).enabled);
 }
 
 TEST_CASE("Settings files: each line of the log file starts with its time") {

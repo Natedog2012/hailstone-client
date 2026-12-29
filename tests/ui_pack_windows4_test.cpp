@@ -1943,6 +1943,129 @@ TEST_CASE("UI packs: Options Colors opens the class picker and resets the palett
     }
 }
 
+TEST_CASE("UI packs (modern): Interface edits group indicators and search finds settings across views") {
+    test::ScratchDir scratch("ui_pack_group_indicator_options");
+    const auto dir = scratch.path();
+    fs::create_directories(dir / "game");
+    fs::copy(fs::path(__FILE__).parent_path().parent_path() / "ui" / "modern", dir / "modern",
+             fs::copy_options::recursive);
+    std::unique_ptr<ImGuiContext, decltype(&ImGui::DestroyContext)> ctx(ImGui::CreateContext(), ImGui::DestroyContext);
+    auto& io = ImGui::GetIO();
+    io.IniFilename = nullptr;
+    io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+    std::map<std::string_view, int> settings{
+        {"group_indicators", 0}, {"group_indicator_all", 0}, {"group_indicator_placement", 0},
+        {"group_indicator_shape", 0}, {"group_indicator_size", 100}, {"group_indicator_inset", 10},
+        {"group_indicator_background", 1}, {"group_indicator_name", 1}, {"group_indicator_compact", 0},
+        {"group_indicator_rear", 1}, {"group_indicator_health", 0}, {"group_indicator_distance", 0},
+        {"group_indicator_elevation", 1}, {"group_indicator_numbers", 1}, {"group_indicator_height", 4},
+        {"group_indicator_opacity", 80}, {"group_indicator_fade", 0}, {"group_indicator_fade_span", 100},
+        {"group_indicator_fade_min", 25}, {"group_indicator_color_level", 0x112233},
+        {"group_indicator_color_text", 0x224466}, {"target_ring_color_0", 0x808080}};
+    Session s(dir, "modern");
+    s.host.find_option = [&](std::string_view name) -> std::optional<int> {
+        if (auto it = settings.find(name); it != settings.end()) return it->second;
+        return std::nullopt;
+    };
+    s.host.set_option = [&](std::string_view name, int value) {
+        if (auto it = settings.find(name); it != settings.end()) it->second = value;
+    };
+    auto* L = s.lua.state();
+    REQUIRE(s.lua.set_setting("options.section", "Interface"));
+    // Record real mouse targets. Sliders are clicked at their upper limit.
+    REQUIRE(luaL_dostring(L, R"lua(
+        points = {}
+        local input = ui.InputTextWithHint
+        ui.InputTextWithHint = function(label, ...)
+            local v, changed = input(label, ...)
+            if label == "##optionssearch" and query then return query, true end
+            return v, changed
+        end
+        for _, key in ipairs({"Button", "Checkbox", "SliderInt", "BeginCombo", "Selectable"}) do
+            local draw = ui[key]
+            ui[key] = function(label, ...)
+                local a, b = draw(label, ...)
+                if label:find("##group_indicator", 1, true) or label == "Labels" or label == "Colors"
+                    or label == "Left only##4" or label == "Triangle##3" then
+                    local x0, y0, x1, y1 = ui.GetItemRect()
+                    points[label] = { key == "SliderInt" and x1 - 3 or (x0 + x1) / 2, (y0 + y1) / 2 }
+                end
+                return a, b
+            end
+        end
+        hs.ShowWindow("OptionsWindow", true)
+    )lua") == LUA_OK);
+    s.display_size = {1600, 1500};
+    s.frames(3);
+    ImGui::SetWindowPos("Options##hailstone", {410, 40});
+    ImGui::SetWindowSize("Options##hailstone", {780, 1350});
+    s.frames(3);
+    auto click = [&](const char* label) {
+        INFO(label);
+        lua_getglobal(L, "points");
+        lua_getfield(L, -1, label);
+        REQUIRE(lua_istable(L, -1));
+        lua_rawgeti(L, -1, 1);
+        lua_rawgeti(L, -2, 2);
+        io.AddMousePosEvent(static_cast<float>(lua_tonumber(L, -2)), static_cast<float>(lua_tonumber(L, -1)));
+        lua_pop(L, 4);
+        s.frames(1);
+        io.AddMouseButtonEvent(0, true);
+        s.frames(1);
+        io.AddMouseButtonEvent(0, false);
+        s.frames(3);
+    };
+    REQUIRE(luaL_dostring(L, "assert(points['##group_indicator_view'] == nil)") == LUA_OK);
+    CHECK(settings.at("group_indicators") == 0);
+    click("##group_indicators");
+    REQUIRE(settings.at("group_indicators") == 1);
+    click("##group_indicator_all");
+    click("##group_indicator_placement");
+    click("Left only##4");
+    click("##group_indicator_shape");
+    click("Triangle##3");
+    click("##group_indicator_size");
+    click("##group_indicator_inset");
+    CHECK(settings.at("group_indicator_all") == 1);
+    CHECK(settings.at("group_indicator_placement") == 3);
+    CHECK(settings.at("group_indicator_shape") == 2);
+    CHECK(settings.at("group_indicator_size") == 180);
+    CHECK(settings.at("group_indicator_inset") == 80);
+    click("##group_indicator_view");
+    click("Labels");
+    click("##group_indicator_numbers");
+    click("##group_indicator_compact");
+    click("##group_indicator_height");
+    CHECK(settings.at("group_indicator_numbers") == 0);
+    CHECK(settings.at("group_indicator_compact") == 1);
+    CHECK(settings.at("group_indicator_height") == 30);
+    click("##group_indicator_view");
+    click("Colors");
+    click("##group_indicator_color_text");
+    REQUIRE(s.api.shown("ColorPickerWnd"));
+    REQUIRE(s.host.color_pick);
+    CHECK(s.host.color_pick->rgb == 0x224466u);
+    s.api.show("ColorPickerWnd", false);
+    s.frames(3);
+    click("Default Colors##group_indicators");
+    CHECK(settings.at("group_indicator_color_text") == -1);
+    CHECK(settings.at("group_indicator_color_level") == -1);
+    CHECK(settings.at("target_ring_color_0") == 0x808080);
+
+    REQUIRE(luaL_dostring(L, "points = {}; query = 'offscreen group indicators'") == LUA_OK);
+    s.frames(3);
+    click("##group_indicators");
+    CHECK(settings.at("group_indicators") == 0);
+    REQUIRE(luaL_dostring(L, "points = {}; query = 'group indicator fade'") == LUA_OK);
+    s.frames(3);
+    click("##group_indicator_fade_span");
+    click("##group_indicator_fade_min");
+    CHECK(settings.at("group_indicator_fade_span") == 1000);
+    CHECK(settings.at("group_indicator_fade_min") == 100);
+    CHECK(settings.at("group_indicators") == 0);
+    CHECK(ImGui::FindWindowByName("UI errors") == nullptr);
+}
+
 TEST_CASE("UI packs: Options changes the Find trail style, Tab targeting and respects addon contributions to name plates") {
     for (const char* pack : {"modern", "gamepad"}) {
         INFO(std::string(pack));

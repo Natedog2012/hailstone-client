@@ -3692,7 +3692,9 @@ These host functions and hooks were appended later in ABI 3, after every earlier
 - A denial beats another extension's marker.
 - An active guide rechecks before observing its destination's position and retires its trail on denial.
 - With no policy, stock behaviour remains.
-- It controls UI presentation, not spawn data for scripts or native code; the player and group map stay available.
+- The marker check covers group marks and [offscreen group indicators](dev-ui.md#offscreen-group-indicators).
+  A denial suppresses both. The player's own map arrow and the spawn data available to scripts and native
+  code are independent of that check.
 
 #### Map policy
 

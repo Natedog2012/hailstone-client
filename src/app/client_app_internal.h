@@ -25,6 +25,7 @@
 #include "game/effect_hooks.h"
 #include "app/device_loss.h"
 #include "app/graphics_apply.h"
+#include "app/group_indicator_options.h"
 #include "app/hud_refresh.h"
 #include "platform/input_swallow.h"
 #include "platform/process.h"
@@ -2096,6 +2097,7 @@ private:
     }
     void receive_chat_bubble(const net::ChatEvent& event);
     void draw_chat_bubbles(const glm::mat4& view_proj, Clock::time_point now);
+    void draw_group_indicators(const glm::mat4& view_proj);
     void clear_chat_bubbles();
     // The 3D target indicator (app/target_ring.cpp, game/target_indicator.h): the ring at the target's feet, drawn
     // on the world depth snapshot after opaque characters and before begin_translucent.
@@ -3325,6 +3327,8 @@ private:
     bool head_tracking_ = true; // Hailstone: models turn their heads to whom they look at (display.head_tracking)
     bool npc_looks_ = true;     // Hailstone: NPCs look at the player near them (display.npc_looks)
     bool target_plate_through_walls_ = false; // Hailstone: the target's name shown behind walls (display.target_plate_through_walls)
+    GroupIndicatorOptions group_indicator_options_;
+    game::Spawn group_indicator_snapshot_; // reuse owned storage across map visibility callbacks
     bool target_plate_highlight_ = true; // Hailstone: the target's name on a dark plate with a marker (display.target_plate_highlight)
     game::PlateStyle plate_style_;    // Hailstone: the name plates' font, size, edge and shrink (game/nameplate_style.h)
     game::QolOptions qol_;            // Hailstone: the Options window's QoL tab switches (game/qol_options.h)

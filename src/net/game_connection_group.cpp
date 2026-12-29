@@ -682,6 +682,7 @@ void GameConnection::handle_group(Op op, const AppPacket& p) {
         StateGroup sg(group_, me, [&](std::uint32_t id, std::vector<std::string> args) { say(id, std::move(args)); });
         bool grouped = group_.active;
         game::handle_group_world_message(grouped, g, sg);
+        if (op == Op::GroupDisbandYou || op == Op::GroupDelete) ++group_.disband_serial;
         if (!grouped) {
             group_.clear();
             reset_group_leadership();

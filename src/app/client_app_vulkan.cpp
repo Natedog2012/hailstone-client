@@ -836,6 +836,7 @@ void ClientApp::record_scene(const SceneFrame& input, render::FrameInfo& target,
                     draw_nameplates(*f, plain_vp, vp, {f->extent.width, f->extent.height}, lit.far_plane, dt, t);
                     lap.mark("nameplates", "text overlay");
                     if (!chat_bubbles_.empty()) draw_chat_bubbles(plain_vp, now);
+                    if (actor_renderer_) draw_group_indicators(plain_vp);
                     draw_text_overlay();
                     draw_resume_banner();
                     lap.mark("text overlay", "box windows");

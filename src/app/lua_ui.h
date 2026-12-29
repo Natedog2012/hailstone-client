@@ -2,6 +2,7 @@
 
 #include "app/box_ui_call.h"
 #include "app/key_diagnostics.h"
+#include "app/group_indicator_pins.h"
 #include "app/nameplate_manager_settings.h"
 
 // The `hs` table of the Lua UI packs (ui/<pack>): the scripts are written against the original client's
@@ -69,6 +70,7 @@ class Gamepad;
 struct UiHost {
     game::NameplateCanvasRegistry* nameplates = nullptr;
     nameplates::Store nameplate_settings;
+    GroupIndicatorPins group_indicator_pins;
     std::uint32_t nameplate_indicators = 0; // supported flags while the built-in manager is open
     std::function<std::vector<ui::UiPack>()> interface_list;
     std::function<ui::InterfaceStatus()> interface_status;

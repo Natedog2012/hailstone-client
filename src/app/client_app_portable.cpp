@@ -223,6 +223,7 @@ void ClientApp::draw_portable(const SceneFrame& input, render::FrameTarget& targ
                 draw_nameplates({}, view_proj, view_proj, size, far_plane, dt, seconds);
                 lap.mark("nameplates", "text overlay");
                 if (!chat_bubbles_.empty()) draw_chat_bubbles(view_proj, input.now);
+                draw_group_indicators(view_proj);
                 draw_text_overlay();
                 draw_resume_banner();
             }

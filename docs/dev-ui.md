@@ -989,6 +989,79 @@ In a group, right-click a member's name in the Group window, or your own in the 
 
 Rules: docs/mechanics.md "Group roles". The controls use the GroupWindow / PlayerWindow models (`app/lua_ui_hud.cpp`) and the `OP_GroupRoles` sender `/grouproles` uses. `ui.StyleVar.WindowMinSize` is bound for windows under ImGui's 32 px default.
 
+#### Offscreen group indicators
+
+**Options > Interface > Offscreen Group Indicators** is a Hailstone convenience, off by default. Enable
+**Show Offscreen Arrows** and click the pin on a Modern group card, or right-click a member's name and choose
+**Show offscreen arrow**. On Gamepad, press Y on the member in Group. Anyone can pin another member.
+Selecting a pin leaves your target and group roles alone. A filled pin stays on the card while the member
+is in view. The edge labels themselves take no clicks. **Show All Members** hides the pins and tracks
+everyone eligible. Turn it off to use your previous selections again.
+
+An arrow shows which way to turn from the camera. **Behind** means the member is behind the camera.
+By default, blue with an up chevron means higher, amber with a down chevron means lower, and green with an equals sign
+means level. Height compares the members' feet in world units. A small difference counts as level even
+when the models are different sizes. This is a bearing, with no path or floor detection.
+
+Use **Customize Indicators** in either pack to choose what you see.
+
+- **Arrows** lets you pick a shape, change the inset, or remove the label background. Drag **Indicator Scale**
+  to resize arrows and labels together from 60% to 180% of their normal size at your UI scale. Auto puts
+  each arrow where the bearing meets the edge. Restricting the edges moves the arrows without changing
+  where they point.
+- **Labels** lets you combine a name or F-key, Behind, elevation, 3D distance between feet and HP
+  percentage when known. Turn off all five for arrows alone. The arrow colour still shows elevation.
+- **Opacity and Fade** can dim distant members. For example, start at 50 units with a fade distance of
+  100 and a minimum of 25%. At 100 units an indicator retains 62.5% of its opacity. At 150 units and
+  beyond it retains 25%. A minimum of zero hides it at the end of the fade.
+- **Colors** opens the picker for each height cue, the main text and the background. **Default Colors**
+  resets just these five colours.
+
+The character's `hailstone.ini` stores the following display options. Colour values are decimal RGB
+integers in the file, shown here in hexadecimal.
+
+| Setting | Default | Effect |
+| --- | --- | --- |
+| `display.group_indicators` | 0 | Enable the overlay and its controls |
+| `display.group_indicator_all` | 0 | Show all eligible members instead of individual pins |
+| `display.group_indicator_placement` | 0 | Auto, sides, top/bottom, left, right, top or bottom (0–6) |
+| `display.group_indicator_shape` | 0 | Arrow, chevron or triangle (0–2) |
+| `display.group_indicator_size` | 100 | Scale arrows and text together (60–180%) |
+| `display.group_indicator_height` | 4 | Count differences up to this many world units as level (0–30) |
+| `display.group_indicator_inset` | 10 | Space from the 3D view's edge in scaled UI pixels (4–80) |
+| `display.group_indicator_background` | 1 | Draw a panel behind each label |
+| `display.group_indicator_name` | 1 | Identify members by name or key |
+| `display.group_indicator_elevation` | 1 | Show the elevation symbol and text |
+| `display.group_indicator_numbers` | 1 | Show the amount above or below |
+| `display.group_indicator_compact` | 0 | Label by the member's F2–F6 key instead of name |
+| `display.group_indicator_rear` | 1 | Label members behind the camera |
+| `display.group_indicator_distance` | 0 | Show 3D distance in world units |
+| `display.group_indicator_health` | 0 | Show known HP percentages |
+| `display.group_indicator_opacity` | 100 | Base opacity (20–100%) |
+| `display.group_indicator_fade` | 0 | Distance to start fading (0 off, up to 2000 units) |
+| `display.group_indicator_fade_span` | 100 | Additional distance to reach the minimum (10–1000 units) |
+| `display.group_indicator_fade_min` | 25 | Percentage of base opacity retained (0–100%) |
+| `display.group_indicator_color_above` | `#82D2FF` | Higher members |
+| `display.group_indicator_color_level` | `#B1EFD8` | Level members |
+| `display.group_indicator_color_below` | `#FFBD85` | Lower members |
+| `display.group_indicator_color_text` | `#F1F7FF` | Name, Behind, HP and distance |
+| `display.group_indicator_color_panel` | `#0E121B` | Label background |
+
+Pins follow names across row changes and zoning. While the new zone's roster is pending, pins stay
+selected and arrows stay hidden. A refreshed roster drops pins for missing members. Leaving the group,
+disbanding or switching characters clears the pins.
+A missing, dead, offline, invisible or out-of-zone member has no arrow. The map's marker permission and vanilla
+mode apply. A member inside the camera frame has no arrow even if a wall hides the nameplate. The overlay
+moves labels around windows and other arrows, uses an F-key when a name is too wide, and skips a label if
+there is no room. A headless box drawing its Group window remotely has no local overlay or pin controls.
+
+The group window exposes `Hailstone_GroupPin1` through `Hailstone_GroupPin5`. Read the checked value with
+`hs.UI.windows.ChildState` and toggle with `hs.UI.windows.ClickChild` using the left button. The native
+overlay (`app/group_indicators.cpp`) uses the current unjittered view on each rendered frame, independently
+of the cached Lua windows. It skips marker permission queries for members in view or fully faded out.
+For offscreen candidates it reuses an owned spawn snapshot, checks permission on every frame and
+rechecks the actor and bearing after callbacks.
+
 #### Group invite, Auto-Inventory and unit frame children
 
 - **Group invite** (`groupinvite.lua`, Hailstone): a popup in the upper middle while an invitation waits, showing the inviter (GroupWindow's `Hailstone_Inviter`) with Accept and Decline (FollowButton, DeclineButton). Its X dismisses that invitation.
