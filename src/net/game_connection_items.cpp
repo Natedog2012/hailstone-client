@@ -463,7 +463,14 @@ void GameConnection::refresh_worn_slot(int slot) {
     if (it == world_.spawns.end()) return;
     const Item* item = inventory_.at(ItemSlot::possessions(static_cast<std::int16_t>(slot)));
     game::WornLook look;
-    if (item) look = game::worn_look(*item, ms);
+    if (item) {
+        look = game::worn_look(*item, ms);
+        // An observer's own gear comes from apply_own_possessions after the spawn packet; keep the dyed tint from the
+        // character's profile instead of overwriting it with the item's base color.
+        if (observing_ && profile_ && static_cast<std::size_t>(ms) < profile_->equipment_tint.size() &&
+            (profile_->equipment_tint[static_cast<std::size_t>(ms)] & 0xffffffu) != 0)
+            look.tint = profile_->equipment_tint[static_cast<std::size_t>(ms)];
+    }
     game::apply_wear_change(it->second.appearance, static_cast<std::uint8_t>(ms), look.material, look.hero_forge,
                             look.tint, look.variation, look.elite_material, look.new_armor_type);
     refresh_instrument_state();

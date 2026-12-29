@@ -629,22 +629,32 @@ void Automation::answer_plugin_consent(std::optional<bool> allow) {
     if (impl_->plugins) impl_->plugins->answer_consent(allow);
 }
 
-void Automation::frame() {
+void Automation::frame(bool display_only) {
     Impl& m = *impl_;
+    const auto now = std::chrono::steady_clock::now();
+    net::GameConnection* connection = m.conn();
+    const auto* rules = connection && connection->server_rules() ? &*connection->server_rules() : nullptr;
+    if (display_only) {
+        // Attached to a headless box: keep the display's map filters and vanilla lock in sync with the box's rules
+        // without loading or pulsing plugins and scripts (those run in the box).
+        m.map_filters.set_vanilla_locked(rules && rules->map_vanilla);
+        m.map_filters.set_suspended(connection && !connection->server_command_allowed("/mapfilter"));
+        m.map_filters.set_held(mq::MapFilter::Npc, rules && !rules->qol.map_npcs);
+        m.map_filters.set_held(mq::MapFilter::TargetLine, rules && !rules->qol.map_target_line);
+        if (connection) mq::update_map_filter_target_path(m.map_filters, *connection, m.map_filter_target_path, now);
+        return;
+    }
     m.sync_policy();
     m.plugins->sync_beacon();
     ui::lua::set_consent_guard(m.plugins->consent().has_value()); // (the question's windows: lua_host.h)
     // Another Hailstone of a box set may answer the same question: its answer is taken from the file.
-    const auto now = std::chrono::steady_clock::now();
     if (m.plugins->consent() && now - m.consent_checked > std::chrono::seconds(1)) {
         m.consent_checked = now;
         m.plugins->recheck_consent();
     }
-    net::GameConnection* connection = m.conn();
     // Checked every frame: a GM status rule can change the answer without a new hailstone.cfg.
     m.map_filters.set_suspended(connection && !connection->server_command_allowed("/mapfilter"));
     // The server's [qol] map_npcs and map_target_line (docs/dev-ui.md "QoL tab").
-    const auto* rules = connection && connection->server_rules() ? &*connection->server_rules() : nullptr;
     m.map_filters.set_held(mq::MapFilter::Npc, rules && !rules->qol.map_npcs);
     m.map_filters.set_held(mq::MapFilter::TargetLine, rules && !rules->qol.map_target_line);
     if (connection) mq::update_map_filter_target_path(m.map_filters, *connection, m.map_filter_target_path, now);

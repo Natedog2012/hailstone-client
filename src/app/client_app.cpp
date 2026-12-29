@@ -441,7 +441,7 @@ int ClientApp::run() {
                                conn_ && !conn_->waiting_for_port();
             actions_ui_->update_hotbar_paging(window_.input(), ready ? conn_.get() : nullptr);
         }
-        if (automation_) automation_->frame();
+        if (automation_) automation_->frame(showing_box());
         update_pings();
         if (conn_ && screen_ == Screen::InGame && player_ready_ &&
             (conn_->state() == net::ConnectionState::InZone || conn_->state() == net::ConnectionState::Camping))
@@ -738,7 +738,7 @@ int ClientApp::run() {
             ui::loading_overlay(loading_view_);
         // Its own rows: the scripts' and plugins' windows (and theirs inside it, "Script ..." and "Plugin ...").
         lap.mark("market confirmation, loading overlay", "plugins and scripts imgui");
-        if (draw_hud && automation_ && ui_.visible()) automation_->imgui(game_view_.dev_windows);
+        if (draw_hud && automation_ && ui_.visible() && !showing_box()) automation_->imgui(game_view_.dev_windows);
         if (draw_hud && ui_.visible() && pings_.player) draw_ping_controls();
         lap.mark("plugins and scripts imgui", "client questions, input script");
         if (draw_hud && ui_.visible()) addon_policy_window();
