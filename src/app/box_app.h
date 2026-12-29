@@ -34,6 +34,7 @@
 #include "app/world_objects.h"
 #include "assets/zone.h"
 #include "core/config.h"
+#include "core/shared_file_cache.h"
 #include "assets/regions.h"
 #include "core/box_status.h"
 #include "core/character_files.h"
@@ -186,6 +187,9 @@ private:
     double origin_s_ = 0.0; // the steps' clock origin (update's origin_s)
     Navigator* nav_ = nullptr;
     std::filesystem::path navmesh_dir_;
+    // Boxes always share flattened collision meshes through their own SharedFileCache, independent of
+    // assets.shared_memory, with per-item OS locks and a longer wait timeout.
+    std::shared_ptr<SharedFileCache> colmesh_cache_;
     std::optional<game::CollisionMesh> collision_;
     assets::ZoneRegions regions_;
     // What WorldObjects reads of the zone for the door models: its object meshes, their collision hulls and its
