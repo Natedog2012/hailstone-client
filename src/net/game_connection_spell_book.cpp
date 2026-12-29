@@ -85,8 +85,9 @@ void GameConnection::spell_book_swap_click(int book_slot) {
     if (book_request_pending()) return;
     const auto from = static_cast<std::uint32_t>(book_swap_slot_);
     const auto to = static_cast<std::uint32_t>(book_slot);
+    // (read first: a plugin's packet hook can open the book, which drops the picked slot)
+    const std::uint32_t from_spell = spells_.book[from];
     if (!send_zone(encode(SwapSpell{from, to}))) return;
-    const std::uint32_t from_spell = spells_.book[static_cast<std::size_t>(book_swap_slot_)];
     if (from_spell != game::kNoSpell && from_spell != 0) {
         book_request_ = BookRequest{true, from, to, 0, session_now_ms() + kBookReplyLimitMs};
     }
