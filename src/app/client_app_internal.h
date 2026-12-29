@@ -638,7 +638,7 @@ public:
         };
         aenv.set_max_camera_distance = [this](float d) {
             max_camera_distance_ = d;
-            camera_distance_ = std::min(camera_distance_, d);
+            camera_selection_.set_zoom(std::min(camera_distance_, d));
         };
         aenv.hot_button = [this](int bar, int page, int button) -> std::optional<std::string> {
             return actions_ui_ ? actions_ui_->hot_button_spec(bar, page, button) : std::nullopt;
@@ -2036,11 +2036,10 @@ private:
     // A movement key command (game/mechanics/controls.h execute_movement_command) to the controls; CENTERVIEW's
     // CameraAngle = 0 in the first person camera is here, as the pitch is pitch_.
     void movement_command(int command, bool down, bool accept);
-    // SetCameraType @0x48adf0 (game/cameras.h): another type than 6 puts the camera behind the player's distance
-    // to 0. TOGGLECAM's cycle (CDisplay::ToggleView) is game::toggle_view_next. Into or out of the isometric camera
-    // (7) the field of view changes to its own and back.
+    // SetCameraType @0x48adf0 (game/cameras.h). Into or out of the isometric camera (7) the field of view
+    // changes to its own and back.
     void set_camera_type(int type);
-    void apply_camera_selection(const game::CameraSelection& s);
+    void apply_shoulder_offset(int value);
     // /camera (Hailstone's own): which camera, and the isometric camera's settings.
     void camera_command(const std::string& args);
     // CDisplay::ToggleView @0x494160 (TOGGLECAM, the hot button's): the next camera of game::toggle_view_next.
@@ -2051,7 +2050,7 @@ private:
     // Cameras 1..5: the spawn they follow (the player, as drawn this frame), and their update into camera_.
     game::CameraTarget camera_target(const glm::vec3& feet) const;
     void update_game_camera(const glm::vec3& feet);
-    // unk_EQCamera_SetPosition's sweep for the cameras 1..6 (game/cameras.h).
+    // unk_EQCamera_SetPosition's sweep for the third-person cameras (game/cameras.h).
     game::CameraSweep camera_sweep() const;
     const game::Spawn* view_actor() const;
     std::uint8_t view_actor_posture(const game::Spawn& actor) const;
@@ -2991,14 +2990,13 @@ private:
     std::filesystem::path character_import_target_;
     std::vector<game::KeyMap::Event> key_events_; // this frame's key commands
     // The gamepad (app/gamepad.h): its mode, settings and bindings; this frame's key commands from it; the left
-    // stick's movement as last sent; the group member its target_group gave last (0 yourself); the camera distance
-    // R3 brings back; the frames menu mode has had no window that asked for the pad open.
+    // stick's movement as last sent; the group member its target_group gave last (0 yourself);
+    // the frames menu mode has had no window that asked for the pad open.
     std::unique_ptr<Gamepad> gamepad_;
     std::vector<game::KeyMap::Event> pad_events_;
     game::StickMove pad_stick_;
     int pad_group_member_ = 0;
     std::unique_ptr<InputScript> input_script_; // --input-script (testing)
-    float pad_camera_distance_ = 20.0f;
     int pad_menu_idle_ = 0;
     // /keypress's commands for the next frame, and a tap's release for the one after.
     std::vector<game::KeyMap::Event> script_keys_, script_key_release_;
@@ -3529,13 +3527,14 @@ private:
     std::optional<Clock::time_point> link_death_since_;
     // The player's AvatarHeight (+0x138, its spawn's heights): its z is feet_ + this.
     float& floor_offset_ = player_step_.floor_offset;
-    float camera_distance_ = 0.0f; // the camera behind the player's (6) distance; 0 outside it (the mouse wheel's)
-    // The distance camera 6 is drawn at: the wheel's glides to camera_distance_ (place_camera), any other change is at
-    // once. While it glides into first person camera_distance_ is 0 and the camera is still 6.
+    game::CameraSelection camera_selection_;
+    float& camera_distance_ = camera_selection_.distance;
+    int shoulder_offset_ = game::kDefaultShoulderOffset;
+    // Wheel zoom glides to camera_distance_ (place_camera). At 0 the camera follows until it reaches the eye.
     float drawn_camera_distance_ = 0.0f;
     // CDisplay::cameraType (game/cameras.h): 0 first person, 1..5 the original's other cameras (cameras_), 6 the
-    // camera behind the player, 7 the isometric camera (iso_camera_).
-    int camera_type_ = game::kCameraFirstPerson;
+    // camera behind the player, 7 the isometric camera (iso_camera_), 9 and 10 the two shoulders.
+    int& camera_type_ = camera_selection_.type;
     std::uint32_t consciousness_changes_ = 0;
     std::uint32_t drunkenness_updates_ = 0;
     float drunk_fov_offset_ = 0.0f; // on top of camera_.fov_units (game::drunkenness_fov_offset)

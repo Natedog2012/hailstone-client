@@ -56,8 +56,8 @@ float ClientApp::flora_zoom(bool in_game, float dt) {
     // The distance asked for, not where a wall holds the camera: the grass would come and go along it.
     const bool first_person = !in_game || (!iso() && camera_type_ == game::kCameraFirstPerson);
     const float zoom = first_person ? 0.0f
-                       : !iso() && camera_type_ == game::kCameraWheelFollow ? camera_distance_
-                                                                            : glm::distance(camera_.position, eye_position());
+                       : game::is_wheel_camera(camera_type_) ? camera_distance_
+                                                             : glm::distance(camera_.position, eye_position());
     flora_zoom_ += (zoom - flora_zoom_) * (1.0f - std::exp(-8.0f * std::max(dt, 0.0f)));
     if (std::abs(zoom - flora_zoom_) < 0.05f) flora_zoom_ = zoom;
     return flora_zoom_;

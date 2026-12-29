@@ -9,7 +9,7 @@
 --   Colors        the character's class colors: A opens the picker or resets the defaults
 --   Chat Filters  what the chat shows of each kind of message (the stock window's FilterList)
 --   Chat Colors   the chat's user colours: A opens the picker on one, or resets the defaults
---   Camera        obstruction fading and the isometric camera (docs/isometric.md)
+--   Camera        shoulder offset, obstruction fading and the isometric camera (docs/isometric.md)
 --   Advanced      this computer's: the shared asset cache, the asset folder (read only; the login screen picks another)
 --   Addons        settings from active add-ons, grouped by owner and their chosen section
 --   Controls      the mouse's settings, then the key bindings: A waits for the keyboard's next key for a command, X
@@ -877,6 +877,9 @@ local function applySpeechText()
   end
 end
 
+local shoulderNote = { note = "Toggle camera view (default F9) cycles through both shoulders. Set 0% to skip both." }
+local function resetShoulder() API.settings.SetOption("shoulder_offset", 25) end
+
 local PAGES = {
   { "Gamepad", function()
     local rows = {}
@@ -1359,6 +1362,12 @@ local PAGES = {
   end },
   { "Camera", function()
     local rows = {}
+    local shoulder = rangeRow("Shoulder offset", "shoulder_offset", 0, 40, 5, pctText)
+    if shoulder then
+      shoulder[2] = shoulder[2] .. "  (A resets)"
+      shoulder.press = resetShoulder
+      rows[1], rows[2] = shoulder, shoulderNote
+    end
     local list = table.pack(
       optionRow("Camera obstruction fading", "camera_fade_enabled", "bool"),
       optionRow("Fade your equipment", "camera_fade_equipment", "bool"),

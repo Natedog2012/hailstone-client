@@ -856,6 +856,7 @@ std::optional<int> ClientApp::option_value(std::string_view o) const {
     if (auto v = app::fast_camp_option(config_, conn_.get(), o)) return v;
     if (o == "clip_plane") return opts_.clip_plane;
     if (o == "max_camera_distance") return static_cast<int>(std::lround(max_camera_distance_));
+    if (o == "shoulder_offset") return shoulder_offset_;
     if (o == "mouse_invert_y") return mouse_invert_y_ ? 1 : 0;
     if (o == "mouse_wheel_zoom") return mouse_wheel_zoom_ ? 1 : 0;
     if (o == "mouse_sensitivity") return mouse_sensitivity_;
@@ -1314,8 +1315,14 @@ void ClientApp::set_option_value(std::string_view o, int v) {
         // Hailstone: how far the mouse wheel zooms out; a camera already farther comes in to it.
         int units = std::clamp(v, kMinCameraZoomSetting, kMaxCameraZoomSetting);
         max_camera_distance_ = static_cast<float>(units);
-        camera_distance_ = std::min(camera_distance_, max_camera_distance_);
+        camera_selection_.set_zoom(std::min(camera_distance_, max_camera_distance_));
         config_.set_int("display.max_camera_distance", units);
+        save_config_soon();
+        return;
+    }
+    if (o == "shoulder_offset") {
+        apply_shoulder_offset(v);
+        config_.set_int("display.shoulder_offset", shoulder_offset_);
         save_config_soon();
         return;
     }
@@ -1355,6 +1362,11 @@ void ClientApp::detect_graphics_at_first_start() {
               gpu.cpu_threads, render::graphics_tier_name(render::detect_graphics_tier(gpu)),
               applied ? ": its settings applied (a new install)" : "; the settings already there are kept");
     config_.save(config_path_);
+}
+
+void ClientApp::apply_shoulder_offset(int value) {
+    shoulder_offset_ = std::clamp(value, 0, game::kMaxShoulderOffset);
+    if (shoulder_offset_ == 0 && game::is_shoulder_camera(camera_type_)) set_view(true);
 }
 
 void ClientApp::apply_settings() {
@@ -1488,7 +1500,8 @@ void ClientApp::apply_settings() {
     max_camera_distance_ = static_cast<float>(
         std::clamp(config_.get_int("display.max_camera_distance", static_cast<int>(kMaxCameraDistance)),
                    kMinCameraZoomSetting, kMaxCameraZoomSetting));
-    camera_distance_ = std::min(camera_distance_, max_camera_distance_);
+    camera_selection_.set_zoom(std::min(camera_distance_, max_camera_distance_));
+    apply_shoulder_offset(config_.get_int("display.shoulder_offset", game::kDefaultShoulderOffset));
     camera_fade_settings_ = load_camera_fade_settings(config_);
     load_iso_settings(); // the isometric camera's (game/iso_camera.h; /camera, Options)
     mouse_sensitivity_ = std::clamp(config_.get_int("mouse.sensitivity", 10), 0, 20);
