@@ -270,7 +270,7 @@ end
 
 local function idleFading()
   ui.SeparatorText("Idle fading")
-  ui.TextWrapped("Applies to all nameplates and Personal Resources.")
+  ui.TextWrapped("Choose Apply draft to save fading for standard names, Classic, other custom layouts and Personal Resources.")
   local mode = S.draft.fade_off and "Off" or S.draft.idle_fade and "Custom" or "Use global"
   ui.SetNextItemWidth(-1)
   local choice = combo("##np-fade-mode", mode, Fade.modes)
@@ -553,7 +553,7 @@ end
 
 local function standardNames(s)
   local groups = OptionContributions.Collect()
-  ui.TextWrapped("Changes apply immediately to the standard nameplates.")
+  ui.TextWrapped("Visibility and text changes apply immediately to standard names.")
   OptionContributions.DrawGroup(groups["section:nameplates"])
   local width = ui.GetContentRegionAvail()
   if ui.BeginTable("##np-standard-fields", width >= 600 * s and 2 or 1, ui.TableFlags.SizingStretchSame) then
@@ -566,6 +566,7 @@ local function standardNames(s)
     standardText(groups)
     ui.EndTable()
   end
+  idleFading()
 end
 
 local function workbench(width, height, s)

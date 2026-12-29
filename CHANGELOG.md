@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Standard names and all custom nameplate layouts, including Classic, can fade while idle. Set **Nameplate Manager → Standard Names → Idle fading** and choose **Apply draft**. Custom nameplates can stay disabled.
 - Modern's F11 Network Bar and minimap follow **Options → Interface → Idle fading**. Right-click the bar or Alt+right-click the minimap to change its settings. The minimap's lines and markers fade with the frame.
 - Modern Options groups the Interface controls under one heading, including in search results.
 - Modern chat windows resume their idle countdown when typing or selecting text ends, even when the HUD reuses the last drawing. Chat Window Manager shows whether messages in background tabs can reveal the window.

@@ -2626,10 +2626,12 @@ private:
     // draw_nameplates' lists, kept for their capacity (and the plates' strings for theirs): the first plate_count_.
     struct PlateEntry {
         std::uint32_t id = 0;
+        std::uint64_t incarnation = 0;
         NameplateText plate;
         glm::vec3 head{0.0f};
         float distance = 0;
         std::uint64_t canvas_owner = 0;
+        std::size_t managed_candidate = game::kCanvasMaxCandidates;
     };
     std::vector<PlateEntry> plates_;
     std::size_t plate_count_ = 0;

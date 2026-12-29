@@ -8,6 +8,9 @@
 #include "app/nameplate_manager_detail.h"
 #include "app/nameplate_manager_stacking.h"
 
+namespace hailstone::app { struct NameplateText; }
+namespace hailstone::game { struct PlateBox; }
+
 namespace hailstone::app::nameplates {
 
 struct FadeInput {
@@ -28,6 +31,8 @@ struct FadeContent {
     std::optional<double> hp, mana, endurance;
     std::uint32_t cast = 0, group_mark = 0, raid_mark = 0;
     bool target = false, corpse = false;
+    std::size_t caption = 0, secondary = 0;
+    std::uint32_t tint = 0;
     bool operator==(const FadeContent&) const = default;
 };
 
@@ -49,20 +54,26 @@ public:
     // Consume the returned commands before the next draw on this renderer. Previews use the owning draw above.
     std::optional<std::vector<game::NameplateCanvasModel>> draw_frame(
         game::NameplateCanvasRegistry&, const game::NameplateCanvasFrame&, const Settings&, bool combat,
-        std::uint32_t font_revision, const ObservePlate& observe = {}, bool full_names = false, FadeInput input = {});
+        std::uint32_t font_revision, const ObservePlate& observe = {}, bool full_names = false);
+    // After layout, both standard and custom captions have final bounds and an overlap opacity.
+    void begin_fades(double now_ms, const FadeInput&, bool combat);
+    void apply_fade(NameplateText&, const game::PlateBox&, std::uint32_t id, std::uint64_t incarnation,
+                    const game::NameplateCanvasCandidate* managed = nullptr);
     void reset();
 
 private:
     std::optional<std::vector<game::NameplateCanvasModel>> build(
         game::NameplateCanvasRegistry&, const game::NameplateCanvasFrame&, const Settings&, bool combat,
-        const ObservePlate&, std::optional<std::uint32_t> font_revision, bool full_names, FadeInput input);
+        const ObservePlate&, std::optional<std::uint32_t> font_revision, bool full_names);
     struct PlateFade {
         IdleFade fade;
         std::uint64_t incarnation = 0;
         double seen_ms = 0;
     };
     std::unordered_map<std::uint32_t, PlateFade> fades_;
-    double last_prune_ms_ = 0;
+    std::optional<FadeSettings> fade_settings_;
+    double fade_time_ms_ = 0, last_prune_ms_ = 0;
+    float mouse_x_ = -1, mouse_y_ = -1;
     PresentationEngine presentation_;
     FrameDrawing drawing_;
     detail::PlateStyle style_;

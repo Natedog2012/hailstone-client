@@ -698,6 +698,12 @@ and choose **Apply draft**. The switches and sample badges disappear when the pr
 **Standard Names** contains the regular nameplate visibility, highlighting, font and sizing controls. These settings
 apply immediately and use the character's existing preferences. Gamepad presents its nameplate controls in Options → Interface.
 
+Under **Standard Names → Idle fading**, choose **Use global** to follow **Options → Interface → Idle fading**,
+**Custom** for nameplate settings or **Off** to disable idle fading. Choose **Apply draft** to save.
+This works with **Enable custom nameplates** unchecked. **Design → Shared defaults → Visibility** edits the same
+setting for standard names, Classic, Classic + Health, the other custom layouts and Personal Resources.
+Each name fades independently. To keep names visible while you have a target, enable **Have a target**.
+
 **Show full names** applies immediately across custom presets and layouts and is saved per character. It lifts the
 character limit and widens the plate to fit the name and its guild or owner line. **Use short names** still selects
 which NPC caption appears. The scene viewport still clips world drawing at its edges. Gamepad exposes the same
@@ -872,7 +878,7 @@ visibility, hotbar paging and nameplate combat sizes still use the server flag a
 | Hotbar | Spell Bar → Customize → Fading, or Fading on Discipline Window and Actions | Memorized spells, discipline assignments or the active discipline, action buttons, tabs and social pages. |
 | Unit Frame | Design → Frame → Visibility for each built-in frame | Changes to units, displayed vitals, effects or casts. Attached casts fade with Player. A detached Cast has its own settings. |
 | Chat Window | Select a window in Filters | A message reaches any of its tabs or the selected tab changes. Typing and selecting text keep the window visible. |
-| Nameplate | Design → Shared defaults → Visibility | Custom plates and Personal Resources share settings and fade separately. Health, resources, target, marks and cast changes can reveal a plate. Movement and elapsed cast time do not. |
+| Nameplate | Standard Names → Idle fading or Design → Shared defaults → Visibility | Standard names respond to caption, guild or owner line, color and target changes. Custom plates and Personal Resources track health, resources, target, marks and casts. Movement and elapsed cast time do not count. |
 | Network Bar (F11) | Right-click → Idle fading | The connection enters or leaves **No reply**. Ordinary ping, packet loss, FPS, history and countdown updates do not count. |
 | Minimap | Alt+right-click → Idle fading | Entering a zone, changing zoom or rotation mode, selecting a Find result or toggling Find marks. Moving, turning, moving markers and the game clock do not count. |
 

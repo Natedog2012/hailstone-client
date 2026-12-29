@@ -1,13 +1,17 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <array>
 #include <memory>
 #include <string_view>
+#include <utility>
 
 #include "app/nameplate_canvas_context.h"
+#include "app/nameplate_layer.h"
 #include "app/nameplate_manager_observation.h"
 #include "app/nameplate_manager_render.h"
 #include "app/nameplate_manager_settings.h"
+#include "game/nameplate_overlap.h"
 #include "game/server_ext.h"
 #include "mq_test_world.h"
 
@@ -164,6 +168,65 @@ TEST_CASE("managed nameplates fill unclaimed plates after an add-on registered l
     CHECK(text_in(submissions[1].model, "Scout"));
 }
 
+TEST_CASE("standard nameplates fade without a custom layout and wake on visible changes") {
+    Nameplates fixture;
+    auto& settings = fixture.settings;
+    REQUIRE_FALSE(settings.boolean("enabled"));
+    REQUIRE(settings.set("idle_fade", true));
+    REQUIRE(settings.set_text("fade_opacity", "0"));
+    REQUIRE(settings.set_text("fade_duration", "0"));
+    REQUIRE(settings.set_text("fade_delay", "150"));
+    REQUIRE(settings.set("fade_target", true));
+    app::nameplates::FadeInput input;
+    input.settings = &settings;
+    app::NameplateText plate;
+    plate.name = "Sentry";
+    plate.lines = {"(Guard)"};
+    game::PlateBox box{100, 120, 170, 152};
+    const auto draw = [&](double now, std::uint64_t incarnation = 1) {
+        fixture.renderer.begin_fades(now, input, false);
+        plate.alpha = 0.5f; // overlap has already been applied
+        fixture.renderer.apply_fade(plate, box, 7, incarnation);
+        return plate.alpha;
+    };
+    CHECK(draw(0) == 0.5f);
+    CHECK(draw(150) == 0);
+    box.x0 += 10;
+    plate.scale = 0.6f;
+    fixture.renderer.begin_fades(200, input, false); // off screen
+    CHECK(draw(400) == 0);
+    input.mouse_x = 140;
+    input.mouse_y = 150; // inside the guild/owner line, even at zero opacity
+    CHECK(draw(410) == 0.5f);
+    input.mouse_x = 200;
+    CHECK(draw(600) == 0.5f);
+    CHECK(draw(750) == 0);
+    plate.name = "1 - Sentry";
+    CHECK(draw(760) == 0.5f);
+    CHECK(draw(910) == 0);
+    plate.lines.clear();
+    CHECK(draw(920) == 0.5f);
+    CHECK(draw(1070) == 0);
+    plate.target = true;
+    CHECK(draw(1080) == 0.5f);
+    CHECK(draw(1230) == 0);
+    input.target = true;
+    CHECK(draw(1250) == 0.5f);
+    CHECK(draw(1800) == 0.5f);
+    input.target = false;
+    CHECK(draw(1810) == 0.5f);
+    CHECK(draw(1960) == 0);
+    plate.canvas.emplace(); // an add-on's replacement owns its opacity
+    CHECK(draw(1970) == 0.5f);
+    plate.canvas.reset();
+    CHECK(draw(1980) == 0);
+    CHECK(draw(1990, 2) == 0.5f);
+    REQUIRE(settings.set_text("fade_opacity", "20"));
+    CHECK(draw(2200, 2) == doctest::Approx(0.1));
+    input.settings = nullptr;
+    CHECK(draw(2300, 2) == 0.5f);
+}
+
 TEST_CASE("managed nameplates fade per spawn, ignoring movement and the cast clock") {
     Nameplates fixture;
     fixture.add(1, "Sentry");
@@ -189,15 +252,25 @@ TEST_CASE("managed nameplates fade per spawn, ignoring movement and the cast clo
     bool combat = false;
     auto draw = [&](double at) {
         fixture.frame.now_ms = at;
-        auto models = fixture.renderer.draw_frame(fixture.registry, fixture.frame, *saved, combat, 1, {}, false, input);
+        auto models = fixture.renderer.draw_frame(fixture.registry, fixture.frame, *saved, combat, 1);
         REQUIRE(models);
         REQUIRE(models->size() == 2);
-        return *models;
+        fixture.renderer.begin_fades(at, input, combat);
+        std::array<app::NameplateText, 2> plates;
+        for (std::size_t i = 0; i < plates.size(); ++i) {
+            auto& plate = plates[i];
+            const auto& candidate = fixture.frame.candidates[i];
+            plate.canvas = std::move((*models)[i]);
+            if (plate.canvas->hide) continue;
+            const auto b = app::nameplate_canvas_bounds(*plate.canvas, {candidate.x, candidate.y});
+            fixture.renderer.apply_fade(plate, {b.x, b.y, b.z, b.w}, candidate.spawn.id, candidate.spawn.incarnation, &candidate);
+        }
+        return plates;
     };
-    const auto alpha = [](const auto& model) {
+    const auto alpha = [](const auto& plate) {
         float result = 0;
-        for (const auto& command : model.drawing_commands()) result = std::max(result, command.alpha);
-        return result;
+        for (const auto& command : plate.canvas->drawing_commands()) result = std::max(result, command.alpha);
+        return result * plate.alpha;
     };
     const auto full = alpha(draw(100).front());
     REQUIRE(full > 0);
@@ -213,7 +286,7 @@ TEST_CASE("managed nameplates fade per spawn, ignoring movement and the cast clo
     CHECK(alpha(awake.front()) > 0);
     CHECK(alpha(awake.back()) == 0);
     draw(1000);
-    const auto bounds = draw(1100).front().bounds;
+    const auto bounds = draw(1100).front().canvas->bounds;
     input.mouse_x = actor.x + bounds.x + bounds.w / 2;
     input.mouse_y = actor.y + bounds.y + bounds.h / 2;
     draw(1200);
@@ -233,13 +306,15 @@ TEST_CASE("managed nameplates fade per spawn, ignoring movement and the cast clo
     auto guard = candidates.back();
     candidates.pop_back();
     fixture.frame.now_ms = 2510;
-    REQUIRE(fixture.renderer.draw_frame(fixture.registry, fixture.frame, *saved, combat, 1, {}, false, input));
+    REQUIRE(fixture.renderer.draw_frame(fixture.registry, fixture.frame, *saved, combat, 1));
+    fixture.renderer.begin_fades(fixture.frame.now_ms, input, combat);
     candidates.push_back(guard);
     CHECK(alpha(draw(2520).back()) == 0);
     std::vector<game::NameplateCanvasCandidate> away;
     candidates.swap(away);
     fixture.frame.now_ms = 2530;
-    CHECK_FALSE(fixture.renderer.draw_frame(fixture.registry, fixture.frame, *saved, combat, 1, {}, false, input));
+    CHECK_FALSE(fixture.renderer.draw_frame(fixture.registry, fixture.frame, *saved, combat, 1));
+    fixture.renderer.begin_fades(fixture.frame.now_ms, input, combat);
     candidates.swap(away);
     CHECK(alpha(draw(2590).front()) == 0);
     ++actor.spawn.incarnation;
@@ -253,7 +328,7 @@ TEST_CASE("managed nameplates fade per spawn, ignoring movement and the cast clo
     draw(63500);
     CHECK(alpha(draw(63600).back()) > 0);
     REQUIRE(saved->set("combat_only", true));
-    CHECK(draw(63700).back().hide); // Auto attack applies to fading alone.
+    CHECK(draw(63700).back().canvas->hide); // Auto attack applies to fading alone.
 }
 
 TEST_CASE("managed nameplate renderer leaves stock names alone until enabled") {

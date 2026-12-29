@@ -15,6 +15,7 @@
 #include <lua.hpp>
 
 #include "app/lua_ui.h"
+#include "app/nameplate_manager_observation.h"
 #include "app/nameplate_manager_personal.h"
 #include "core/ui_revision.h"
 #include "game/server_ext.h"
@@ -129,7 +130,7 @@ TEST_CASE("Nameplate Manager: Modern previews and profile changes use the native
         REQUIRE_MESSAGE(status == LUA_OK, (status == LUA_OK ? "" : lua_tostring(L, -1)));
     };
 
-    // Follow the real widgets. Both editors use the same window, and the standard controls save immediately.
+    // Follow the real widgets. Standard visibility and text controls save immediately.
     run(R"lua(
         widgets, ranges = {}, {}
         local button, checkbox, combo, selectable, slider, sliderFloat, wrapped =
@@ -153,6 +154,7 @@ TEST_CASE("Nameplate Manager: Modern previews and profile changes use the native
         ui.BeginCombo = function(label, ...)
             local opened = combo(label, ...)
             if label == "##plate_font_face" or label == "##plate_edge" or label == "##np-fade-mode" then record(label) end
+            if label == "##np-fade-mode" then fadeMode = ... end
             return opened
         end
         ui.Selectable = function(label, ...)
@@ -252,15 +254,41 @@ TEST_CASE("Nameplate Manager: Modern previews and profile changes use the native
     CHECK(host.nameplate_settings.revision() == draft_revision);
     CHECK_FALSE(host.nameplate_settings.settings().boolean("enabled"));
 
+    // Standard Names shares the fade draft with Design while the custom renderer is off.
+    run("assert(fadeMode == 'Use global' and not widgets['np-fade_hover'])");
+    click("##np-fade-mode");
+    click("Custom");
+    click("np-fade_hover");
+    CHECK(host.nameplate_settings.revision() == draft_revision);
+    click("Apply draft");
+    CHECK_FALSE(host.nameplate_settings.settings().boolean("enabled"));
+    CHECK(host.nameplate_settings.settings().text("plate_layout") == "classic");
+    CHECK(host.nameplate_settings.settings().boolean("idle_fade"));
+    CHECK(app::nameplates::observe_fade(host, rig.conn).settings == &host.nameplate_settings.settings());
+    CHECK_FALSE(host.nameplate_settings.settings().boolean("fade_hover"));
+    click("##np-fade-mode");
+    click("Off");
+    click("Apply draft");
+    CHECK(host.nameplate_settings.settings().boolean("fade_off"));
+    CHECK_FALSE(host.nameplate_settings.settings().boolean("idle_fade"));
+    CHECK_FALSE(host.nameplate_settings.settings().boolean("enabled"));
+
+    api.show("NameplateManagerWindow", false);
+    frame();
+    api.show("NameplateManagerWindow", true);
+    frame();
     click("Design");
+    run("widgets = {}; fadeMode = nil");
+    frame();
     click("Visibility");
     CHECK(point("##np-fade-mode").y < point("np-clickable").y);
-    run("assert(not widgets['np-fade_hover'])");
+    run("assert(fadeMode == 'Off' and not widgets['np-fade_hover'])");
     click("##np-fade-mode");
     click("Custom");
     run("assert(widgets['np-fade_hover'] and widgets['np-fade_combat'])");
     click("Apply draft");
     CHECK(host.nameplate_settings.settings().boolean("idle_fade"));
+    CHECK_FALSE(host.nameplate_settings.settings().boolean("fade_hover"));
     click("##np-fade-mode");
     click("Off");
     click("Apply draft");
@@ -492,6 +520,11 @@ TEST_CASE("Nameplate Manager: Modern previews and profile changes use the native
     draw_personal(16ms);
     draw_personal(16ms);
     CHECK(personal.fade.to == doctest::Approx(0.4));
+    REQUIRE(host.nameplate_settings.apply("NAMEPLATES1\nenabled=false"));
+    CHECK(app::nameplates::observe_fade(host, rig.conn).settings == &host.global_idle_fade());
+    REQUIRE(host.nameplate_settings.apply("NAMEPLATES1\nenabled=false\nfade_off=true"));
+    CHECK_FALSE(app::nameplates::observe_fade(host, rig.conn).settings);
+    REQUIRE(host.nameplate_settings.apply("NAMEPLATES1\nenabled=true\npersonal_bar=true"));
     host.layout_setting = {};
     ui::bump_settings_revision();
     draw_personal(16ms);

@@ -6102,12 +6102,14 @@ original's name sprites sort by depth alone).
 - Option `plate_overlap_fade` (**Fade Overlapping Names**, `display.plate_overlap_fade`, default on).
   Off, overlapping names retain their own opacity, still nearer over farther.
 
-Custom nameplates can also [fade while idle](dev-ui.md#transparency-and-fading). Choose the fade at the top of
-**Design → Shared defaults → Visibility**. Each spawn has its own timer. Turning the camera away and back
+Standard names and custom nameplates, including Classic, can [fade while idle](dev-ui.md#transparency-and-fading).
+In Nameplate Manager choose **Standard Names → Idle fading** or **Design → Shared defaults → Visibility**,
+then **Apply draft**. Each spawn has its own timer. Turning the camera away and back
 doesn't restart it. The client retains off-screen timers for up to a minute, trimming them earlier in a crowded
 zone. A new spawn that reuses an ID gets a fresh timer. Hover uses the current pointer and the plate's
 rectangle after overlap separation, even at zero opacity.
-This fade multiplies the plate's existing opacity. Standard names and plates drawn by add-ons are unchanged.
+Idle fading multiplies the plate's existing opacity after overlap handling. It includes the target highlight,
+guild or owner line and any attached overlay. An add-on that replaces the entire plate controls its own opacity.
 
 The target's highlight (dark plate, edge in its colour, bobbing marker) is set by **Highlight Target Name**
 (`display.target_plate_highlight`, default on). If the depth pipeline cannot be made
