@@ -21,8 +21,8 @@ int hotbar_command(int bar, int slot) {
 std::vector<Bank> matching_banks(const game::KeyMap& map, const game::KeyCombo& key, int except_command) {
     std::vector<Bank> matches;
     if (!key.bound()) return matches;
-    for (int command = 0; command < game::kKeyCommands; ++command) {
-        if (command == except_command) continue;
+    for (int command = 0; command < game::kKeySlots; ++command) {
+        if (command == except_command || !game::named_key_command(command)) continue;
         for (int bank = 0; bank < 2; ++bank)
             if (map.binding(command, bank) == key) matches.push_back({command, bank});
     }
@@ -31,9 +31,11 @@ std::vector<Bank> matching_banks(const game::KeyMap& map, const game::KeyCombo& 
 
 std::vector<Bank> changed_banks(const game::KeyMap& before, const game::KeyMap& after) {
     std::vector<Bank> changes;
-    for (int command = 0; command < game::kKeyCommands; ++command)
+    for (int command = 0; command < game::kKeySlots; ++command) {
+        if (!game::named_key_command(command)) continue;
         for (int bank = 0; bank < 2; ++bank)
             if (before.binding(command, bank) != after.binding(command, bank)) changes.push_back({command, bank});
+    }
     return changes;
 }
 
@@ -201,8 +203,16 @@ bool ActionsUi::apply_diagnostic_bindings(const game::KeyMap& before, const game
 }
 
 bool ActionsUi::save_key_edits(const game::KeyMap& before, const game::KeyMap& draft, std::string& error) {
-    const auto changes = changed_banks(before, draft);
+    auto changes = changed_banks(before, draft);
     if (changes.empty()) return true;
+    // Sharing a ping's default makes it explicit on disk. Otherwise loading an old profile
+    // would give the other action priority and undo a deliberate Share after a restart.
+    for (int command = game::kPingKeyFirst; command < game::kKeySlots; ++command) {
+        const auto& key = draft.binding(command, 0);
+        if (key.bound() && key == draft.default_binding(command, 0) && key == before.binding(command, 0) &&
+            matching_banks(before, key, command).empty() != matching_banks(draft, key, command).empty())
+            changes.push_back({command, 0});
+    }
     auto conflict = [&] {
         error = "Bindings changed elsewhere. Revert and review the affected chords again.";
         return false;
@@ -229,10 +239,8 @@ bool ActionsUi::save_key_edits(const game::KeyMap& before, const game::KeyMap& d
     }
 
     auto merged = keymap_;
-    for (auto [command, bank] : changes) {
-        merged.bind(command, bank, draft.binding(command, bank));
-        merged.save_binding(saved, command, bank);
-    }
+    for (auto [command, bank] : changes) merged.bind(command, bank, draft.binding(command, bank));
+    for (auto [command, bank] : changes) merged.save_binding(saved, command, bank);
     if (!saved.save_now(path)) return save_error(); // (waits for the file thread: a failure keeps the draft open)
     for (auto [command, bank] : changes) merged.save_binding(config_, command, bank);
     keymap_ = std::move(merged);

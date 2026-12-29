@@ -25,9 +25,21 @@ enum class KeyCommand : std::uint16_t {
 #define HAILSTONE_KEY_COMMAND(index, name) name = index,
 #include "game/keymap_tables.inc"
 #undef HAILSTONE_KEY_COMMAND
+    // Hailstone commands follow the original's 500 slots, including its unnamed chat keys at 479..499.
+    PING_WHEEL = 500,
+    PING_ALERT,
+    PING_ASSIST,
+    PING_MOVE,
+    PING_MANA,
+    PING_REGROUP,
+    PING_CAMP,
 };
-inline constexpr int kKeyCommands = 479; // named, mappable commands (0..0x1de)
-inline constexpr int kKeySlots = 500;    // KeyCombo slots per bank (nEQMappableCommands)
+inline constexpr int kKeyCommands = 479; // named RoF2 commands (0..0x1de)
+inline constexpr int kPingKeyFirst = static_cast<int>(KeyCommand::PING_WHEEL);
+inline constexpr int kKeySlots = static_cast<int>(KeyCommand::PING_CAMP) + 1;
+
+constexpr bool is_ping_command(int command) { return command >= kPingKeyFirst && command < kKeySlots; }
+constexpr bool named_key_command(int command) { return (command >= 0 && command < kKeyCommands) || is_ping_command(command); }
 
 // KeyCombo {alt, ctrl, shift, scan code}; as an int: code | 0x40000000 shift | 0x20000000 ctrl | 0x10000000 alt.
 struct KeyCombo {
@@ -40,7 +52,8 @@ struct KeyCombo {
     bool operator==(const KeyCombo&) const = default;
 };
 
-const char* command_name(int command);                // "FORWARD"; "" outside 0..478
+const char* command_name(int command);                // "FORWARD"; "" for unnamed slots
+const char* command_label_fallback(int command);      // Hailstone commands have no eqstr label
 std::optional<int> command_by_name(std::string_view name);
 // /keypress's name for a command, as MQ takes it: any case, with or without its "CMD_" (forward, cmd_move_down).
 std::optional<int> command_by_key_name(std::string_view name);
@@ -49,7 +62,7 @@ std::optional<int> command_by_key_name(std::string_view name);
 // bar n + 1, 0x20000 voice, 0x40000 real estate).
 std::uint32_t command_label_eqstr(int command);
 std::uint32_t command_category(int command);
-// The commands in the original's options window order (without the dropped ones).
+// The commands in the original's options window order (without the dropped ones), then Hailstone's own.
 const std::vector<int>& listed_commands();
 // Commands of features this client leaves out on purpose (docs/plan.md, "Not implemented, by choice"): the voice
 // macro window (CMD_TOGGLEVOICEWIN), the audio triggers window (CMD_TOGGLE_AUDIO_TRIGGER_WINDOW), and Daybreak's
@@ -103,9 +116,11 @@ public:
 
     // HandleKeyDown / HandleKeyUp: commands that start (down) and end (up) with a key.
     struct Event {
-        int command = 0; // slot 0..499 (above 478: the unnamed slots)
+        int command = 0;
         bool down = true;
-        KeyCombo key{}; // physical chord on a press; empty for commands sent directly
+        KeyCombo key{}; // Chord on a physical press. Gamepad and /keypress commands have no keyboard chord.
+        bool cancelled = false; // Forced release, e.g. when focus or the input device is lost.
+        static Event cancel(int cmd) { return {cmd, false, {}, true}; }
     };
     void key_down(const KeyCombo& combo, std::vector<Event>& out);
     void key_up(std::uint8_t code, std::vector<Event>& out);
@@ -115,6 +130,7 @@ public:
     bool held(KeyCommand c) const { return held(static_cast<int>(c)); }
 
 private:
+    bool shared_binding(int command, const KeyCombo& key) const;
     std::array<KeyCombo, kKeySlots> keys_[2]{};
     std::array<KeyCombo, kKeySlots> defaults_[2]{};
     std::array<bool, kKeySlots> state_{};

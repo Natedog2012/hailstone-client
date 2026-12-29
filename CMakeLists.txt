@@ -572,6 +572,7 @@ add_library(hailstone_engine STATIC
   src/net/actor_bus.cpp
   src/net/actor_mesh.cpp
   src/game/social.cpp
+  src/game/pings.cpp
   src/game/server_ext.cpp
   src/game/server_ext_chain.cpp
   src/game/chat_text.cpp
@@ -1368,6 +1369,7 @@ endif()
 add_executable(hailstone src/app/main.cpp src/app/client_app.cpp src/app/client_app_ui.cpp src/app/client_app_draw.cpp src/app/target_ring.cpp src/app/client_app_input.cpp src/app/client_app_testdrive.cpp src/app/client_app_pick.cpp src/app/client_app_iso.cpp src/app/client_app_items.cpp src/app/client_app_player.cpp src/app/client_app_zone.cpp src/app/client_app_device.cpp src/app/client_app_pregame.cpp src/app/client_app_options.cpp src/app/client_app_commands.cpp src/app/client_app_info.cpp src/app/client_app_web.cpp src/app/client_app_login.cpp src/app/client_app_login_scene.cpp src/app/client_app_gamepad.cpp src/app/client_app_bugreport.cpp src/app/client_app_update.cpp src/app/client_app_addons.cpp src/app/client_app_server_index.cpp src/app/client_app_addon_upscaler.cpp src/app/client_app_perf_gather.cpp src/app/input_script.cpp src/app/model_viewer.cpp src/app/model_viewer_vulkan.cpp src/app/portable_model.cpp src/app/model_batch.cpp src/app/model_batch_spells.cpp ${HAILSTONE_WIN_MANIFEST} ${HAILSTONE_WIN_CLIENT_RESOURCES})
 target_sources(hailstone PRIVATE src/app/client_app_chat_bubbles.cpp
   src/app/client_app_stream.cpp
+  src/app/client_app_pings.cpp src/app/ping_art.cpp
   src/app/client_app_vulkan.cpp src/app/client_app_portable.cpp
   src/app/zone_viewer.cpp src/app/zone_viewer_vulkan.cpp)
 target_sources(hailstone PRIVATE src/app/client_app_import.cpp)
@@ -2170,6 +2172,8 @@ if(HAILSTONE_BUILD_TESTS)
     tests/pet_hot_buttons_test.cpp
     tests/lua_slot_info_test.cpp
     tests/social_editor_test.cpp
+    tests/pings_test.cpp
+    tests/ping_control_test.cpp
     tests/app_frame_work_test.cpp
     tests/frame_bench_test.cpp
     tests/perf_gather_test.cpp

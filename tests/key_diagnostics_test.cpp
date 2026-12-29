@@ -331,6 +331,92 @@ TEST_CASE("Keybinding diagnostics: capture checks chat starters and actions miss
     CHECK_FALSE(f.map.binding(mail, 0).bound());
 }
 
+TEST_CASE("Keybinding diagnostics: a shared ping wheel shortcut can move to its alternate bank") {
+    Editor f;
+    constexpr int wheel = static_cast<int>(game::KeyCommand::PING_WHEEL);
+    constexpr game::KeyCombo chord{0x43, true, true, true};
+    REQUIRE(f.map.bind(wheel, 0, chord));
+    REQUIRE(f.map.bind(inventory, 1, chord));
+    f.save();
+    const int row = f.find("conflict", chord.code);
+    REQUIRE(row > 0);
+    const auto& issue = f.view().rows.at(static_cast<std::size_t>(row - 1));
+    CHECK(issue.title.find("Ping wheel") != std::string::npos);
+    f.edit("captureAlternate", wheel, chord.code);
+    f.press(chord);
+    REQUIRE(f.view().conflicts.size() == 1);
+    CHECK(f.view().conflicts.front() == game::command_name(inventory));
+    f.edit("move", wheel, chord.code);
+    CHECK(f.view().remaining == 0);
+    CHECK(f.map.binding(wheel, 0) == chord);
+    REQUIRE(f.diag.action(f.host, "apply").empty());
+    f.actions->reload_keymap();
+    CHECK_FALSE(f.map.binding(wheel, 0).bound());
+    CHECK(f.map.binding(wheel, 1) == chord);
+    CHECK_FALSE(f.map.binding(inventory, 1).bound());
+    CHECK(f.view().rows.empty());
+}
+
+TEST_CASE("Keybinding diagnostics: sharing the default G explicitly keeps the ping wheel after reload") {
+    Editor f;
+    constexpr int wheel = static_cast<int>(game::KeyCommand::PING_WHEEL);
+    constexpr game::KeyCombo g{0x22};
+    REQUIRE(f.map.binding(wheel, 0) == g);
+    REQUIRE(f.map.bind(inventory, 1, w));
+    f.save();
+    const auto wheel_key = game::keymapping_key(wheel, 0);
+    REQUIRE_FALSE(f.config.get(wheel_key)); // The default has no saved owner until the player approves sharing.
+    f.edit("captureAlternate");
+    f.press(g);
+    REQUIRE(f.view().conflicts.size() == 1);
+    CHECK(f.view().conflicts.front() == "Ping wheel");
+    f.edit("share");
+    REQUIRE(f.diag.action(f.host, "apply").empty());
+    f.actions->reload_keymap();
+    CHECK(f.map.binding(inventory, 1) == g);
+    CHECK(f.map.binding(wheel, 0) == g);
+    Config saved;
+    REQUIRE(saved.load(f.path));
+    CHECK(saved.get_int(wheel_key, -1) == g.to_int());
+    game::KeyMap disk;
+    disk.load(saved);
+    CHECK(disk.binding(inventory, 1) == g);
+    CHECK(disk.binding(wheel, 0) == g);
+}
+
+TEST_CASE("Keybinding diagnostics: capturing a ping shortcut offers Move or Share by name") {
+    Editor f;
+    constexpr int camp = static_cast<int>(game::KeyCommand::PING_CAMP);
+    constexpr game::KeyCombo chord{0x43, true, true, true};
+    const auto primary = f.map.binding(camp, 0);
+    REQUIRE(f.map.bind(inventory, 1, w));
+    REQUIRE(f.map.bind(camp, 1, chord));
+    f.save();
+    f.edit("captureAlternate");
+    f.press(chord);
+    REQUIRE(f.view().conflicts.size() == 1);
+    CHECK(f.view().conflicts.front() == "Ping camp");
+    CHECK(f.view().pending == 0);
+    SUBCASE("Move removes only the conflicting binding") {
+        f.edit("move");
+        REQUIRE(f.diag.action(f.host, "apply").empty());
+        f.actions->reload_keymap();
+        CHECK_FALSE(f.map.binding(camp, 1).bound());
+        CHECK(f.view().rows.empty());
+    }
+    SUBCASE("Share keeps both owners and rescan lists the conflict again") {
+        f.edit("share");
+        REQUIRE(f.diag.action(f.host, "apply").empty());
+        CHECK(f.view().rows.empty());
+        f.actions->reload_keymap();
+        CHECK(f.map.binding(camp, 1) == chord);
+        REQUIRE(f.diag.action(f.host, "rescan").empty());
+        CHECK(f.find("conflict", chord.code) > 0);
+    }
+    CHECK(f.map.binding(camp, 0) == primary);
+    CHECK(f.map.binding(inventory, 1) == chord);
+}
+
 TEST_CASE("Keybinding diagnostics: a shared shortcut stays reviewed when one of three owners leaves") {
     Editor f;
     REQUIRE(f.map.bind(inventory, 1, w));

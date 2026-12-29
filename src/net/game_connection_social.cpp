@@ -30,6 +30,7 @@
 #include "net/chat_server.h"
 #include "net/group_packets.h"
 #include "net/game_connection.h"
+#include "net/ping_transport.h"
 #include "core/process_serial.h"
 #include "plugin/hooks.h"
 #include "net/notice_packets.h"
@@ -195,6 +196,7 @@ bool GameConnection::other_deity_team(const game::Spawn& s) const {
 }
 
 void GameConnection::reset_social_for_zone() {
+    reset_ping_relay();
     social_.follow_id = 0;
     enhanced_follow_.reset();
     if (follow_generation_ != std::numeric_limits<std::uint64_t>::max()) ++follow_generation_;
@@ -1198,6 +1200,9 @@ void GameConnection::handle_channel_message(const ChannelMessage& m) {
     f.sender_ignored = std::any_of(social_.ignored.begin(), social_.ignored.end(),
                                    [&](const std::string& ig) { return iequals(after_last_dot(ig), m.sender); });
     if (!game::chat_line_shown(f, chat_filters_)) return;
+    // Hailstone extension: readable ping copies honor the same ignore list as their markers.
+    // RoF2 normally exempts GM speech. Keep that exemption for everything except these party and raid copies.
+    if (f.sender_ignored && (m.channel == 2 || m.channel == 15) && m.message.starts_with("[PING] ")) return;
     if (m.channel == 20) {
         // the chat server's text as it is, in the colour the packet gives (ChatMessage +0xa4)
         // (Hailstone: "<name> tells <channel>:<n>, '...'" keeps its speaker, for the modern chat's name links)
@@ -2703,6 +2708,64 @@ void GameConnection::ignore_command(const std::string& args) {
     for (const auto& [id, s] : world_.spawns)
         if (s.is_npc && iequals(base_name(s.name), who)) return system(13242); // That person cannot be ignored.
     if (!chat_server_->send_command("ignoreplayer " + who)) system(4529);
+}
+
+// Both the offer and the subscription belong to a single zone session.
+void GameConnection::reset_ping_relay() {
+    ping_sharing_ = ping_relay_offered_ = ping_subscribed_ = false;
+    ping_inbox_.clear();
+}
+
+void GameConnection::offer_ping_relay(bool offered) {
+    if (ping_relay_offered_ == offered) return;
+    ping_relay_offered_ = offered;
+    ping_inbox_.clear();
+    // A withdrawn offer also withdraws permission to use the opcode.
+    if (!offered) ping_subscribed_ = false;
+    else set_ping_sharing(ping_sharing_);
+}
+
+void GameConnection::set_ping_sharing(bool enabled) {
+    if (ping_sharing_ != enabled) ping_inbox_.clear();
+    ping_sharing_ = enabled;
+    if (ping_relay_offered_ && ping_subscribed_ != enabled && in_zone_before_exit() && !zone_change_pending_ &&
+        send_zone(encode_ping_subscription(enabled))) ping_subscribed_ = enabled;
+}
+
+std::string_view GameConnection::ping_status() const {
+    if (!ping_sharing_) return "idle";
+    return ping_subscribed_ && in_zone_before_exit() && !zone_change_pending_ ? "ready" : "unavailable";
+}
+
+std::string_view GameConnection::send_ping(std::string_view payload) {
+    const auto status = ping_status();
+    if (status != "ready") return status;
+    if (chat_blocked_) return "chat blocked";
+    const auto request = encode_ping_request(payload);
+    if (!request.opcode) return "invalid payload";
+    return send_zone(request) ? "" : "unavailable";
+}
+
+void GameConnection::handle_ping_relay(const AppPacket& p) {
+    // Bound work for a stalled consumer and suppress adjacent repeats.
+    auto& inbox = ping_inbox_;
+    if (ping_status() != "ready" || inbox.size() >= 32) return;
+    auto message = decode_ping_relay(p);
+    if (!message || iequals(message->sender, character_) || is_ignored(message->sender)) return;
+    if (!inbox.empty() && iequals(inbox.back().sender, message->sender) && inbox.back().payload == message->payload) return;
+    inbox.push_back({std::move(message->sender), std::move(message->payload)});
+}
+
+std::optional<GameConnection::PingMessage> GameConnection::poll_ping() {
+    auto& inbox = ping_inbox_;
+    if (!inbox.empty() && ping_status() != "ready") inbox.clear();
+    while (!inbox.empty()) {
+        auto ping = std::move(inbox.front());
+        inbox.pop_front();
+        // /ignore can change after the message arrived but before the next frame draws it.
+        if (!is_ignored(ping.sender)) return ping;
+    }
+    return std::nullopt;
 }
 
 // Hailstone extension. Preserve the real UCS slot numbers, including when another channel

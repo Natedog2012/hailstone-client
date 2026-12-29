@@ -265,6 +265,7 @@
 #include "mq/popup.h"
 #include "mq/typed_escapes.h"
 #include "app/player_commands.h"
+#include "app/ping_control.h"
 
 namespace hailstone::app {
 
@@ -684,6 +685,7 @@ public:
             [this](std::uint32_t id) { left_click_spawn(id); },
             [this](std::uint32_t id) { right_click_spawn(id); }, [this] { return actions_ui_.get(); }});
         player_commands_->add_to(automation_->hooks());
+        automation_->set_beacon_command([this](std::string_view args) { ping_command(args); });
         // MQ's /beep: a sound only, as /echo writes only (beep_command).
         automation_->hooks().add_command(plugin::Hooks::kClient, "/beep", [this](std::string_view args) {
             beep_command(args);
@@ -2150,6 +2152,19 @@ private:
     void release_pad_game_input();
     // The original's key map (app/actions_ui.h, game/keymap.h): one command started or ended by a key.
     void key_command(const game::KeyMap::Event& e);
+    PingControl pings_;
+    void update_pings();
+    void ping_command(std::string_view args);
+    void ping_key(const game::KeyMap::Event& e);
+    bool ping_mouse(bool left_pressed, bool right_pressed);
+    PingTarget ping_actor(std::uint32_t id) const;
+    PingTarget ping_at_cursor(bool ground_only, bool fallback);
+    void choose_ping(game::pings::Kind kind, PingAim aim);
+    void send_ping(game::pings::Kind kind, PingTarget target);
+    void show_ping(const game::pings::Ping& ping);
+    void draw_ping_controls();
+    void draw_ping_markers(const glm::mat4& view_proj);
+    void add_ping_rings(render::TargetRingBatch& batch) const;
     void chat_key(int slot);
     void screen_keys();
     // __ExecuteCmd(0x1ec) (key 492, /facepick): the player customization window.
@@ -2485,7 +2500,7 @@ private:
     std::optional<float> nameplate_pixel_depth(glm::vec2 at) const;
     // A spawn as the click tests see it (app/spawn_pick.h), its pose left to the caller.
     SpawnPickSource spawn_pick_source(std::uint32_t id, const game::Spawn& spawn) const;
-    std::optional<std::uint32_t> nameplate_at(glm::vec2 at) const;
+    std::optional<std::uint32_t> nameplate_at(glm::vec2 at, bool for_ping = false) const;
     bool activate_nameplate(std::uint32_t id);
     // CEverQuest::LeftClickedOnPlayer.
     void left_click_spawn(std::uint32_t id);

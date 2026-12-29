@@ -151,6 +151,7 @@ void ClientApp::draw_nameplates(const render::FrameInfo& frame, const glm::mat4&
     // The 3D view's pixels to its place in the window (/viewport).
     float sx = view_area_.w / static_cast<float>(extent.width), sy = view_area_.h / static_cast<float>(extent.height);
     dl->PushClipRect(ImVec2(view_area_.x, view_area_.y), ImVec2(view_area_.x + view_area_.w, view_area_.y + view_area_.h));
+    if (pings_.player) draw_ping_markers(view_proj);
     const auto& world = conn_->world();
     const auto sight_time = static_cast<std::uint64_t>(net::GameConnection::now_ms());
     // The leadership marks (game::name_sprite_with_marks).
@@ -451,24 +452,32 @@ void ClientApp::draw_nameplates(const render::FrameInfo& frame, const glm::mat4&
         entry.plate.alpha = plate_fade_.step(entry.id, plate_alpha_[i], dt, entry.plate.target);
     }
     plate_fade_.end_frame();
+    std::size_t ping_only_count = 0;
     for (std::size_t i : plate_order_) {
         const auto& entry = plates_[plate_box_entries_[i]];
         const auto& plate = entry.plate;
         if (!plate_layer_->draw(plate)) continue;
-        const bool visible_canvas = plate.canvas && plate.canvas->clickable && std::ranges::any_of(plate.canvas->drawing_commands(),
+        // A ping can aim at a drawn stock caption or a non-clickable canvas. Keep the normal
+        // mouse path and its full hit budget available to clickable canvases.
+        const bool ping_only = !plate.canvas || !plate.canvas->clickable;
+        if (ping_only ? !pings_.player || ping_only_count >= 1024 : plate_hits_.size() - ping_only_count >= 1024)
+            continue;
+        const bool visible = !plate.canvas ? plate.alpha > 0.05f : std::ranges::any_of(plate.canvas->drawing_commands(),
             [&](const game::CanvasCommand& command) {
                 const float alpha = command.kind == game::CanvasCommandKind::Gradient ? std::max(command.alpha, command.alpha2) : command.alpha;
                 return alpha * plate.alpha > 0.05f;
             });
-        if (visible_canvas && canvas_registry && canvas_registry->owner_valid(entry.canvas_owner) && plate_hits_.size() < 1024) {
+        if (visible && (!plate.canvas || (canvas_registry && canvas_registry->owner_valid(entry.canvas_owner)))) {
             const game::PlateBox& box = plate_boxes_[i];
             glm::vec4 bounds(box.x0, box.y0, box.x1, box.y1);
             bounds.x = std::max(bounds.x, view_area_.x); bounds.y = std::max(bounds.y, view_area_.y);
             bounds.z = std::min(bounds.z, view_area_.x + view_area_.w); bounds.w = std::min(bounds.w, view_area_.y + view_area_.h);
             const auto spawn = world.spawns.find(entry.id);
-            if (bounds.z > bounds.x && bounds.w > bounds.y && spawn != world.spawns.end())
+            if (bounds.z > bounds.x && bounds.w > bounds.y && spawn != world.spawns.end()) {
                 plate_hits_.push_back({entry.id, bounds, entry.head, plate.through_walls, plate.depth,
-                                       entry.canvas_owner, spawn->second.incarnation});
+                                       entry.canvas_owner, spawn->second.incarnation, ping_only});
+                if (ping_only) ++ping_only_count;
+            }
         }
     }
     // The native renderer lends its commands and the submissions lend overlays for one draw.

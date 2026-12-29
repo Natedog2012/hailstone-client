@@ -188,6 +188,39 @@ colour again: the history does not keep who wrote a line.
 They are kept as `ChannelMap0..108` in the character's UI ini and `User_1..153` in its `chat.ini`. An older file
 (ChannelMap0..56, User_1..99) loads with the new ones on the main window at their defaults.
 
+## Beacon pings
+
+In Modern and Gamepad, **Options → Pings** (or `/ping settings`) controls the character's pings. The defaults
+enable markers, sound and the movable quick bar in a group or raid. The wheel radius starts at 82 pixels
+(range 64–120). Pings and the bar are inactive while solo. **Automatic** sends to the raid when raided
+and otherwise to the group. Choose **Group** to prefer your subgroup in a raid. When only one audience
+is available, the client uses it. Each call posts a readable `[PING]` line to that audience.
+Settings Profiles keeps the audience choice per character. It groups the other four preferences under Alerts
+and keeps the seven shortcuts local. A saved key takes precedence over a conflicting new default.
+
+- Point at a nameplate, a body or visible ground. Tap **G** for Alert. Hold it for 180 ms to see the wheel, or
+  flick immediately. Move more than 12 pixels from the press point and release in the desired direction.
+  The wheel sits off to the side. The pointer never has to reach it. Returning to the centre after a flick,
+  releasing a stationary hold, right-clicking or pressing Escape cancels. A gamepad binding and
+  `/keypress PING_WHEEL` use the same gesture. Losing focus or disconnecting the pad cancels the hold.
+- Clockwise from the top, **Ctrl+Shift+1** through **6** send Alert, Assist, Moving here, Low mana, Regroup
+  and Camp. Low mana defaults to yourself. The initial pick stays locked during a flick. The current target is
+  only a fallback when a world pick misses. Pinging never changes the combat target.
+- Drag the quick bar's grip to move it. Click the audience to switch between group and raid when both
+  are available. **Hide quick controls** leaves the keyboard shortcuts available.
+  Click **Ping** to choose a call and then click its destination. The centre switches aiming modes.
+  `/ping`, `/pings` and `/beacon` open the wheel. Follow the command with `alert`, `assist`, `move`, `mana`,
+  `regroup` or `camp` and optionally `target`, `self`, `cursor` or `ground`. For example, `/ping assist target`
+  uses your selection. Switch audiences with `/ping auto`, `/ping group` or `/ping raid`.
+- Calls last seven seconds. A camp stays put until replaced, cleared by its sender with `/ping clear`, or lost
+  on leaving the audience or zone. Ignoring a sender also retires their active markers and banner.
+  Three calls are allowed in eight seconds per sender. Marker data uses the [zone relay](protocol/session.md)
+  where offered. Without the relay, only the readable group or raid chat line goes out.
+
+The live world pass positions markers with nameplates and draws ground rings in spare slots after target,
+assist and movement indicators. The controls ask the cached HUD to refresh during a gesture and when a charge
+returns. The two Options pages read the same client settings and key list.
+
 ## Quest Journal and Quest Tracker
 
 #### The journal

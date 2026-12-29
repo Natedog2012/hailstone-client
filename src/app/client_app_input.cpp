@@ -47,6 +47,10 @@ bool ClientApp::script_keypress(std::string_view command, int mode) {
 // KeypressHandler::ResetKeysToEqDefaults' default keys,
 // rebindable in the key window). Movement is read as held commands in update_player.
 void ClientApp::key_command(const game::KeyMap::Event& e) {
+    if (game::is_ping_command(e.command)) {
+        ping_key(e);
+        return;
+    }
     if (!e.down) return;
     // __ExecuteCmd with the interface locked (/safelock): the commands that need control of the player do nothing.
     if (conn_->interface_locked() && game::key_command_needs_control(e.command)) return;

@@ -679,7 +679,7 @@ end
 -- command. A on one waits for the keyboard's next key for it, X for its alternate key (Escape clears it); a key bound
 -- to another command too shows red. The rows' texts are read for the rows in view only, as they are drawn.
 local KEYS_LIST, KEYS_FILTER = "OKP_KeyboardAssignmentList", "OKP_KeyboardFilterCombobox"
-local keyRows = { count = nil, filter = nil }
+local keyRows, pingKeys = {}, {}
 local diagnosticsRow = { "", "Press A", key = "keys-diagnostics",
   press = function()
     API.windows.Show("KeyDiagnosticsWindow", true)
@@ -687,13 +687,44 @@ local diagnosticsRow = { "", "Press A", key = "keys-diagnostics",
   end }
 
 local function fillKeyRow(r)
-  local texts = API.windows.ListRow(OW, KEYS_LIST, r.keyRow)
+  local texts = API.windows.ListRow(OW, r.keyList, r.keyRow)
   if not texts then return end
   local primary = (texts[2] and texts[2] ~= "") and texts[2] or "-"
   local alternate = (texts[3] and texts[3] ~= "") and texts[3] or "-"
   r[1], r[2] = texts[1] or "", primary .. "   /   " .. alternate
   local c = texts.colors and (texts.colors[2] or texts.colors[3])
   r.valueColor = c and { c[1], c[2], c[3], 1 } or C.text
+end
+
+-- Only a filter or row-count change invalidates the commands. Read the current bindings for visible rows.
+local function appendKeys(rows, list, cache, count, filter)
+  if cache.count ~= count or cache.filter ~= filter then
+    for r = 0, math.max(count, cache.count or 0) - 1 do
+      cache[r + 1] = r < count and { "", "", keyList = list, keyRow = r, key = "key:" .. r,
+        press = function() API.windows.ListClick(OW, list, r, "left", 1) end } or nil
+    end
+    cache.count, cache.filter = count, filter
+  end
+  for i = 1, count do rows[#rows + 1] = cache[i] end
+end
+
+local pingSettings = {
+  { "Enable Beacon pings", "ping_enabled", "bool" },
+  { "Send to", "ping_audience", { "Automatic", "Group", "Raid" } },
+  { "Mute ping sounds", "ping_mute", "bool" },
+  { "Hide quick controls", "ping_hide_bar", "bool" },
+  { "Wheel radius", "ping_radius", { 64, 120, 1, " px" } },
+}
+local pingHelp = { note = "Tap G for Alert or hold, flick and release. Automatic uses your raid first, then your group. Without a zone relay only the [PING] chat line goes out." }
+local function pingRows()
+  local rows = {}
+  for _, entry in ipairs(pingSettings) do
+    local r = optionRow(entry[1], entry[2], entry[3])
+    if r then rows[#rows + 1] = r end
+  end
+  rows[#rows + 1] = pingHelp
+  appendKeys(rows, "PingAssignmentList", pingKeys, API.windows.ListInfo(OW, "PingAssignmentList") or 0)
+  return rows
 end
 
 local function controlRows()
@@ -724,15 +755,7 @@ local function controlRows()
       diagnosticsRow.count, diagnosticsRow[1] = issues, "Diagnostics (" .. issues .. ")"
     end
     rows[#rows + 1] = diagnosticsRow
-    -- the command rows, made again only when the filter or the number of rows changes (a rebind changes keys alone)
-    if keyRows.count ~= count or keyRows.filter ~= selected then
-      for r = 0, math.max(count, keyRows.count or 0) - 1 do
-        keyRows[r + 1] = r < count and { "", "", keyRow = r, key = "key:" .. r,
-          press = function() API.windows.ListClick(OW, KEYS_LIST, r, "left", 1) end } or nil
-      end
-      keyRows.count, keyRows.filter = count, selected
-    end
-    for i = 1, count do rows[#rows + 1] = keyRows[i] end
+    appendKeys(rows, KEYS_LIST, keyRows, count, selected)
   end
   if #rows == 0 then rows[1] = { "This client has no control options", "" } end
   return rows
@@ -1415,6 +1438,7 @@ local PAGES = {
   -- Add-on options keep their usual A and left/right actions.
   { "Addons", addonRows },
   { "Controls", controlRows },
+  { "Pings", pingRows },
   { "Models (restart)", function()
     local rows = {}
     local models = { "Old Models", "New Models" }
@@ -1466,6 +1490,10 @@ local function pageTabs(x0, y0, x1)
 end
 
 ui.window("Options", function()
+  if W.shown(OW, true) and API.windows.TabPage(OW, "OPTW_OptionsSubwindows") == 100 then
+    API.windows.SetTabPage(OW, "OPTW_OptionsSubwindows", -1)
+    for i, p in ipairs(PAGES) do if p[1] == "Pings" then showPage(i) break end end
+  end
   if not W.shown(OW, true) then
     picking = nil
     speech.confirm = nil
@@ -1479,6 +1507,7 @@ ui.window("Options", function()
       or PAGES[page][1] == "Sounds" and { { "left", "Less" }, { "right", "More" }, { "a", "Test / reset" }, { "lb", "Page" }, { "rb", "Page" }, { "b", "Close" } }
       or (PAGES[page][1] == "Colors" or PAGES[page][1] == "Chat Colors") and { { "a", "Select" }, { "lb", "Page" }, { "rb", "Page" }, { "b", "Close" } }
       or PAGES[page][1] == "Controls" and { { "a", "Change key" }, { "x", "Alternate key" }, { "lb", "Page" }, { "rb", "Page" }, { "b", "Close" } }
+      or PAGES[page][1] == "Pings" and { { "a", "Change" }, { "x", "Alternate key" }, { "lb", "Page" }, { "rb", "Page" }, { "b", "Close" } }
       or { { "left", "Less" }, { "right", "More" }, { "a", "Change" }, { "lb", "Page" }, { "rb", "Page" }, { "b", "Close" } }
   local back = false
   if W.begin("Options", { w = 1300, h = 940, title = picking and ("Button " .. inputLabel(picking)) or "Options", hints = hints }) then
@@ -1603,9 +1632,9 @@ ui.window("Options", function()
         return r.key or (r.option and "setting:" .. r.option)
       end)
       if focusedRow then lists[page].last = focusedRow end
-      -- X on a command of the Controls page: the keyboard's next key becomes its alternate key
+      -- X on a command: the keyboard's next key becomes its alternate key
       if focusedRow and rows[focusedRow].keyRow and W.pressed("x") then
-        API.windows.ListClick(OW, KEYS_LIST, rows[focusedRow].keyRow, "left", 2)
+        API.windows.ListClick(OW, rows[focusedRow].keyList, rows[focusedRow].keyRow, "left", 2)
       end
     end
   end
