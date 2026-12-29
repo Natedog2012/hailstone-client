@@ -4,18 +4,24 @@
 // (LatestJobs::run_one) outside the lock until it has nothing left or its limit says stop. The threads are made on the
 // first limit above zero and then kept, asleep while the limit is 0. Behind the loading screen several help; during
 // play one helps only while a large backlog catches up (flora_catching_up), on PCs with 8 or more hardware threads.
+// A helper that cannot start is logged once and not tried again; the growth goes on with the helpers that did start.
 
 #include <algorithm>
+#include <atomic>
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <mutex>
+#include <string>
+#include <system_error>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include <glm/glm.hpp>
 
+#include "core/log.h"
 #include "platform/crash_log.h"
 #include "platform/process.h"
 #include "platform/thread_name.h"
@@ -51,7 +57,12 @@ inline bool flora_catching_up(bool was, std::size_t backlog) { return was ? back
 
 class FloraHelpers {
 public:
-    explicit FloraHelpers(std::function<bool()> step) : step_(std::move(step)) {}
+    using Wanted = std::function<bool()>;
+    using Start = std::function<std::thread(std::function<void()>)>;
+
+    // `start` makes a helper's thread (empty: std::thread); only for tests to make a start fail.
+    explicit FloraHelpers(std::function<bool(const Wanted&)> step, Start start = {})
+        : step_(std::move(step)), start_(std::move(start)) {}
     ~FloraHelpers() {
         set_limit(0);
         stop();
@@ -60,16 +71,37 @@ public:
     FloraHelpers& operator=(const FloraHelpers&) = delete;
 
     // Up to `n` helpers work beside the queue's own thread, from the next kick(); 0 lets each one stop after the job it
-    // has. Threads are made here the first time one is wanted.
+    // has. Threads are made here the first time one is wanted; one that fails to start is logged once and not tried
+    // again.
     void set_limit(unsigned n) {
+        bool failed = false;
+        unsigned started = 0;
+        std::string error;
         {
             std::lock_guard lock(mutex_);
             limit_ = n;
-            while (threads_.size() < limit_)
-                threads_.emplace_back([this, index = static_cast<unsigned>(threads_.size())] { run(index); });
+            if (!start_failed_) {
+                threads_.reserve(limit_);
+                while (threads_.size() < limit_) {
+                    const unsigned index = static_cast<unsigned>(threads_.size());
+                    try {
+                        std::function<void()> body = [this, index] { run(index); };
+                        if (start_) threads_.push_back(start_(std::move(body)));
+                        else threads_.push_back(std::thread(std::move(body)));
+                    } catch (const std::system_error& e) {
+                        start_failed_ = true;
+                        failed = true;
+                        started = static_cast<unsigned>(threads_.size());
+                        error = e.what();
+                        break;
+                    }
+                }
+            }
             ++generation_;
         }
         wake_.notify_all();
+        if (failed)
+            log::warn("flora: a helper thread could not start ({}); growth continues with {} helpers", error, started);
     }
     // Tells the helpers there may be work to take; a kick while one is at work is not lost.
     void kick() {
@@ -99,26 +131,29 @@ private:
         platform::lower_current_thread_priority();
         std::unique_lock lock(mutex_);
         std::uint64_t seen = 0; // this helper's own, under the mutex
+        const Wanted wanted = [this, index] { return index < limit_.load(); };
         for (;;) {
-            wake_.wait(lock, [this, index, &seen] { return stop_ || (index < limit_ && generation_ != seen); });
+            wake_.wait(lock, [this, index, &seen] { return stop_ || (index < limit_.load() && generation_ != seen); });
             if (stop_) return;
             seen = generation_;
             for (;;) {
-                if (stop_ || index >= limit_) break;
+                if (stop_ || index >= limit_.load()) break;
                 lock.unlock();
-                const bool worked = step_();
+                const bool worked = step_(wanted);
                 lock.lock();
                 if (!worked) break;
             }
         }
     }
 
-    std::function<bool()> step_;
+    std::function<bool(const Wanted&)> step_;
+    Start start_;
     std::mutex mutex_;
     std::condition_variable wake_;
-    unsigned limit_ = 0;
-    std::uint64_t generation_ = 0; // bumped by set_limit and kick: a wake between a helper's checks is not lost
+    std::atomic<unsigned> limit_{0}; // written under mutex_
+    std::uint64_t generation_ = 0;   // bumped by set_limit and kick: a wake between a helper's checks is not lost
     bool stop_ = false;
+    bool start_failed_ = false; // a thread could not be made: never try again
     std::vector<std::thread> threads_;
 };
 

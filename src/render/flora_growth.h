@@ -30,8 +30,10 @@ public:
     using Job = std::function<Grown()>;
     using TileTest = std::function<bool(std::uint32_t tile)>;
 
-    explicit FloraGrowth(std::size_t in_flight = 3)
-        : in_flight_(in_flight), base_in_flight_(in_flight), helpers_([this] { return jobs_.run_one(); }) {}
+    explicit FloraGrowth(std::size_t in_flight = 3, FloraHelpers::Start start = {})
+        : in_flight_(in_flight),
+          base_in_flight_(in_flight),
+          helpers_([this](const FloraHelpers::Wanted& wanted) { return jobs_.run_one(wanted); }, std::move(start)) {}
     // The queue stops first, then the helpers join, then the queue's own thread stops again in its destructor.
     ~FloraGrowth() { jobs_.stop(); }
 
@@ -156,7 +158,9 @@ public:
 
 private:
     // Tiles queued per worker while loading helpers grow (the queue's own thread and each helper), so each has another
-    // job when it finishes one.
+    // job when it finishes one. The count is the requested helpers, not the started ones: if none started, the queue's
+    // own thread holds up to 16 tiles while loading and 4 while catching up. That is harmless: jobs_ has its own
+    // thread and does not depend on helpers.
     static constexpr std::size_t kInFlightPerWorker = 4;
     // Tiles queued while a play helper catches up: 2 growing, 2 ready, so a frame makes at most one make_job more than
     // with the base queue.

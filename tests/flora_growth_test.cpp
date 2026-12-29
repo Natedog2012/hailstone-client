@@ -7,18 +7,23 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <set>
 #include <stdexcept>
+#include <system_error>
 #include <thread>
 #include <utility>
 #include <vector>
 
+#include "core/latest_jobs.h"
 #include "render/flora_helpers.h"
 #include "render/flora_growth.h"
 
+using hailstone::core::LatestJobs;
 using hailstone::render::FloraGrowth;
+using hailstone::render::FloraHelpers;
 using hailstone::render::flora_catching_up;
 using hailstone::render::flora_helper_count;
 using hailstone::render::flora_play_helper_count;
@@ -353,11 +358,11 @@ TEST_CASE("flora growth: during play the play helper engages at a backlog of 24 
 
 TEST_CASE("flora growth: a play helper keeps going above a backlog of 8 and stops at 8") {
     Gate first, later;
+    std::atomic<int> phase{1};
     Growth growth(3);
     ReleaseOnExit open_first{first};
     ReleaseOnExit open_later{later};
     growth.set_thread_counts(0, 1);
-    std::atomic<int> phase{1};
     int made = 0;
     const auto make = [&](std::uint32_t t) -> Growth::Job {
         ++made;
@@ -471,14 +476,14 @@ TEST_CASE("flora growth: helpers queue more tiles at once, and set_helpers(0) ke
 
 TEST_CASE("flora growth: a helper works beside the growth thread, and stops once set_helpers(0)") {
     Gate gate;
-    Growth growth(3);
-    ReleaseOnExit open_gate{gate};
-    growth.set_helpers(1);
     std::mutex m;
     std::condition_variable cv;
     int active = 0, peak = 0, arrived = 0;
     bool both = true; // the first two jobs meet inside their work
     bool gated = false; // the next jobs wait in the gate, so one worker alone cannot pass two
+    Growth growth(3);
+    ReleaseOnExit open_gate{gate};
+    growth.set_helpers(1);
     const auto make = [&](std::uint32_t t) -> Growth::Job {
         return [&, t] {
             {
@@ -589,6 +594,7 @@ TEST_CASE("flora growth: with helpers a regrown tile keeps only its new result")
     const Near near = near_of({5});
     growth.update(near, kAll, make);
     REQUIRE(growth.growing(5));
+    REQUIRE(gate.wait_entered(1, std::chrono::seconds(5)));
     growth.regrow([](std::uint32_t) { return true; });
     CHECK_FALSE(growth.growing(5));
     growth.update(near, kAll, make); // queued again while the first job still runs
@@ -599,4 +605,81 @@ TEST_CASE("flora growth: with helpers a regrown tile keeps only its new result")
     growth.update(near, kAll, make);
     REQUIRE(growth.grown().contains(5));
     CHECK(growth.grown().at(5).made == 2); // the first job's result is never handed back
+}
+
+TEST_CASE("flora growth: a helper stopped before it takes a job leaves it") {
+    Gate own, before_take;
+    LatestJobs<int, int> jobs;
+    FloraHelpers helpers(
+        [&](const FloraHelpers::Wanted& wanted) {
+            before_take.pass();
+            return jobs.run_one(wanted);
+        });
+    ReleaseOnExit open_own{own};
+    ReleaseOnExit open_before_take{before_take};
+    jobs.submit(1, [&] {
+        own.pass();
+        return 1;
+    });
+    REQUIRE(own.wait_entered(1, std::chrono::seconds(5)));
+    helpers.set_limit(1);
+    REQUIRE(before_take.wait_entered(1, std::chrono::seconds(5)));
+    helpers.set_limit(0);
+    jobs.submit(2, [] { return 2; });
+    before_take.release();
+    helpers.stop();
+    CHECK(jobs.queued() == 1);
+}
+
+TEST_CASE("flora growth: a helper that cannot start is not tried again") {
+    Gate started;
+    started.release(); // the helper that does start passes straight through
+    int calls = 0;
+    FloraHelpers helpers(
+        [&](const FloraHelpers::Wanted&) {
+            started.pass();
+            return false;
+        },
+        [&](std::function<void()> body) {
+            if (++calls == 1) return std::thread(std::move(body));
+            throw std::system_error(std::make_error_code(std::errc::resource_unavailable_try_again));
+        });
+    CHECK_NOTHROW(helpers.set_limit(3));
+    CHECK(calls == 2); // the first started, the second failed, no third try
+    REQUIRE(started.wait_entered(1, std::chrono::seconds(5)));
+    helpers.set_limit(0);
+    helpers.set_limit(3);
+    helpers.kick();
+    CHECK(calls == 2);
+    helpers.stop();
+}
+
+TEST_CASE("flora growth: without helpers the loading screen's queue still grows") {
+    int start_calls = 0;
+    const auto start_dies = [&](std::function<void()>) -> std::thread {
+        ++start_calls;
+        throw std::system_error(std::make_error_code(std::errc::resource_unavailable_try_again));
+    };
+    Growth growth(3, start_dies);
+    const auto make = [](std::uint32_t t) -> Growth::Job {
+        return [t] { return Tile{static_cast<int>(t)}; };
+    };
+    Near near;
+    for (std::uint32_t t = 1; t <= 20; ++t) near.emplace_back(static_cast<float>(t), t);
+    growth.set_helpers(3);
+    growth.update(near, kAll, make);
+    CHECK(growth.growing_count() == 16);
+    CHECK(start_calls == 1);
+    growth.wait_idle();
+    growth.update(near, kAll, make);
+    CHECK(growth.grown().size() == 16);
+    CHECK(growth.growing_count() == 4);
+    growth.wait_idle();
+    growth.set_helpers(0);
+    growth.update(near, kAll, make);
+    CHECK(growth.grown().size() == 20);
+    CHECK(growth.growing_count() == 0);
+    growth.set_helpers(3);
+    growth.update(near, kAll, make);
+    CHECK(start_calls == 1);
 }

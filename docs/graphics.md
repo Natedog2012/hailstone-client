@@ -2893,7 +2893,8 @@ Changing Horizon hills or lighting regrows just the tiles touching the land on t
 The zone keeps the ground triangles that may grow plants, binned by 128-unit tile (`assets::ZoneFloraGrower`). The
 renderer grows tiles as they come within reach, nearest first, on a background thread (`render::FloraGrowth`), and
 lets go of those well past it. Behind the loading screen (while the zone settles) extra `flora helper` threads (half
-the hardware threads less one, at most three; none on a PC with three or fewer) take tiles from the same queue. During
+the hardware threads less one, at most three; none on a PC with three or fewer) take tiles from the same queue. A
+helper thread that cannot start is logged once and not tried again; the tiles grow on the threads that did start. During
 play one low-priority `flora helper` takes tiles too while a large backlog catches up (24 tiles waiting or stale start
 it, it stays until fewer than 9 remain), on a PC with eight or more hardware threads; otherwise only the growth
 thread grows tiles. A tile keeps its old plants while it grows again; one whose growing fails is logged once and not
