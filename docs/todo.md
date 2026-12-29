@@ -1195,6 +1195,9 @@ The lists below name only what is still missing (checked against the registered 
 - [ ] The m2 table definitions (`m2/db2/dbdef/`) in the launcher's packages.
 - [ ] `-DHAILSTONE_M2=OFF` does not link (any platform to be checked): `actor_draw.cpp` and `actor_layers.cpp` call M2 functions.
 
+## Shoulder camera (docs/mechanics.md)
+- [x] Right and left shoulder views on successive presses of Toggle camera view, with adjustable offset in both UI packs.
+
 ## Isometric camera (docs/isometric.md)
 - [x] The camera (type 7): pitch, field of view, free turn, zoom, easing; fog, far plane, region and shadow cascades measured from the player; `/camera`.
 - [x] WASD relative to the camera (or classic: `camera.iso_wasd`), the turn keys turning the camera, the gamepad's sticks.

@@ -15,7 +15,7 @@ void ClientApp::update_mouse_look() {
         std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - start_time_).count());
     // CDisplay::cameraType: this client's camera behind the player stands for the wheel-follow camera (6), its
     // first person for camera 0.
-    const bool camera6 = camera_type_ == game::kCameraWheelFollow;
+    const bool camera6 = game::is_wheel_camera(camera_type_);
     const game::MouseLookOptions options{conn_->client_option(game::ClientOption::MouseLook),
                                          conn_->client_option(game::ClientOption::MouseTurnZoom)};
     left_click_.reset();
@@ -201,7 +201,7 @@ void ClientApp::update_mouse_look() {
 }
 
 void ClientApp::tilt_view(float delta) {
-    if (camera_type_ == game::kCameraWheelFollow) {
+    if (game::is_wheel_camera(camera_type_)) {
         wheel_follow_pitch_offset_ = std::clamp(pitch_ + wheel_follow_pitch_offset_ + delta, -1.5f, 1.5f) - pitch_;
     } else {
         pitch_ = std::clamp(pitch_ + delta, -1.5f, 1.5f);
@@ -455,7 +455,7 @@ void ClientApp::update_player(float dt) {
             floor_offset_ = local_body_height_;
             yaw_ = local_body_yaw_;
             pitch_ = local_body_pitch_;
-            wheel_follow_pitch_offset_ = camera_type_ == game::kCameraWheelFollow ? local_body_wheel_pitch_offset_ : 0.0f;
+            wheel_follow_pitch_offset_ = game::is_wheel_camera(camera_type_) ? local_body_wheel_pitch_offset_ : 0.0f;
         }
         driven_eye_ = conn_->eye_id();
         if (auto eye = conn_->world().spawns.find(driven_eye_); driven_eye_ && eye != conn_->world().spawns.end()) {
@@ -562,9 +562,7 @@ void ClientApp::update_player(float dt) {
         }
     }
     if (conn_ && conn_->player_status().owner_status == 0 && unconscious_camera_) {
-        game::CameraSelection s{camera_type_, camera_distance_, pad_camera_distance_};
-        game::restore_camera(s, *unconscious_camera_, max_camera_distance_);
-        apply_camera_selection(s);
+        set_camera_type(*unconscious_camera_);
         unconscious_camera_.reset();
     }
     if (conn_ && conn_->drunkenness_updates() != drunkenness_updates_) {
@@ -882,8 +880,8 @@ void ClientApp::update_player(float dt) {
         // player (6) with no look, so the turn keys turn and the buttons do not run.
         mk.mouse_look = mouse_look_.active && !iso();
         mk.both_buttons = mouse_look_.both_buttons && !iso();
-        mk.camera_index = iso() ? game::kCameraWheelFollow : camera_type_;
-        mk.wheel_follow_pitch_offset = camera_type_ == game::kCameraWheelFollow ? wheel_follow_pitch_offset_ : 0.0f;
+        mk.camera_index = iso() || game::is_shoulder_camera(camera_type_) ? game::kCameraWheelFollow : camera_type_;
+        mk.wheel_follow_pitch_offset = game::is_wheel_camera(camera_type_) ? wheel_follow_pitch_offset_ : 0.0f;
         if (camera_type_ > game::kCameraFirstPerson && camera_type_ < game::kCameraWheelFollow) {
             const game::UserCamera& f = cameras_[camera_type_].f;
             mk.camera = {f.height, f.pitch, f.distance, f.heading};
@@ -1103,22 +1101,23 @@ void ClientApp::wheel_zoom(float wheel) {
                              !conn_->interface_locked();
     if (wheel_zooms && iso()) {
         game::iso_zoom(iso_camera_, wheel, iso_settings_);
-    } else if (wheel_zooms && (camera_type_ == game::kCameraFirstPerson || camera_type_ == game::kCameraWheelFollow)) {
+    } else if (wheel_zooms && (camera_type_ == game::kCameraFirstPerson || game::is_wheel_camera(camera_type_))) {
         const float distance = game::wheel_zoom_target(camera_distance_, wheel, max_camera_distance_);
-        if (camera_type_ == game::kCameraWheelFollow) {
-            camera_distance_ = distance; // place_camera glides there, and into first person at 0
+        if (game::is_wheel_camera(camera_type_)) {
+            camera_selection_.set_zoom(distance); // place_camera glides there, and into first person at 0
         } else if (distance > 0.0f) {
-            apply_camera_selection({game::kCameraWheelFollow, distance, pad_camera_distance_});
+            set_camera_type(game::kCameraWheelFollow);
+            camera_selection_.set_zoom(distance);
             drawn_camera_distance_ = std::min(game::kWheelFirstPerson, distance);
         }
     }
 }
 
 void ClientApp::place_camera(float dt, std::optional<float> body_yaw) {
-    if (camera_type_ == game::kCameraWheelFollow) {
+    if (game::is_wheel_camera(camera_type_)) {
         drawn_camera_distance_ = game::ease_wheel_distance(drawn_camera_distance_, camera_distance_, dt);
         if (camera_distance_ <= 0.0f && drawn_camera_distance_ <= game::kWheelFirstPerson)
-            apply_camera_selection({game::kCameraFirstPerson, 0.0f, pad_camera_distance_});
+            set_camera_type(game::kCameraFirstPerson);
     }
     // Drawn between the last two steps (core/step_clock.h): the camera is where the player was a share of a step ago
     // (1 - alpha of what the last step moved and turned); the mouse's turn since then is in yaw_ already. In
@@ -1129,7 +1128,7 @@ void ClientApp::place_camera(float dt, std::optional<float> body_yaw) {
     // the camera by a twelfth of a second, which showed most when strafing in the camera behind the player.
     conn_->set_player_drawn(feet_ + glm::vec3(0.0f, 0.0f, floor_offset_) - behind * step_move_,
                             game::yaw_to_heading(body_yaw.value_or(yaw_ - behind * step_turn_)));
-    const bool wheel_follow = camera_type_ == game::kCameraWheelFollow;
+    const bool wheel_follow = game::is_wheel_camera(camera_type_);
     camera_.yaw = yaw_ - behind * step_turn_ + (wheel_follow ? chase_heading_ : 0.0f);
     const float orbit_pitch = wheel_follow ? wheel_follow_pitch_offset_ : 0.0f;
     camera_.pitch = std::clamp(pitch_ - behind * step_pitch_ + orbit_pitch, -1.5f, 1.5f);
@@ -1141,9 +1140,10 @@ void ClientApp::place_camera(float dt, std::optional<float> body_yaw) {
         update_iso_camera(feet_ - behind * step_move_, dt);
     } else if (camera_type_ > game::kCameraFirstPerson && camera_type_ < game::kCameraWheelFollow) {
         update_game_camera(feet_ - behind * step_move_);
-    } else if (camera_type_ == game::kCameraWheelFollow) {
+    } else if (wheel_follow) {
         // Behind and above the player; stopped where scenery is in the way, as the cameras 1..5 are.
-        camera_.position = game::wheel_follow_position(eye, -camera_.forward(), drawn_camera_distance_, camera_sweep());
+        camera_.position = game::wheel_follow_position(eye, -camera_.forward(), drawn_camera_distance_, camera_sweep(),
+                                                      camera_type_, shoulder_offset_);
     }
     if (opts_.watch.starts_with("object:")) {
         // Testing: look at ground object N from --camera-distance.

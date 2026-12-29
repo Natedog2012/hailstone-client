@@ -220,6 +220,24 @@ TEST_CASE("UI packs (gamepad): Options > Game has the General page's switches an
     CHECK(f.no_errors());
 }
 
+TEST_CASE("UI packs (gamepad): Options > Camera adjusts, disables and resets the shoulder offset") {
+    PackFixture f({{"options.section", "Camera"}});
+    f.options = {{"shoulder_offset", 5}, {"iso_camera", 0}};
+    ImGui::GetIO().BackendFlags |= ImGuiBackendFlags_HasGamepad;
+    f.s->api.show("OptionsWindow", true);
+    f.s->frames(20); // The pad ignores A for a quarter second after the window gains focus.
+    REQUIRE(f.no_errors());
+    CHECK(f.drew("Shoulder offset"));
+    f.press("left");
+    CHECK(f.options["shoulder_offset"] == 0);
+    f.press("right");
+    CHECK(f.options["shoulder_offset"] == 5);
+    f.click_row("setting:shoulder_offset");
+    CHECK(f.options["shoulder_offset"] == 25);
+    CHECK(f.options["iso_camera"] == 0);
+    CHECK(f.no_errors());
+}
+
 TEST_CASE("UI packs (gamepad): Options > Display edits the particle sets, opening on the set in use") {
     PackFixture f({{"options.section", "Display"}});
     // In a raid: the particle rows edit the Raid set; its Other Players' entry is "Same as solo" (0).

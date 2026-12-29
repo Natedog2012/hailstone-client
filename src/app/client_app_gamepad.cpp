@@ -154,7 +154,7 @@ void ClientApp::pad_action(const game::PadEvent& e) {
     case K::Cursor: gamepad_->set_mode(PadMode::Cursor); break;
     case K::CameraToggle:
         // First person, or the camera behind the player at its last distance (the mouse wheel's camera_distance_).
-        set_view(camera_type_ != game::kCameraWheelFollow);
+        set_view(!game::is_wheel_camera(camera_type_));
         break;
     case K::CameraIso:
         // The isometric camera, or back to the camera behind the player.
@@ -257,7 +257,7 @@ void ClientApp::pad_camera(const platform::GamepadState& pad, float dt) {
     const float rx = pad.axis(PadAxis::RX), ry = pad.axis(PadAxis::RY);
     // The interface locked (/safelock): no mouse look (__ProcessMouseEvents) and no controls (ProcessControls).
     if ((rx == 0.0f && ry == 0.0f) || conn_->player_down() || conn_->interface_locked()) return;
-    const bool camera6 = camera_type_ == game::kCameraWheelFollow;
+    const bool camera6 = game::is_wheel_camera(camera_type_);
     if (iso()) {
         // The isometric camera: sideways turns the camera about the player, up and down zoom.
         const game::GamepadSettings& s = gamepad_->settings();

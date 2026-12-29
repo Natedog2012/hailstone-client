@@ -308,6 +308,7 @@ end
 local function ticks(name, label, text, tooltip) slider(name, label, 0, 20, text, tooltip) end
 
 local function pct(v) return string.format("%d %%", v) end
+local function deg(v) return v .. "°" end
 
 -- ---------------------------------------------------------------- General
 -- The original's General page (and its Mail page): game options, kept per character (options.ini, over eqclient.ini).
@@ -474,6 +475,31 @@ local MIN_TEXT_SIZES = { 0, 10, 11, 12, 13, 14, 16, 18, 20, 24 }
 local MIN_TEXT_NAMES = {}
 for i, v in ipairs(MIN_TEXT_SIZES) do MIN_TEXT_NAMES[i] = v == 0 and "Off" or (v .. " pt") end
 
+-- The View sliders have a Default button. Keep their draw callbacks and labels across frames.
+local function viewSlider(name, label, min, max, text, tooltip, default)
+  local id, reset = "##" .. name, "Default##" .. name
+  local value, shown
+  local function draw()
+    ui.SetNextItemWidth(ui.GetContentRegionAvail() - 70 * U)
+    local nv, changed = ui.SliderInt(id, value, min, max, shown)
+    if changed then setOption(name, nv) end
+    tip(tooltip)
+    ui.SameLine()
+    if ui.Button(reset, 62 * U, 0) then setOption(name, default) end
+  end
+  return function()
+    local v = API.settings.Option(name)
+    if v == nil then lastRowShown = false return end
+    if v ~= value then value, shown = v, text(v) end
+    row(label, tooltip, draw, name)
+  end
+end
+local fieldOfView = viewSlider("fov", "Field of View", 45, 120, deg,
+  "Degrees across the screen. The original's is 63.", -1)
+local shoulderOffset = viewSlider("shoulder_offset", "Shoulder Offset", 0, 40, pct,
+  "Press Toggle camera view (F9 by default) to cycle over your right and left shoulders. "
+  .. "The offset is a percentage of the camera distance. Set it to 0% to skip both views.", 25)
+
 local function displayTab()
   section("Window", function()
     combo("window_mode", "Display Mode", { "Windowed", "Borderless Fullscreen", "Fullscreen" },
@@ -533,24 +559,14 @@ local function displayTab()
     combo("hero_forge_armor", "Hero's Forge Armor",
       { "None", "Me", "My Group", "My Raid", "All PCs", "Me + NPCs", "Group + NPCs", "Raid + NPCs", "All" },
       "Whose Hero's Forge armor is shown. Changes at once.")
-    local fov = API.settings.Option("fov")
-    if fov ~= nil then
-      row("Field of View", "Degrees across the screen. The original's is 63.", function()
-        local w = ui.GetContentRegionAvail()
-        ui.SetNextItemWidth(w - 70 * U)
-        local nv, changed = ui.SliderInt("##fov", fov, 45, 120, fov .. "°")
-        if changed then setOption("fov", nv) end
-        ui.SameLine()
-        if ui.Button("Default##fov", 62 * U, 0) then setOption("fov", -1) end
-      end, "fov")
-    end
+    fieldOfView()
+    shoulderOffset()
   end)
   -- Hailstone's isometric camera (docs/isometric.md): the iso_* options, also /camera.
   section("Isometric Camera", function()
     check("click_move", "Click to Move in Every Camera",
       "Click the ground to walk there, and click a door, an item or an NPC out of reach to walk to it and use it, "
       .. "in the other cameras too. The isometric camera always moves this way.")
-    local deg = function(v) return v .. "°" end
     check("iso_camera", "Isometric Camera",
       "Look down on your character from above and to one side, and click to move. /camera iso and /camera behind "
       .. "switch too; a hot button with /camera toggle gives it a key.")

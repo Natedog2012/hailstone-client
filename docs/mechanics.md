@@ -253,8 +253,8 @@ loading screen) holds them too. SDL buttons 2, 4, 5, 6, 7 and 8 map to these (`p
 ## Cameras
 
 `game/cameras.h` ports the original's cameras (EverQuest::Cameras, CDisplay::cameraType): first person (0), overhead
-(1), chase (2), user 1 and 2 (3, 4) and tether (5). This client adds the wheel-follow camera behind the player (6) and
-the isometric camera (7, docs/isometric.md).
+(1), chase (2), user 1 and 2 (3, 4) and tether (5). Hailstone adds the wheel-follow camera behind the player (6),
+the isometric camera (7, docs/isometric.md) and the right and left shoulder views (9 and 10).
 
 On foot, first person drops to the spawn's Z (feet plus AvatarHeight) while ducking and restores normal eye height
 on the next camera update when the actor stands (EQCamera_FirstPerson_UpdateFromActor @0x79795a).
@@ -277,17 +277,24 @@ sweep a 0.25 sphere from the player's eye toward the camera's intended position 
 | Tether (5) | keeps last frame's direction from the player and is pulled along at 4..20 units; the pitch raises it; the turn keys turn it once | the camera turns / the pitch (-120..64) | pan, pitch |
 
 - Distance is clamped to 2..200, height to 0..30.
-- TOGGLECAM cycles 0 -> 1 -> .. -> 5 -> 0, and from camera 6 or 7 to overhead. FIRST_PERSON_CAMERA .. TETHER_CAMERA
-  pick one.
-- The mouse wheel zooms only between first person and camera 6; any other camera puts that camera's distance to 0.
+- **Toggle camera view** (TOGGLECAM, F9 by default) cycles first person → right shoulder → left shoulder →
+  overhead → chase → user 1 → user 2 → tether → first person. From centered wheel-follow it goes to the right
+  shoulder, and from isometric to overhead. FIRST_PERSON_CAMERA .. TETHER_CAMERA still pick their original views.
+- **Shoulder Offset** under Options > Controls > View (Gamepad: Options > Camera) sets the sideways distance as
+  a percentage of the zoom distance, saved per character as `display.shoulder_offset` (0–40%, default 25%).
+  Zero skips both shoulders for the original cycle and centers an active shoulder view. The offset follows the
+  camera's horizontal right axis. A single sweep from the eye tests the full diagonal, including the offset.
+- Both shoulders use wheel-follow mouse look and zoom. From first person they start 8 units back and remember
+  their last zoom for the session. From centered wheel-follow they take its current zoom. Swapping sides keeps
+  the viewing direction and distance. Zooming all the way in returns to first person.
+- The mouse wheel zooms out from first person to centered wheel-follow.
   The camera glides to the distance the wheel asks for in about a sixth of a second (`ease_wheel_distance`). A notch
   is a quarter of the distance, 2 to 4 units (`wheel_zoom_target`). Both are Hailstone's own. Scenery still stops the
   camera at once, and switching cameras does not glide.
 - In wheel-follow, tilting the camera does not steer a dry levitating character down. First-person pitch and the
   Move Down command still steer descent. Zooming from wheel-follow into first person carries the view angle over
   to the character. Wheel-follow pitch still steers swimming and true flight in Hailstone.
-- Zoom and camera turn keys act only in the chase and user cameras; pan and pitch in any but first person. Camera 6
-  takes neither (it is this client's).
+- Zoom and camera turn keys act only in the chase and user cameras. Pan and pitch keys act in cameras 1–5.
 - CENTERVIEW levels the pitch in first person, resets the overhead's to -100 and points the others at the player; a
   pitch key or mouse pitch on a user camera stops that.
 - The gamepad's camera button switches between first person and camera 6; its stick turns the player in cameras 1..5.

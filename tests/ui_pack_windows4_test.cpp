@@ -3404,11 +3404,14 @@ TEST_CASE("UI packs (modern): Options global search edits settings and finds nat
     Session s(dir, "modern");
     s.host.actions = &actions;
     std::vector<int> volume_writes;
+    int shoulder_offset = 25;
     s.host.find_option = [&](std::string_view name) -> std::optional<int> {
+        if (name == "shoulder_offset") return shoulder_offset;
         return name == "master" && !volume_writes.empty() ? volume_writes.back() : 0;
     };
     s.host.set_option = [&](std::string_view name, int value) {
         if (name == "master") volume_writes.push_back(value);
+        if (name == "shoulder_offset") shoulder_offset = value;
     };
     REQUIRE(s.lua.set_setting("options.section", "Graphics"));
     lua_State* L = s.lua.state();
@@ -3450,10 +3453,20 @@ TEST_CASE("UI packs (modern): Options global search edits settings and finds nat
                 writeVolume = false
                 return 53, true
             end
+            if writeShoulder and label == "##shoulder_offset" then
+                local _, low, high = ...
+                assert(low == 0 and high == 40)
+                writeShoulder = false
+                return 0, true
+            end
             return value, changed
         end
         ui.Button = function(label, ...)
             local pressed = button(label, ...)
+            if resetShoulder and label == "Default##shoulder_offset" then
+                resetShoulder = false
+                return true
+            end
             if openDiagnostics and label == "Diagnostics (" .. hs.UI.settings.KeyDiagnosticCount() .. ")" then
                 openDiagnostics = false
                 return true
@@ -3520,6 +3533,13 @@ TEST_CASE("UI packs (modern): Options global search edits settings and finds nat
     CHECK(volume_writes == std::vector<int>{53});
     search("find my cursor");
     run(R"lua(assert(headings["Cursor"] and labels["Find My Cursor"] and not labels["Con Labels"]))lua");
+    run("writeShoulder = true");
+    search("shoulder offset");
+    run(R"lua(assert(labels["Shoulder Offset"] and headings["View"]))lua");
+    CHECK(shoulder_offset == 0);
+    run("resetShoulder = true");
+    s.frames(2);
+    CHECK(shoulder_offset == 25);
     search("wood elf");
     run(R"lua(assert(labels["Wood Elf Male"] and labels["Wood Elf Female"]))lua");
     search("new models");

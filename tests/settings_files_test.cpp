@@ -629,7 +629,7 @@ TEST_CASE("Settings files: the keys a character's settings leave in hailstone.in
                             "ui.scale", "audio.pregame_music", "plugins.autoload", "scripts.autoload", "news.last_read"})
         CHECK_MESSAGE(Config::is_shared_key(key), key);
     for (const char* key : {"display.render_scale", "display.shadows", "display.max_fps", "display.clip_plane",
-                            "display.find_trail_style",
+                            "display.find_trail_style", "display.shoulder_offset",
                             "audio.master", "mouse.sensitivity", "KEYMAPPING_JUMP_1", "gamepad.deadzone",
                             "combat.auto_target_xtarget", "ui.font_face", "game.fast_camp"})
         CHECK_MESSAGE(!Config::is_shared_key(key), key);
