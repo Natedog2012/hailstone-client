@@ -68,12 +68,33 @@
 #include "net/game_connection.h"
 #include "platform/paths.h"
 #include "ui/layout_profile.h"
+#include "ui/settings_revision.h"
 #include "ui/ui_ini.h"
 #include "ui/ui_textures.h"
 #include "ui/texture_ids.h"
 #include "ui/lua/lua_nameplate_canvas.h"
 
 namespace hailstone::app {
+
+const nameplates::Settings& UiHost::global_idle_fade() const {
+    const auto revision = ui::settings_revision();
+    if (idle_fade_cache && idle_fade_revision == revision) return *idle_fade_cache;
+    if (!idle_fade_cache) idle_fade_cache.emplace();
+    auto& settings = *idle_fade_cache;
+    idle_fade_revision = revision;
+    // Mirrors lib/idle_fade.lua. Re-read defaults for absent keys when switching characters.
+    settings.set("idle_fade", layout_setting && layout_setting("hud.idleFade.fade") == "1");
+    if (!settings.boolean("idle_fade")) return settings;
+    settings.set("fade_hover", layout_setting("hud.idleFade.fadeHover") != "0");
+    settings.set("fade_change", layout_setting("hud.idleFade.fadeChange") != "0");
+    settings.set("fade_combat", layout_setting("hud.idleFade.fadeCombat") == "1");
+    settings.set("fade_target", layout_setting("hud.idleFade.fadeTarget") == "1");
+    settings.set("fade_pet", layout_setting("hud.idleFade.fadePet") == "1");
+    if (!settings.set_text("fade_opacity", layout_setting("hud.idleFade.fadeOpacity"))) settings.set_text("fade_opacity", "20");
+    if (!settings.set_text("fade_delay", layout_setting("hud.idleFade.fadeDelay"))) settings.set_text("fade_delay", "3000");
+    if (!settings.set_text("fade_duration", layout_setting("hud.idleFade.fadeDuration"))) settings.set_text("fade_duration", "500");
+    return settings;
+}
 
 // app/lua_ui_chat.cpp: the chat windows' settings, and the user colours from the character's chat.ini in `user_dir`.
 void chat_layout_loaded(ui::UiIni& ini, UiHost& host, const std::filesystem::path& user_dir, bool profile_change);

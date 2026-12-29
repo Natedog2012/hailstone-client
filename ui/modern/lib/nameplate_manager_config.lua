@@ -34,6 +34,7 @@ M.schema = {
   {"general", "combat_only", "Only while in combat", "bool", false},
   {"general", "injured_only", "Hide full health (except target)", "bool", false},
   {"general", "idle_fade", "Fade while idle", "bool", false},
+  {"general", "fade_off", "Disable idle fading", "bool", false},
   {"general", "fade_hover", "Show on hover", "bool", true},
   {"general", "fade_change", "Show on change", "bool", true},
   {"general", "fade_combat", "In combat", "bool", false},

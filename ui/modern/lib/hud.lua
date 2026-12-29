@@ -361,7 +361,7 @@ local function contextActive(c)
   if not (c.fadeCombat or c.fadePet or c.fadeTarget) then return false end
   hotbars = hotbars or dofile("lib/hotbar_layout.lua")
   local ctx = hotbars.context()
-  return (c.fadeCombat and ctx.combat) or (c.fadePet and ctx.pet) or (c.fadeTarget and ctx.target)
+  return (c.fadeCombat and (ctx.combat or ctx.autoAttack)) or (c.fadePet and ctx.pet) or (c.fadeTarget and ctx.target)
 end
 
 -- For controls whose contents are first known in the body, after Begin has taken the frame's alpha.
@@ -386,9 +386,12 @@ local function windowAlpha(key, k, layout, opts, managed)
   end
   local target = g.alpha
   local opacity = managed and managed.opacity / 100 or (appearance and appearance.opacity) or num(k.alpha, 1.0)
-  local c = opts.idleFade or (managed and managed.fade and managed)
+  local c = opts.idleFade
+  -- Keep the legacy frame-menu Fades setting until the player explicitly overrides it.
+  if c and c.uiGlobal and Setting(k.fades) == "1" then c = nil end
   local fade = appearance and appearance.fade
-  if c then fade = c.fade end
+  if opts.fadeOff then fade = false
+  elseif c then fade = true end
   if fade == nil then fade = Setting(k.fades) == "1" end
   local duration = c and c.fadeDuration / 1000 or g.duration
   local now
@@ -435,7 +438,7 @@ end
 local function noteHover(key, clickThrough)
   local f = fades[key]
   if not f or not f.onHover then return end
-  local over = ui.IsWindowHovered(ui.HoveredFlags.ChildWindows)
+  local over = ui.IsWindowHovered(ui.HoveredFlags.ChildWindows | ui.HoveredFlags.AllowWhenBlockedByActiveItem)
   if clickThrough then
     -- NoInputs windows never become ImGui's hovered window. A move over the
     -- world won't invalidate their cached draw, so sample just these areas.
@@ -451,16 +454,16 @@ local function noteHover(key, clickThrough)
 end
 
 -- (from its right-click menu, while open: the window stays in full view)
-local function fadesMenuItem(key, managed)
+local function fadesMenuItem(key, opts)
   if fades[key] then fades[key].over = ui.Clock() end
-  if managed and managed.fade then
+  local on = ui.GetSetting("hud.fades." .. key) == "1"
+  if opts.fadeOff or (opts.idleFade and not (opts.idleFade.uiGlobal and on)) then
     ui.TextDisabled("Fades (set in manager)")
     return
   end
-  local on = ui.GetSetting("hud.fades." .. key) == "1"
   if ui.MenuItem("Fades", on) then ui.SetSetting("hud.fades." .. key, on and "0" or "1") end
   if ui.IsItemHovered() then
-    ui.SetTooltip("Fade to the Options window's Fade-to Transparency when the mouse leaves (Options > Display > Windows)")
+    ui.SetTooltip("Fade to the Options window's Fade-to Transparency when the mouse leaves (Options > Interface > Windows)")
   end
 end
 
@@ -485,7 +488,7 @@ local function menu(window, title, opts)
   ui.SetNextItemWidth(180)
   v, changed = ui.SliderFloat("Opacity##win", num("hud.alpha." .. window, 1.0), 0.15, 1.0)
   if changed then ui.SetSetting("hud.alpha." .. window, string.format("%.2f", v)) end
-  fadesMenuItem(window, opts.idleFade)
+  fadesMenuItem(window, opts)
   if opts.menu then
     ui.Separator()
     opts.menu()
@@ -655,7 +658,8 @@ end
 --   opts.onResetPosition()        clears extra position settings when Reset position is selected
 --   opts.moveGrid() -> g or nil  an alternate drag grid, in screen pixels
 --   opts.appearance               optional opacity, fade, fadeOpacity, fadeDelay (seconds), and editing (full alpha)
---   opts.idleFade                 manager's fade settings (percent, milliseconds)
+--   opts.idleFade                 resolved manager settings (percent, milliseconds)
+--   opts.fadeOff                  explicitly override both inherited and frame-menu fades
 --   opts.fadeChanged, fadeActive  a content change this draw, or an interaction to keep visible
 --   opts.editorHandle = true     the body owns the frame's input while editing
 --   opts.behindEditor = true     keep the focusable HUD behind a separate editing panel
@@ -1387,7 +1391,7 @@ function hud.Dialog(screen, title, opts, body)
       ui.SetNextItemWidth(180)
       v, changed = ui.SliderFloat("Opacity##dlg", num("hud.alpha." .. key, 1.0), 0.3, 1.0)
       if changed then ui.SetSetting("hud.alpha." .. key, string.format("%.2f", v)) end
-      fadesMenuItem(key, managed)
+      fadesMenuItem(key, opts)
       if opts.menu then
         ui.Separator()
         opts.menu()

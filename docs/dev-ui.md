@@ -833,15 +833,28 @@ A window's transparency is its own Opacity (right-click menu) times Options' Win
 
 With Fades ticked (`hud.fades.<window>`, off by default; the original's per-window Fades), it fades as CXWnd::OnProcessFrame does: to the Fade-to Transparency (`GlobalFadeToAlpha`) once the mouse has been away for the Fade Delay (`GlobalFadeDelay`), back while the mouse is over it, each over the Fade Duration (`GlobalFadeDuration`).
 
-Modern also offers **Fade while idle** in **EQ → UI Managers**. This Hailstone extension starts off.
-Choose the element in its manager and set **Idle opacity** (0% makes it completely transparent),
+In Modern, turn on **Fade while idle** under **Options → Interface → Idle fading** to set defaults for
+this character. The feature starts off. The settings are shared, but each element has its own timer.
+A new buff reveals its tray. Changing a hotbar page reveals only that bar.
+
+- **Hotbar Manager → Global settings → All hotbars** controls the numbered bars. Choose **Use UI global**
+  to follow Options, **Custom** for a separate set of defaults or **Off** to disable fading on bars that follow it.
+- In **EQ → UI Managers**, each element starts on **Use global**. Numbered bars follow **All hotbars**.
+  Everything else follows Options, including the Spell Bar, Discipline Window and Actions.
+- Choose **Custom** to set an element's own fade or **Off** to keep it visible. Choose **Use global** again
+  to resume following the parent. Existing enabled manager fades open as **Custom**. A window that used
+  the frame menu's **Fades** keeps its hover behavior while inheriting. Untick **Fades** to follow the shared settings.
+
+Set **Idle opacity** (0% makes it completely transparent),
 **Stay visible** (up to 30 seconds) and **Fade duration** (up to 3 seconds each way, 0 for an instant change).
 The frame keeps its mouse area at 0%, so you can still hover it. A bar hidden by a visibility rule stays hidden.
 
 Choose any combination of **Show on hover**, **Show on change**, **In combat**, **Have a target** and
 **Have a pet**. While any selected condition holds, the element stays visible. The countdown starts when the
 last condition ends or the element finishes fading in. Another change restarts the countdown.
-The manager's fade takes precedence over the frame menu's **Fades** while enabled.
+Holding a slider or scrollbar under the pointer counts as hovering. For fading, **In combat** means
+the server reports combat or melee auto attack is on. Combat-only visibility, hotbar paging and nameplate
+combat sizes still use the server flag alone.
 
 | Manager | Where to look | What triggers Show on change |
 | --- | --- | --- |
@@ -852,7 +865,7 @@ The manager's fade takes precedence over the frame menu's **Fades** while enable
 | Chat Window | Select a window in Filters | A message reaches any of its tabs or the selected tab changes. Typing and selecting text keep the window visible. |
 | Nameplate | Design → Shared defaults → Visibility | Custom plates and Personal Resources share settings and fade separately. Health, resources, target, marks and cast changes can reveal a plate. Movement and elapsed cast time do not. |
 
-For example, enable **Fade while idle**, **Show on change** and **Show on hover** for the Buff Bar.
+For example, choose **Custom** and enable **Show on change** and **Show on hover** for the Buff Bar.
 Set **Stay visible** to 5000 ms and apply the draft. A newly gained buff brings the tray back for five
 seconds. If another buff wears off during that time, the five seconds start again. **Hide when empty**
 still hides the tray when the last effect is gone. Enable **In combat** to keep the tray visible throughout a fight.

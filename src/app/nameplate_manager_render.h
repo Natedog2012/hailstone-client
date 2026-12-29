@@ -11,8 +11,9 @@
 namespace hailstone::app::nameplates {
 
 struct FadeInput {
+    const Settings* settings = nullptr;
     float mouse_x = -1, mouse_y = -1;
-    bool target = false, pet = false;
+    bool auto_attack = false, target = false, pet = false;
 };
 
 struct FadeSettings {
@@ -58,9 +59,10 @@ private:
     struct PlateFade {
         IdleFade fade;
         std::uint64_t incarnation = 0;
-        bool seen = false;
+        double seen_ms = 0;
     };
     std::unordered_map<std::uint32_t, PlateFade> fades_;
+    double last_prune_ms_ = 0;
     PresentationEngine presentation_;
     FrameDrawing drawing_;
     detail::PlateStyle style_;

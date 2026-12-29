@@ -16,6 +16,7 @@ local API = hs.UI
 local style = dofile("lib/style.lua")
 local T = dofile("lib/theme.lua")
 local snap = dofile("lib/snap.lua")
+local Fade = dofile("lib/idle_fade.lua")
 local esc = dofile("lib/escape.lua")
 local interfaceStatus = dofile("lib/interface_status.lua")
 local petLayout = dofile("lib/pet_layout.lua")
@@ -619,6 +620,33 @@ local function indicatorOptions()
   end
 end
 
+local function idleFadeOptions()
+  local values = Fade.global()
+  local function toggle(key, label, help)
+    row(label, help, function()
+      local v, changed = ui.Checkbox("##" .. Fade.keys[key], values[key])
+      if changed then ui.SetSetting(Fade.keys[key], v) end
+    end)
+  end
+  local function range(key, label, limit, format, help)
+    row(label, help, function()
+      local v, changed = ui.SliderInt("##" .. Fade.keys[key], values[key], 0, limit, format)
+      if changed then ui.SetSetting(Fade.keys[key], v) end
+    end)
+  end
+  toggle("fade", "Fade while idle", "Global defaults for this character's managed HUD elements. Each fades independently.")
+  note("Override these defaults in UI Managers. Numbered bars follow Hotbar Manager → Global settings.")
+  if not values.fade then return end
+  range("fadeOpacity", "Idle opacity", 100, "%d %%", "At 0% a transparent window can still respond to hover.")
+  range("fadeDelay", "Stay visible", 30000, "%d ms", "How long to stay visible after the last trigger.")
+  range("fadeDuration", "Fade duration", 3000, "%d ms", "Time to fade in or out. Set to zero for an instant change.")
+  toggle("fadeHover", "Show on hover", "Keep the element visible while the pointer is over it.")
+  toggle("fadeChange", "Show on change", "Reveal the element when its contents change. Timers and counters are ignored.")
+  toggle("fadeCombat", "In combat", "Stay visible during server combat or while melee auto attack is on.")
+  toggle("fadeTarget", "Have a target", "Stay visible while you have a target.")
+  toggle("fadePet", "Have a pet", "Stay visible while you have a pet.")
+end
+
 local function displayTab()
   section("Window", function()
     combo("window_mode", "Display Mode", { "Windowed", "Borderless Fullscreen", "Fullscreen" },
@@ -705,6 +733,7 @@ local function displayTab()
     check("iso_marker", "Click Marker", "A ring on the ground where a click is taking you.")
     check("iso_hover", "Highlight Under Cursor", "A ring under the character, door or item the mouse is over.")
   end)
+  section("Idle fading", idleFadeOptions)
   section("Interface", function()
     row("Settings Profiles", "Save, copy or share settings. Review a code before importing it.", function()
       if ui.Button("Open Settings Profiles", -1, 0) then API.chat.Submit(1, "/settingsprofiles") end
@@ -2192,7 +2221,8 @@ end
 -- ---------------------------------------------------------------- window
 local WINDOW_SECTIONS = { Window = true, ["Frame Rates"] = true }
 local RENDER_SECTIONS = { Particles = true, Picture = true, ["Character Models and Lighting (restart)"] = true }
-local HUD_SECTIONS = { Interface = true, ["Offscreen Group Indicators"] = true, ["Target Ring"] = true, Windows = true }
+local HUD_SECTIONS = { Interface = true, ["Idle fading"] = true, ["Offscreen Group Indicators"] = true,
+  ["Target Ring"] = true, Windows = true }
 local CHARACTER_SECTIONS = { Character = true, Combat = true, Items = true, Purchases = true,
   ["Mercenaries and Offline Mode"] = true, ["Movement and Clicking"] = true }
 local SOCIAL_SECTIONS = { Social = true, Mail = true }

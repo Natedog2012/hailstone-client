@@ -22,6 +22,7 @@ for i = 1, D.count do
 end
 local effect = { barId = "cawEffectTime", bar = { noTrail = true } }
 local layout, scrollLayout = {}, {}
+local watch
 
 local function cooldownTime(slot, ms)
   local sec = math.ceil(ms / 1000)
@@ -47,7 +48,7 @@ end
 
 local function abilityTile(slot, x, y, g, settings, colors)
   local name = W.Text(WINDOW, slot.child)
-  if settings.fade and settings.fadeChange and slot.assignment ~= name then
+  if watch and slot.assignment ~= name then
     if slot.assignment then hud.FadeChanged(WINDOW) end
     slot.assignment = name
   end
@@ -85,11 +86,10 @@ local function drawGrid(g, settings, colors)
 end
 
 local function testOpen() API.windows.Show(WINDOW, true) end
-local OPTS = {
+local OPTS = Settings.dialog {
   size = function() return 360, 190 end,
   resizable = { 200, 150 },
   keepTitle = true,
-  managedSettings = Settings.get,
 }
 
 local function body(x, y, w, h, s, settings, colors)
@@ -98,7 +98,8 @@ local function body(x, y, w, h, s, settings, colors)
   local active, name = effect.active, effect.name
   effect.active = API.windows.ChildShown(WINDOW, EFFECT_BUTTON) ~= false
   effect.name = W.Text(WINDOW, EFFECT_LABEL)
-  if settings.fade and settings.fadeChange and active ~= nil and (active ~= effect.active or name ~= effect.name) then
+  watch = OPTS.idleFade and OPTS.idleFade.fadeChange
+  if watch and active ~= nil and (active ~= effect.active or name ~= effect.name) then
     hud.FadeChanged(WINDOW)
   end
   if effect.active then

@@ -10,15 +10,19 @@ for _, field in ipairs(ranges) do field.id = "##" .. field.key end
 return function(slot)
   local c = frames[slot]
   if not c then
-    c = { keys = { fade = "hud.idleFade.Chat" .. slot }, ranges = ranges, revision = -1 }
+    c = { keys = { fadeMode = "hud.idleFade.Chat" .. slot, legacy = "hud.fades.Chat" .. slot },
+      ranges = ranges, revision = -1 }
     frames[slot] = c
   end
   local revision, owner = ui.StateRevision(true)
   if c.revision == revision and c.owner == owner then return c end
   c.revision, c.owner = revision, owner
   local keys = c.keys
-  c.fade = ui.GetSetting(keys.fade) == "1"
-  if not c.fade then return c end
+  -- Keep the old key. A saved 1 was an enabled window override, 0 was the default.
+  local mode = ui.GetSetting(keys.fadeMode)
+  c.fadeMode = (mode == "1" or mode == "Custom") and "Custom" or mode == "Off" and "Off" or "Use global"
+  c.legacy = c.fadeMode == "Use global" and ui.GetSetting(keys.legacy) == "1"
+  if c.fadeMode ~= "Custom" then return c end
   if not keys.fadeHover then
     for _, field in ipairs({ "fadeHover", "fadeChange", "fadeCombat", "fadeTarget", "fadePet" }) do
       keys[field] = "hud." .. field .. ".Chat" .. slot

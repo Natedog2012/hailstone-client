@@ -3,6 +3,7 @@ modern = modern or { windows = {}, resetAll = false }
 if modern.unitFrames then return modern.unitFrames end
 
 local T = dofile("lib/theme.lua")
+local Fade = dofile("lib/idle_fade.lua")
 local API = hs.UI
 local F = {}
 modern.unitFrames = F
@@ -168,7 +169,7 @@ end
 
 -- Idle fading belongs to a whole HUD window, including a frame that still uses its stock renderer.
 local fadeFields = {
-  toggle("fade", "Fade while idle", false),
+  choice("fadeMode", "Idle fading", "Use global", Fade.modes),
   toggle("fadeHover", "Show on hover", true),
   toggle("fadeChange", "Show on change", true),
   integer("fadeOpacity", "Idle opacity (%)", 20, 0, 100),
@@ -180,7 +181,7 @@ local fadeFields = {
 }
 local fadeKeys = {}
 for _, field in ipairs(fadeFields) do
-  field.fadeOption = field.key ~= "fade"
+  field.fadeOption = field.key ~= "fadeMode"
   fadeKeys[field.key] = true
 end
 
@@ -630,6 +631,7 @@ local function decode(raw)
     if builtins[frame] and presets[name] then
       local record = { preset = name, edits = {} }
       for key, value in values:gmatch("([%w_.%-]+)=([^;]+);") do
+        if key == "fade" and value == "true" and not record.edits.fadeMode then record.edits.fadeMode = "Custom" end
         local moved = frame == "Player" and legacyPlayerCast[key]
         local field = moved and lookups.Cast[moved] or lookups[frame][key]
         local v = allowed(field, value)
@@ -1314,8 +1316,11 @@ function F.HudConfig(opts)
   local frame = opts.managed
   local cfg = F.Get(frame)
   local record = records[frame]
-  local fade = record and record.edits.fade and (cfg or configs[frame] or F.Get(frame, true))
-  opts.idleFade, opts.fadeChanged = fade, false
+  local edits = record and record.edits
+  -- Inheriting a fade doesn't require building a stock frame's full styling and bar geometry.
+  local custom = edits and edits.fadeMode == "Custom"
+  local fade = Fade.resolve(custom and (cfg or configs[frame] or F.Get(frame, true)) or edits)
+  opts.idleFade, opts.fadeOff, opts.fadeChanged = fade, edits and edits.fadeMode == "Off", false
   if fade and fade.fadeChange then
     opts.fadeValues = opts.fadeValues or {}
     opts.fadeIndex = 0

@@ -4012,9 +4012,12 @@ TEST_CASE("UI packs (modern): idle buff and song trays wake independently for ef
         local C = dofile("lib/buffconfig.lua")
         local buffs, songs = table.unpack(C.Windows)
         local bar = C.Default(buffs)
-        assert(not bar.fade and bar.fadeHover and bar.fadeChange)
+        assert(bar.fadeMode == "Use global" and bar.fadeHover and bar.fadeChange)
+        assert(C.Restore(buffs, "fade=1;fadeOpacity=45;") and C.Restore(songs, "fade=0;"))
+        assert(C.Read(buffs).fadeMode == "Custom" and C.Read(buffs).fadeOpacity == 45)
+        assert(C.Read(songs).fadeMode == "Use global")
         bar.background, bar.title, bar.sort = true, true, "hits"
-        bar.fade, bar.fadeDuration, bar.fadeDelay, bar.fadeOpacity = true, 100, 250, 0
+        bar.fadeMode, bar.fadeDuration, bar.fadeDelay, bar.fadeOpacity = "Custom", 100, 250, 0
         bar.fadeCombat, bar.fadeTarget, bar.fadePet = true, true, true
         assert(C.Write(buffs, bar))
         bar.fadeHover, bar.fadeChange, bar.fadeCombat, bar.fadePet, bar.fadeTarget = false, false, false, false, false
@@ -4077,6 +4080,27 @@ TEST_CASE("UI packs (modern): idle buff and song trays wake independently for ef
     s.frames(12);
     CHECK(max_alpha(buffs) > 200);
     s.frames(15);
+    CHECK(max_alpha(buffs) == 0);
+    run(R"lua(
+        local C = dofile("lib/buffconfig.lua")
+        local buffs, songs = table.unpack(C.Windows)
+        local bar = C.Read(buffs)
+        bar.fadeMode = "Use global"
+        assert(C.Write(buffs, bar))
+        bar.fadeMode = "Off"
+        assert(C.Write(songs, bar))
+        ui.SetSetting("hud.idleFade.fade", "1")
+        ui.SetSetting("hud.idleFade.fadeDelay", "100")
+        ui.SetSetting("hud.idleFade.fadeDuration", "0")
+        ui.SetSetting("hud.idleFade.fadeOpacity", "0")
+    )lua");
+    s.frames(40);
+    CHECK(max_alpha(buffs) == 0);
+    CHECK(max_alpha(songs) > 200);
+    run("effects.Buff0 = 14");
+    s.frames(2);
+    CHECK(max_alpha(buffs) > 200);
+    s.frames(10);
     CHECK(max_alpha(buffs) == 0);
     CHECK(s.lua.load_status().errors.empty());
 }

@@ -240,6 +240,9 @@ local function setting(field, s)
   if field.help and ui.IsItemHovered() then ui.SetTooltip(field.help) end
   ui.EndDisabled()
   if nextValue ~= value then edit(key, nextValue) end
+  if key == "fadeMode" and nextValue == "Use global" then
+    ui.TextDisabled(ui.GetSetting("hud.fades." .. S.bar) == "1" and "Using window Fades" or "Following UI global")
+  end
 end
 
 local searchQuery, searchBar, matches = nil, nil, {}
@@ -280,7 +283,11 @@ local function settingsGroups(page, s, query)
       if #fields > 0 then
         ui.PushID(info.id)
         if query then heading(info.heading) end
-        for _, field in ipairs(fields) do setting(field, s) end
+        if group.name == "Idle fading" and S.draft[S.bar].fadeMode ~= "Custom" then
+          setting(group.fields[1], s)
+        else
+          for _, field in ipairs(fields) do setting(field, s) end
+        end
         ui.PopID()
       end
       count = count + #fields

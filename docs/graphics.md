@@ -6102,8 +6102,11 @@ original's name sprites sort by depth alone).
 - Option `plate_overlap_fade` (**Fade Overlapping Names**, `display.plate_overlap_fade`, default on).
   Off, overlapping names retain their own opacity, still nearer over farther.
 
-Custom nameplates can also [fade while idle](dev-ui.md#transparency-and-fading). Each visible spawn has
-its own timer. Hover uses the plate's rectangle after overlap separation, even at zero opacity.
+Custom nameplates can also [fade while idle](dev-ui.md#transparency-and-fading). Choose the fade at the top of
+**Design → Shared defaults → Visibility**. Each spawn has its own timer. Turning the camera away and back
+doesn't restart it. The client retains off-screen timers for up to a minute, trimming them earlier in a crowded
+zone. A new spawn that reuses an ID gets a fresh timer. Hover uses the current pointer and the plate's
+rectangle after overlap separation, even at zero opacity.
 This fade multiplies the plate's existing opacity. Standard names and plates drawn by add-ons are unchanged.
 
 The target's highlight (dark plate, edge in its colour, bobbing marker) is set by **Highlight Target Name**

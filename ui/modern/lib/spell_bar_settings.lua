@@ -3,7 +3,7 @@
 if modernSpellBarSettings then return modernSpellBarSettings end
 
 local Settings = {}
-local fadeFields = dofile("lib/hotbar_layout.lua").fadeFields
+local Fade = dofile("lib/idle_fade.lua")
 local revision = hs.UI.hotbars and hs.UI.hotbars.SettingsRevision or ui.StateRevision
 local defaults = {
   direction = "Horizontal", wrap = 0, size = 40, gap = 5, names = false, book = "After gems",
@@ -77,8 +77,10 @@ local legacy = {
 }
 local keys = { favorites = "spellbar.favorites", stars = "spellbar.stars" }
 local keep = { anchor = true, lock = true, favorites = true, stars = true }
-local fade = {}
-for _, field in ipairs(fadeFields) do
+local fade = { fadeMode = true }
+defaults.fadeMode, options.fadeMode, keep.fadeMode = "Use global", Fade.modes, true
+for i = 2, #Fade.fields do
+  local field = Fade.fields[i]
   local key, default, low, high = table.unpack(field)
   defaults[key], keep[key], fade[key] = default, true, true
   if low then ranges[key] = { low, high } end
@@ -144,6 +146,7 @@ function Settings.get()
   record.revision = current
   for key in pairs(defaults) do
     local raw = ui.GetSetting(keys[key])
+    if key == "fadeMode" and (not raw or raw == "") and ui.GetSetting("hud.spellBar.fade") == "1" then raw = "Custom" end
     if key == "direction" then raw = raw == "1" and "Vertical" or "Horizontal"
     elseif key == "background" then raw = raw ~= "1"
     elseif key == "opacity" then raw = (tonumber(raw) or 1) * 100 end
@@ -151,6 +154,7 @@ function Settings.get()
   end
   versions = versions + 1
   record.version = versions
+  record.legacyFade = ui.GetSetting("hud.fades.CastSpellWnd") == "1"
   record.custom = custom(record)
   return record
 end
@@ -165,6 +169,7 @@ local function refresh()
   end
   versions = versions + 1
   view.version = versions
+  view.legacyFade = record.legacyFade
   view.custom = custom(view)
 end
 
@@ -231,7 +236,7 @@ function Settings.restore()
 end
 function Settings.reset()
   Settings.preset(1)
-  for _, field in ipairs(fadeFields) do set(field[1], field[2]) end
+  for key in pairs(fade) do set(key, defaults[key]) end
 end
 
 local indices = { {}, {} }

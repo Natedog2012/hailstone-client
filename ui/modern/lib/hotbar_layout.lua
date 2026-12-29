@@ -5,14 +5,6 @@ local L = {}
 local lastPosition = {}
 local DEFAULT_COUNT = 12
 
--- Shared by the Hotbar Manager's three draft stores. Existing bars inherit their
--- opacity and timing from Display until the player edits those fields.
-L.fadeFields = {
-  { "fade", false }, { "fadeOpacity", 20, 0, 100 }, { "fadeDelay", 3000, 0, 30000 },
-  { "fadeHover", true }, { "fadeChange", true }, { "fadeDuration", 500, 0, 3000 },
-  { "fadeCombat", false }, { "fadeTarget", false }, { "fadePet", false },
-}
-
 function L.slotRecord()
   return { info = {}, tint = {}, faceColor = {} }
 end
@@ -48,7 +40,6 @@ function L.legacy(index, into)
   result.keys = API.hotbars.Setting(index, "ShowKeyMap") ~= false
   result.columns, result.rows = columns, math.ceil(DEFAULT_COUNT / columns)
   result.opacity = math.floor(setting("hud.alpha." .. window, 1) * 100 + 0.5)
-  result.fade = ui.GetSetting("hud.fades." .. window) == "1"
   result.fadeOpacity = math.floor(math.max(0, math.min(255, fadeOpacity)) * 100 / 255 + 0.5)
   result.fadeDelay = math.max(0, math.min(30000, fadeDelay))
   result.fadeDuration = math.max(0, math.min(3000, fadeDuration))

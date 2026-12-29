@@ -576,27 +576,32 @@ local function fadeCheck(c, field, name, x, y)
   if value ~= nil then ui.SetSetting(c.keys[field], value) end
 end
 
+local fadeModes = dofile("lib/idle_fade.lua").modes
 local function fadeControls(window, x, y, w)
   local c, s = chatFade(window.slot), scale
-  local height = (c.fade and 154 or 46) * s
+  local height = (c.fadeMode == "Custom" and 188 or 46) * s
   rect(x, y, w, height, panel, 4)
   outline(x, y, w, height, border, 4)
   ui.PushID(window.slot)
   local col = (w - 12 * s) / 3
   local left, middle, right = x + 12 * s, x + col + 12 * s, x + 2 * col + 12 * s
-  fadeCheck(c, "fade", "Fade while idle", left, y + 11 * s)
-  if c.fade then
-    fadeCheck(c, "fadeHover", "Show on hover", middle, y + 11 * s)
-    fadeCheck(c, "fadeChange", "Show on change", right, y + 11 * s)
+  label(left, y + 14 * s, "Idle fading")
+  local mode = combo("##fadeMode", indexOf(fadeModes, c.fadeMode), fadeModes, nil, middle, y + 10 * s, col - 12 * s)
+  if mode then ui.SetSetting(c.keys.fadeMode, fadeModes[mode]) end
+  if c.fadeMode == "Use global" then
+    label(right, y + 14 * s, c.legacy and "Using window Fades" or "Following UI global", muted)
+  elseif c.fadeMode == "Custom" then
+    fadeCheck(c, "fadeHover", "Show on hover", left, y + 45 * s)
+    fadeCheck(c, "fadeChange", "Show on change", middle, y + 45 * s)
     if ui.IsItemHovered() then ui.SetTooltip("Show this window when any tab gets a message or you switch tabs.") end
-    label(left, y + 45 * s, "Keep visible while", muted)
-    fadeCheck(c, "fadeCombat", "In combat", left, y + 63 * s)
-    fadeCheck(c, "fadeTarget", "Have a target", middle, y + 63 * s)
-    fadeCheck(c, "fadePet", "Have a pet", right, y + 63 * s)
+    label(left, y + 79 * s, "Keep visible while", muted)
+    fadeCheck(c, "fadeCombat", "In combat", left, y + 97 * s)
+    fadeCheck(c, "fadeTarget", "Have a target", middle, y + 97 * s)
+    fadeCheck(c, "fadePet", "Have a pet", right, y + 97 * s)
     for i, field in ipairs(c.ranges) do
       local px = left + (i - 1) * col
-      label(px, y + 99 * s, field.label, muted)
-      at(px, y + 117 * s)
+      label(px, y + 133 * s, field.label, muted)
+      at(px, y + 151 * s)
       ui.SetNextItemWidth(col - 12 * s)
       local value, changed = ui.SliderInt(field.id, c[field.key], 0, field.max)
       if changed then ui.SetSetting(c.keys[field.key], value) end

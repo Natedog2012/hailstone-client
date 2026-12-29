@@ -526,16 +526,20 @@ TEST_CASE("Chat window script: idle fading follows messages in this window, incl
     };
     step();
     REQUIRE(lua.run_for_test("", R"(
-      local hit, check, strip = ui.InvisibleButton, ui.Checkbox, ui.ChatTabStrip
+      local hit, combo, choice, strip = ui.InvisibleButton, ui.BeginCombo, ui.Selectable, ui.ChatTabStrip
       ui.InvisibleButton = function(id, ...)
         local pressed = hit(id, ...)
         if id == "##frame" and not frameX then frameX, frameY = ui.GetItemRect() end
         return pressed
       end
-      ui.Checkbox = function(id, ...)
-        local value, changed = check(id, ...)
-        if id == "Fade while idle" then fadeX, fadeY = ui.GetItemRect() end
-        return value, changed
+      ui.BeginCombo = function(id, ...)
+        if id == "##fadeMode" then fadeX, fadeY = ui.GetCursorScreenPos() end
+        return combo(id, ...)
+      end
+      ui.Selectable = function(id, ...)
+        local selected = choice(id, ...)
+        if id == "Custom" then customX, customY = ui.GetItemRect() end
+        return selected
       end
       alpha = {}
       ui.ChatTabStrip = function(slot, ...)
@@ -562,7 +566,8 @@ TEST_CASE("Chat window script: idle fading follows messages in this window, incl
     step();
     click("frameX", "frameY");
     click("fadeX", "fadeY");
-    REQUIRE(lua.setting("hud.idleFade.Chat1") == "1");
+    click("customX", "customY");
+    REQUIRE(lua.setting("hud.idleFade.Chat1") == "Custom");
     CHECK(lua.setting("hud.idleFade.Chat2").empty());
     api.show("ChatWindowManagerWindow", false);
     io.AddMousePosEvent(-1000, -1000);
@@ -591,6 +596,28 @@ TEST_CASE("Chat window script: idle fading follows messages in this window, incl
     view.add(ui::ChatChannel::Say, "stay faded");
     step();
     CHECK(lua.run_for_test("", "return alpha[1]") == "20");
+
+    // A saved enabled fade takes precedence. A saved disabled default still inherits.
+    lua.set_setting("hud.idleFade.Chat1", "1");
+    lua.set_setting("hud.idleFade.Chat2", "0");
+    lua.set_setting("hud.idleFade.fade", "1");
+    lua.set_setting("hud.idleFade.fadeOpacity", "40");
+    lua.set_setting("hud.idleFade.fadeDelay", "200");
+    lua.set_setting("hud.idleFade.fadeDuration", "0");
+    step();
+    step(700);
+    CHECK(lua.run_for_test("", "return alpha[1] == 20 and alpha[2] == 40") == "true");
+    lua.set_setting("hud.idleFade.Chat1", "Off");
+    step();
+    step(700);
+    CHECK(lua.run_for_test("", "return alpha[1] == 100 and alpha[2] == 40") == "true");
+    lua.set_setting("hud.idleFade.Chat1", "Use global");
+    step();
+    step(700);
+    CHECK(lua.run_for_test("", "return alpha[1] == 40 and alpha[2] == 40") == "true");
+    view.add(ui::ChatChannel::Guild, "wake just this window");
+    step();
+    CHECK(lua.run_for_test("", "return alpha[1] == 40 and alpha[2] == 100") == "true");
     app::put_chat_input("/say ");
     for (int i = 0; i < 5; ++i) step();
     step(600);

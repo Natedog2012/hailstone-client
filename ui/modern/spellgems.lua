@@ -6,6 +6,7 @@ local hud = dofile("lib/hud.lua")
 local T = hud.T
 local C = T.color
 local Settings = dofile("lib/spell_bar_settings.lua")
+local Fade = dofile("lib/idle_fade.lua")
 local Draw = dofile("lib/spell_bar_draw.lua")
 local diagnostics = dofile("lib/key_diagnostic_target.lua")
 local WINDOW = "CastSpellWnd"
@@ -65,9 +66,9 @@ local gems, count = {}, 0 -- the gems the game shows this frame, and how many (o
 local layout = Draw.new()
 local settings
 
-local function collect()
+local function collect(watch)
   count = 0
-  local watch, changed = settings.fade and settings.fadeChange, false
+  local changed = false
   for _, g in ipairs(all) do
     local info = API.spells.GemInfo(WINDOW, g.id, g.info)
     if info.shown ~= false then
@@ -89,8 +90,9 @@ local barMid, barTop -- the bar's middle and top this frame (altLabels picks the
 
 function opts.size(s)
   settings = Settings.get()
-  opts.idleFade = settings.fade and settings or nil
-  opts.fadeChanged = collect()
+  opts.idleFade = Fade.resolve(settings, nil, settings.legacyFade)
+  opts.fadeOff = settings.fadeMode == "Off"
+  opts.fadeChanged = collect(opts.idleFade and opts.idleFade.fadeChange)
   local w, h = Draw.layout(layout, gems, count, s, settings)
   minimum[1] = settings.custom and Draw.minBar(settings) or layout.tile * layout.scale + layout.pad
   minimum[2] = settings.size * layout.scale + layout.pad

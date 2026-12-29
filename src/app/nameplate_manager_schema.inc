@@ -7,6 +7,7 @@
     {"combat_only", Kind::BOOL, "false", 0, 0, ""},
     {"injured_only", Kind::BOOL, "false", 0, 0, ""},
     {"idle_fade", Kind::BOOL, "false", 0, 0, ""},
+    {"fade_off", Kind::BOOL, "false", 0, 0, ""},
     {"fade_hover", Kind::BOOL, "true", 0, 0, ""},
     {"fade_change", Kind::BOOL, "true", 0, 0, ""},
     {"fade_combat", Kind::BOOL, "false", 0, 0, ""},

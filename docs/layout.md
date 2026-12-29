@@ -522,10 +522,12 @@ modifier or leave the state to return to the latest manually selected page. A Sh
 key press only when that chord (Shift+1, say) is itself bound to the slot. Reducing the visible button count
 preserves the actions and keys of every slot.
 
-Under **Visibility**, configure **Fade while idle** for each numbered bar. Its timing and idle opacity
-initially follow the Display settings. Existing hover-only bars keep that behavior. In the same manager,
+**Options → Interface → Idle fading** sets the character's managed HUD defaults (`hud.idleFade.*`).
+In the Hotbar Manager, **Global settings → All hotbars** can override them for all numbered bars.
+Each bar's **Visibility** page lets it follow those settings, use its own or opt out. Existing
+hover-only bars keep that behavior. In the same manager,
 **Spell Bar → Customize → Fading**, **Discipline Window → Fading** and **Actions → Fading** each have their
-own settings. See [Transparency and fading](dev-ui.md#transparency-and-fading) for the triggers.
+own settings and inherit directly from Options. See [Transparency and fading](dev-ui.md#transparency-and-fading) for the triggers.
 
 **Discipline Window** and **Actions** have their own entries and live sample previews. Choose a per-window
 palette or inherit the Modern palette, adjust opacity and tile spacing and height, or lock its position.

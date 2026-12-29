@@ -3,6 +3,7 @@ if not API.Supports("nameplates", "Revision") then return end
 
 local Plates = API.nameplates
 local Config = dofile("lib/nameplate_manager_config.lua")
+local Fade = dofile("lib/idle_fade.lua")
 local T = dofile("lib/theme.lua")
 local style = dofile("lib/style.lua")
 local OptionContributions = dofile("lib/option_contributions.lua")
@@ -267,6 +268,26 @@ local function fields(keys, prefix)
   for _, key in ipairs(keys) do field(prefix and prefix[key] or key) end
 end
 
+local function idleFading()
+  ui.SeparatorText("Idle fading")
+  ui.TextWrapped("Applies to all nameplates and Personal Resources.")
+  local mode = S.draft.fade_off and "Off" or S.draft.idle_fade and "Custom" or "Use global"
+  ui.SetNextItemWidth(-1)
+  local choice = combo("##np-fade-mode", mode, Fade.modes)
+  if choice ~= mode then
+    S.draft.idle_fade, S.draft.fade_off = choice == "Custom", choice == "Off"
+    changeDraft()
+  end
+  if choice == "Custom" then
+    fields(fading)
+    ui.TextDisabled("Keep visible while")
+    fields(keepVisible)
+  elseif choice == "Use global" then
+    ui.TextDisabled(Fade.global().fade and "Following UI global" or "Following UI global (off)")
+  end
+  ui.Separator()
+end
+
 local function rules()
   ui.Text("Name rules")
   ui.TextWrapped("First matching literal name rule wins.")
@@ -336,6 +357,7 @@ local function inspector(s)
   end
   if byUnit and S.mode == "Design" and S.page == "Visibility" then
     field(visibilityKeys[S.unit])
+    ui.TextWrapped("Set idle fading for all types under Shared defaults > Visibility.")
   elseif byUnit then
     local keys = S.mode == "Arrange" and unitArrangement or
       (S.unit == "corpse" and corpsePageFields[S.page] or unitPageFields[S.page])
@@ -365,16 +387,8 @@ local function inspector(s)
         ui.Separator()
       end
     end
+    if S.page == "Visibility" then idleFading() end
     fields(globalPageFields[S.page])
-    if S.page == "Visibility" then
-      ui.SeparatorText("Idle fading")
-      field("idle_fade")
-      ui.BeginDisabled(not S.draft.idle_fade)
-      fields(fading)
-      ui.TextDisabled("Keep visible while")
-      fields(keepVisible)
-      ui.EndDisabled()
-    end
     if S.page == "Appearance" and ui.CollapsingHeader("Additional colors") then fields(colors) end
   end
 end

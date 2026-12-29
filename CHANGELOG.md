@@ -1,7 +1,7 @@
 # Changelog
 
 ## Unreleased
-- Modern's **UI Managers** can fade idle windows and bring them back on hover, a content change, combat, a target or a pet. Choose the timing and idle opacity for each bar or frame. Timers and counters can keep ticking without waking it.
+- Modern's **Options → Interface → Idle fading** sets shared defaults for managed windows. Override them for all hotbars or individual elements in **UI Managers**. Hover, content changes, combat (including melee auto attack), a target or a pet can bring a window back. Timers and counters can keep ticking without waking it.
 - Vulkan: less work for the graphics card with the same picture. Solid characters and, without temporal upscaling, plain ground and walls use shorter shaders; zone culling works in smaller groups; and at one sample the scene's opaque depth is read in place where nothing writes depth afterwards (no grass) instead of copied.
 - Vulkan Classic: the sky is drawn only where the zone leaves pixels open, and plain opaque surfaces use a shorter zone shader.
 - When you camp, Hailstone lists temporary items in your inventory, bank and shared bank that may disappear while you’re offline. Turn the warning off for the character in the prompt or in Options. Automated camps continue without waiting for a click.

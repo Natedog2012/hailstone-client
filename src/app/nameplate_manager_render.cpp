@@ -19,6 +19,7 @@ using namespace std::chrono_literals;
 
 constexpr auto kGeometryBudget = 12ms;
 constexpr auto kStackingBudget = 18ms;
+constexpr double kFadeRetentionMs = 60000;
 
 } // namespace
 
@@ -66,11 +67,18 @@ std::optional<std::vector<game::NameplateCanvasModel>> Renderer::build(
     game::NameplateCanvasRegistry& registry, const game::NameplateCanvasFrame& frame, const Settings& settings,
     bool combat, const ObservePlate& observe, std::optional<std::uint32_t> font_revision, bool full_names, FadeInput input)
 {
-    if (!settings.boolean("enabled") || frame.candidates.empty() ||
-        frame.candidates.size() > game::kCanvasMaxCandidates) {
+    if (!settings.boolean("enabled") || frame.candidates.size() > game::kCanvasMaxCandidates) {
         fades_.clear();
         return std::nullopt;
     }
+    // A turn can take the whole crowd off screen. Keep its fade state for a minute,
+    // trimming unseen entries earlier if a busy zone fills the cache.
+    if (!input.settings || frame.now_ms < last_prune_ms_) fades_.clear();
+    if (frame.now_ms < last_prune_ms_ || frame.now_ms - last_prune_ms_ >= 2000) {
+        std::erase_if(fades_, [&](const auto& entry) { return frame.now_ms - entry.second.seen_ms > kFadeRetentionMs; });
+        last_prune_ms_ = frame.now_ms;
+    }
+    if (frame.candidates.empty()) return std::nullopt;
 
     const auto started = Clock::now();
     const auto count = frame.candidates.size();
@@ -141,8 +149,8 @@ std::optional<std::vector<game::NameplateCanvasModel>> Renderer::build(
 
     // Previews stay readable. Hover uses the stacked bounds, including when no pixels are visible.
     std::optional<FadeSettings> fade;
-    if (font_revision && settings.boolean("idle_fade"))
-        fade.emplace(settings, combat, input.target || has_target, input.pet);
+    if (font_revision && input.settings)
+        fade.emplace(*input.settings, combat || input.auto_attack, input.target || has_target, input.pet);
     const auto commands = drawing_.commands();
     std::vector<game::NameplateCanvasModel> result;
     result.reserve(count);
@@ -163,11 +171,11 @@ std::optional<std::vector<game::NameplateCanvasModel>> Renderer::build(
                 const auto& actor = frame.candidates[index];
                 const auto& ctx = actor.context;
                 auto& state = fades_[actor.spawn.id];
-                if (state.incarnation != actor.spawn.incarnation) {
+                if (state.incarnation != actor.spawn.incarnation || frame.now_ms - state.seen_ms > kFadeRetentionMs) {
                     state.fade = {};
                     state.incarnation = actor.spawn.incarnation;
                 }
-                state.seen = true;
+                state.seen_ms = frame.now_ms;
                 const float x = actor.x + model.bounds.x, y = actor.y + model.bounds.y + model.offset_y;
                 const bool over = input.mouse_x >= x && input.mouse_x < x + model.bounds.w &&
                                   input.mouse_y >= y && input.mouse_y < y + model.bounds.h;
@@ -185,13 +193,8 @@ std::optional<std::vector<game::NameplateCanvasModel>> Renderer::build(
         // Check each model here so one extreme layout can fall back to a stock caption on its own.
         if (game::valid_canvas_model(model)) result.push_back(std::move(model));
     }
-    for (auto it = fades_.begin(); it != fades_.end();) {
-        if (!it->second.seen) it = fades_.erase(it);
-        else {
-            it->second.seen = false;
-            ++it;
-        }
-    }
+    if (fades_.size() > 2 * game::kCanvasMaxCandidates)
+        std::erase_if(fades_, [&](const auto& entry) { return entry.second.seen_ms != frame.now_ms; });
     return result;
 }
 
@@ -199,6 +202,7 @@ void Renderer::reset()
 {
     presentation_.reset();
     fades_.clear();
+    last_prune_ms_ = 0;
 }
 
 } // namespace hailstone::app::nameplates

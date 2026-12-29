@@ -2,6 +2,7 @@
 local API = hs.UI
 local hud = dofile("lib/hud.lua")
 local layout = dofile("lib/hotbar_layout.lua")
+local Fade = dofile("lib/idle_fade.lua")
 local tiles = dofile("lib/hotbar_tiles.lua")
 local diagnostics = dofile("lib/key_diagnostic_target.lua")
 local state = dofile("lib/hotbar_manager_state.lua")
@@ -85,6 +86,7 @@ local function bar(index)
   local label = "Hotbar " .. index
   local perRowKey = "hud.perRow." .. window
   local lockKey = "hud.lockLayout." .. window
+  local frameFadeKey = "hud.fades." .. window
 
   local slotTiles = tiles.new()
   for i = 1, SLOT_COUNT do
@@ -341,7 +343,7 @@ local function bar(index)
     local tooltips = config.tooltip and settings.tooltipPolicy ~= "Never" and
          (settings.tooltipPolicy ~= "Out of combat" or not context.combat)
     local sz = g.size * s
-    local watch = opts.idleFade and config.fadeChange
+    local watch = opts.idleFade and opts.idleFade.fadeChange
     local changed = watchedPage ~= page
     -- outOfRange is worked out only while a cue shows it (each draw asks again: the host turns it off every frame)
     if API.hotbars.CheckRange then API.hotbars.CheckRange(settings.rangeCue ~= "None") end
@@ -474,10 +476,9 @@ local function bar(index)
     appearance.opacity = state.hasOverride(index, "opacity") and config.opacity / 100 or nil
     appearance.fadeOpacity = state.hasOverride(index, "fadeOpacity") and config.fadeOpacity / 100 or nil
     appearance.fadeDelay = state.hasOverride(index, "fadeDelay") and config.fadeDelay / 1000 or nil
-    if state.hasOverride(index, "fade") then appearance.fade = config.fade else appearance.fade = nil end
-    -- Leave a plain frame-menu fade on the global Display controls.
-    opts.idleFade = config.fade and (opts.fadeActive or appearance.fade or config.fadeChange or not config.fadeHover or
-      config.fadeCombat or config.fadeTarget or config.fadePet or state.hasOverride(index, "fadeDuration")) and config or nil
+    local inherited = config.fadeMode == "Use global" and Fade.resolve(settings)
+    opts.idleFade = Fade.resolve(config, inherited or false, inherited and T.Setting(frameFadeKey) == "1")
+    opts.fadeOff = config.fadeMode == "Off"
     opts.appearance = appearance
     hud.Window(window, name, opts, body)
   end)

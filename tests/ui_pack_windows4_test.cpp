@@ -2066,6 +2066,84 @@ TEST_CASE("UI packs (modern): Interface edits group indicators and search finds 
     CHECK(ImGui::FindWindowByName("UI errors") == nullptr);
 }
 
+TEST_CASE("UI packs (modern): global idle fading follows auto attack and a held slider keeps both fade modes visible") {
+    test::ScratchDir scratch("idle_fade_controls");
+    const auto dir = scratch.path();
+    fs::create_directories(dir / "game");
+    fs::copy(fs::path(__FILE__).parent_path().parent_path() / "ui" / "modern", dir / "modern", fs::copy_options::recursive);
+    std::ofstream(dir / "modern" / "fade_slider.lua") << R"lua(
+        local hud, Fade = dofile("lib/hud.lua"), dofile("lib/idle_fade.lua")
+        local opts = { size = function() return 200, 80 end, place = function() return 100, 100 end,
+                       locked = function() return true end }
+        local function slider(x, y)
+            ui.SetCursorScreenPos(x + 10, y + 10)
+            ui.SetNextItemWidth(170)
+            ui.SliderInt("##volume", 50, 0, 100)
+            held, alpha = ui.IsItemActive(), ui.GetStyleAlpha()
+        end
+        ui.window("Test slider", function()
+            opts.idleFade = Fade.resolve()
+            hud.Window(nil, "Mixer", opts, slider)
+        end)
+    )lua";
+    std::unique_ptr<ImGuiContext, decltype(&ImGui::DestroyContext)> ctx(ImGui::CreateContext(), ImGui::DestroyContext);
+    auto& io = ImGui::GetIO();
+    io.IniFilename = nullptr;
+    io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+    io.AddMousePosEvent(1, 1);
+    Session s(dir, "modern");
+    s.lua.set_character_settings(dir / "character.txt");
+    s.lua.set_entry_scripts({"fade_slider.lua"});
+    s.host.layout_setting = [&](std::string_view key) { return s.lua.setting(key); };
+    auto run = [&](const char* code) { return s.lua.run_for_test("", code); };
+    s.frames(3);
+    REQUIRE(run("return alpha == 1") == "true");
+    CHECK_FALSE(s.host.global_idle_fade().boolean("idle_fade"));
+    REQUIRE(s.lua.set_setting("hud.idleFade.fade", "1"));
+    REQUIRE(s.lua.set_setting("hud.idleFade.fadeCombat", "1"));
+    REQUIRE(s.lua.set_setting("hud.idleFade.fadeDelay", "100"));
+    REQUIRE(s.lua.set_setting("hud.idleFade.fadeDuration", "0"));
+    REQUIRE(s.lua.set_setting("hud.idleFade.fadeOpacity", "0"));
+    const auto& native = s.host.global_idle_fade();
+    CHECK(native.boolean("idle_fade"));
+    CHECK(native.boolean("fade_combat"));
+    CHECK(native.boolean("fade_hover"));
+    CHECK(native.boolean("fade_change"));
+    CHECK(native.number("fade_delay") == 100);
+    CHECK(native.number("fade_duration") == 0);
+    CHECK(native.number("fade_opacity") == 0);
+    s.frames(20);
+    CHECK(run("return alpha < .002") == "true");
+    s.conn.set_auto_attack(true);
+    s.frames(20);
+    CHECK(run("local c = hs.UI.hotbars.Context() return c.autoAttack and not c.combat and alpha == 1") == "true");
+    s.conn.set_auto_attack(false);
+    s.frames(20);
+    CHECK(run("return alpha < .002") == "true");
+
+    for (const bool legacy : {false, true}) {
+        if (legacy) {
+            REQUIRE(run("hs.SetUiIni('Main', 'GlobalFadeDelay', '100') "
+                        "hs.SetUiIni('Main', 'GlobalFadeToAlpha', '128') return ui.SetSetting('hud.fades.Mixer', '1')") == "true");
+            s.frames(45);
+            CHECK(run("return math.abs(alpha - .5) < .01") == "true");
+        }
+        io.AddMousePosEvent(145, 118);
+        s.frames(45);
+        io.AddMouseButtonEvent(0, true);
+        s.frames(50);
+        CHECK(run("return held and alpha == 1") == "true");
+        io.AddMouseButtonEvent(0, false);
+        s.frames(2);
+        io.AddMousePosEvent(1, 1);
+        s.frames(50);
+        CHECK(run(legacy ? "return math.abs(alpha - .5) < .01" : "return alpha < .002") == "true");
+    }
+    REQUIRE(s.lua.set_setting("hud.idleFade.fadeDelay", ""));
+    CHECK(s.host.global_idle_fade().number("fade_delay") == 3000);
+    CHECK(s.lua.load_status().errors.empty());
+}
+
 TEST_CASE("UI packs: Options changes the Find trail style, Tab targeting and respects addon contributions to name plates") {
     for (const char* pack : {"modern", "gamepad"}) {
         INFO(std::string(pack));
@@ -2188,6 +2266,8 @@ TEST_CASE("UI packs: Options changes the Find trail style, Tab targeting and res
                 ui.Checkbox = function(label, ...)
                     local value, changed = checkbox(label, ...)
                     if label == "##show_invis_undead" then record("Bracket Invis vs. Undead")
+                    elseif label == "##hud.idleFade.fade" then record("Idle fading")
+                    elseif label == "##hud.idleFade.fadeCombat" then record("Fade combat")
                     elseif label == "##camera_fade_enabled" then record("Camera obstruction fading")
                     elseif label == "##camera_fade_allies" then record("Fade group and raid members")
                     elseif label == "##streamer_mode" then record("Stream window")
@@ -2362,6 +2442,15 @@ TEST_CASE("UI packs: Options changes the Find trail style, Tab targeting and res
 
             settings["ui_refresh_fps"] = 30;
             if (std::string_view(pack) == "modern") {
+                REQUIRE(luaL_dostring(L, "optionSearch = 'idle fading'") == LUA_OK);
+                s.frames(3);
+                CHECK(s.lua.setting("hud.idleFade.fade").empty());
+                click(point("Idle fading"));
+                CHECK(s.lua.setting("hud.idleFade.fade") == "1");
+                click(point("Fade combat"));
+                CHECK(s.lua.setting("hud.idleFade.fadeCombat") == "1");
+                click(point("Idle fading"));
+                CHECK(s.lua.setting("hud.idleFade.fade") == "0");
                 REQUIRE(luaL_dostring(L, "optionSearch = 'ui refresh rate'") == LUA_OK);
                 s.frames(3);
                 REQUIRE(luaL_dostring(L, "assert(refreshText == '30 FPS')") == LUA_OK);

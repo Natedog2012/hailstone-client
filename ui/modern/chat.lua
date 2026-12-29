@@ -16,6 +16,7 @@
 local API = hs.UI
 local hud = dofile("lib/hud.lua")
 local chatFade = dofile("lib/chat_fade.lua")
+local Fade = dofile("lib/idle_fade.lua")
 local stml = dofile("lib/stml.lua")
 local textselect = dofile("lib/textselect.lua")
 local T = hud.T
@@ -375,9 +376,10 @@ for slot = 1, 32 do
     local tab = (win.tabs[win.tab] or {}).slot or slot
     -- The text version also changes for formatting. Only actual arrivals (even on an already
     -- unread tab) and tab switches wake the frame. Keep it visible during input and selection.
-    local fade = chatFade(slot)
-    c.winOpts.idleFade = fade.fade and fade or nil
-    if fade.fade then
+    local settings = chatFade(slot)
+    local fade = Fade.resolve(settings, nil, settings.legacy)
+    c.winOpts.idleFade, c.winOpts.fadeOff = fade, settings.fadeMode == "Off"
+    if fade then
       c.winOpts.fadeChanged = c.tab ~= tab or c.lastMessage ~= win.lastMessage
       c.winOpts.fadeActive = c.editing or (c.grab or 0) > 0 or c.sel.dragging
       c.lastMessage = win.lastMessage
@@ -385,9 +387,9 @@ for slot = 1, 32 do
     if c.tab ~= tab then c.version, c.tab = -1, tab end
     update(slot, c)
     local title = win.windowTitle or (win.tells and "Tells" or ("Chat " .. slot))
-    -- Keep the original two-second background dim only when the frame has no custom fade.
+    -- Keep the original two-second background dim only without manager fading.
     local clock = ui.Clock or ui.GetTime
-    local busy = fade.fade or c.editing
+    local busy = fade or c.editing
     if not busy and c.hoverTime then
       local left = c.hoverTime + 2 - clock()
       busy = left > 0

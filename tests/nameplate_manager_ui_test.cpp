@@ -16,12 +16,15 @@
 
 #include "app/lua_ui.h"
 #include "app/nameplate_manager_personal.h"
+#include "core/ui_revision.h"
 #include "game/server_ext.h"
+#include "manual_clock.h"
 #include "mock_server/harness.h"
 #include "plugin/policy.h"
 #include "plugin/ui_bridge.h"
 #include "scratch_dir.h"
 #include "ui/lua/lua_host.h"
+#include "ui/settings_revision.h"
 
 using namespace hailstone;
 
@@ -149,12 +152,13 @@ TEST_CASE("Nameplate Manager: Modern previews and profile changes use the native
         end
         ui.BeginCombo = function(label, ...)
             local opened = combo(label, ...)
-            if label == "##plate_font_face" or label == "##plate_edge" then record(label) end
+            if label == "##plate_font_face" or label == "##plate_edge" or label == "##np-fade-mode" then record(label) end
             return opened
         end
         ui.Selectable = function(label, ...)
             local clicked = selectable(label, ...)
             if label:match("^Fixture Sans") then record("Fixture Sans") end
+            if label == "Custom" or label == "Off" or label == "Use global" then record(label) end
             return clicked
         end
         ui.SliderInt = function(label, value, minimum, maximum, ...)
@@ -248,10 +252,26 @@ TEST_CASE("Nameplate Manager: Modern previews and profile changes use the native
     CHECK(host.nameplate_settings.revision() == draft_revision);
     CHECK_FALSE(host.nameplate_settings.settings().boolean("enabled"));
 
-    // Indicator scale needs fractional bounds even when the starting value is a whole number.
     click("Design");
     click("Visibility");
-    run("assert(widgets['np-idle_fade'] and widgets['np-fade_hover'] and widgets['np-fade_combat'])");
+    CHECK(point("##np-fade-mode").y < point("np-clickable").y);
+    run("assert(not widgets['np-fade_hover'])");
+    click("##np-fade-mode");
+    click("Custom");
+    run("assert(widgets['np-fade_hover'] and widgets['np-fade_combat'])");
+    click("Apply draft");
+    CHECK(host.nameplate_settings.settings().boolean("idle_fade"));
+    click("##np-fade-mode");
+    click("Off");
+    click("Apply draft");
+    CHECK(host.nameplate_settings.settings().boolean("fade_off"));
+    click("##np-fade-mode");
+    click("Use global");
+    click("Apply draft");
+    CHECK_FALSE(host.nameplate_settings.settings().boolean("idle_fade"));
+    CHECK_FALSE(host.nameplate_settings.settings().boolean("fade_off"));
+
+    // Indicator scale needs fractional bounds even when the starting value is a whole number.
     click("Indicators");
     for (const auto& error : lua.load_status().errors) { MESSAGE(error); }
     REQUIRE(lua.load_status().errors.empty());
@@ -390,24 +410,74 @@ TEST_CASE("Nameplate Manager: Modern previews and profile changes use the native
     CHECK(lua.paint_stats().kept == 1);
 
     REQUIRE(host.nameplate_settings.apply("NAMEPLATES1\nenabled=true\npersonal_bar=true\nidle_fade=true\n"
-                                          "fade_duration=0\nfade_delay=100\nfade_opacity=0"));
+                                          "fade_duration=50\nfade_delay=100\nfade_opacity=0\nfade_combat=true"));
     app::PersonalFade personal;
-    const auto draw_personal = [&](int frames) {
-        for (int i = 0; i < frames; ++i) {
-            ImGui::NewFrame();
-            app::draw_nameplate_personal(host, personal);
-            ImGui::Render();
-        }
+    using namespace std::chrono_literals;
+    test::ManualClock clock;
+    clock.hold();
+    const auto now = clock.source();
+    core::ui_revision::refresh_done(now() + 1h);
+    const auto draw_personal = [&](std::chrono::milliseconds elapsed) {
+        // A cached frame between every pair of paints must not reset the reveal.
+        app::draw_nameplate_personal(host, personal, false, true, now());
+        clock.advance(elapsed);
+        core::ui_revision::refresh_done(now());
+        ImGui::NewFrame();
+        app::draw_nameplate_personal(host, personal, true, true, now());
+        ImGui::Render();
     };
     io.AddMousePosEvent(1, 1);
-    draw_personal(12);
+    draw_personal(0ms);
+    CHECK_FALSE(core::ui_revision::refresh_due(now() + 99ms));
+    CHECK(core::ui_revision::refresh_due(now() + 100ms));
+    draw_personal(101ms);
+    CHECK(core::ui_revision::refresh_due(now()));
+    draw_personal(51ms);
     CHECK(personal.fade.to == 0);
+    CHECK_FALSE(core::ui_revision::refresh_due(now() + 1h));
     const auto* resources = ImGui::FindWindowByName("Personal Resources");
     REQUIRE(resources);
     io.AddMousePosEvent(resources->Pos.x + 10, resources->Pos.y + 10);
-    draw_personal(3);
+    draw_personal(16ms);
+    CHECK(core::ui_revision::refresh_due(now())); // Hover is consumed by the next paint.
+    draw_personal(16ms);
     CHECK(personal.fade.to == 1);
     io.AddMousePosEvent(1, 1);
-    draw_personal(12);
+    draw_personal(60ms);
+    draw_personal(16ms);
+    draw_personal(101ms);
+    draw_personal(51ms);
     CHECK(personal.fade.to == 0);
+
+    REQUIRE_FALSE(rig.conn.in_combat());
+    rig.conn.set_auto_attack(true);
+    draw_personal(16ms);
+    CHECK(personal.fade.held);
+    CHECK(personal.fade.to == 1);
+    rig.conn.set_auto_attack(false);
+    app::draw_nameplate_personal(host, personal, false, false, now());
+    CHECK_FALSE(personal.fade.started);
+
+    // A pre-existing local fade wins over global defaults. Off suppresses them.
+    host.layout_setting = [](std::string_view key) -> std::string {
+        if (key == "hud.idleFade.fade") return "1";
+        if (key == "hud.idleFade.fadeOpacity") return "40";
+        if (key == "hud.idleFade.fadeDuration" || key == "hud.idleFade.fadeDelay") return "0";
+        return {};
+    };
+    ui::bump_settings_revision();
+    draw_personal(16ms);
+    draw_personal(151ms);
+    CHECK(personal.fade.to == 0);
+    REQUIRE(host.nameplate_settings.apply("NAMEPLATES1\nenabled=true\npersonal_bar=true\nfade_off=true"));
+    draw_personal(16ms);
+    CHECK_FALSE(personal.fade.started);
+    REQUIRE(host.nameplate_settings.apply("NAMEPLATES1\nenabled=true\npersonal_bar=true"));
+    draw_personal(16ms);
+    draw_personal(16ms);
+    CHECK(personal.fade.to == doctest::Approx(0.4));
+    host.layout_setting = {};
+    ui::bump_settings_revision();
+    draw_personal(16ms);
+    CHECK_FALSE(personal.fade.started);
 }

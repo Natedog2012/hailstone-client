@@ -1,5 +1,6 @@
 local API = hs.UI
 local State = dofile("lib/hotbar_manager_state.lua")
+local Fade = dofile("lib/idle_fade.lua")
 local Layout = dofile("lib/hotbar_layout.lua")
 local Tiles = dofile("lib/hotbar_tiles.lua")
 local Bindings = dofile("lib/hotbar_manager_bindings.lua")
@@ -141,26 +142,38 @@ local function option(label, key, object, values, width, s, change)
   if result then (change or update)(key, values[result]) end
 end
 
-local function fadeSettings(values, width, s, change)
-  columnTitle("Idle fade")
-  toggle("Fade while idle", "fade", values, change)
-  ui.BeginDisabled(not values.fade)
+local allBarModes = { "Use UI global", "Custom", "Off" }
+local function fadeSettings(values, width, s, change, scope)
+  local all = scope == "all"
+  columnTitle(all and "All hotbars" or "Idle fading")
+  fieldLabel(all and "Idle fading" or "Source", width, s)
+  local picked = choose("fadeMode", indexOf(Fade.modes, values.fadeMode), all and allBarModes or Fade.modes)
+  if picked then change("fadeMode", Fade.modes[picked]) end
+  if values.fadeMode == "Off" then return end
+  if values.fadeMode == "Use global" then
+    if values.legacyFade or (scope == "bar" and ui.GetSetting("hud.fades." .. State.window(State.selected)) == "1") then
+      ui.TextWrapped("Following Fades in the window menu.")
+    elseif scope == "bar" then
+      ui.TextWrapped("Following all hotbars. Edit Global settings to change the default.")
+    else
+      ui.TextWrapped("Following UI global. Edit Idle fading in Options > Interface.")
+    end
+    return
+  end
   toggle("Show on hover", "fadeHover", values, change)
   toggle("Show on change", "fadeChange", values, change)
   if ui.IsItemHovered() then ui.SetTooltip("Show when the contents change. Timers and counts are ignored.") end
   slider("Idle opacity", "fadeOpacity", values, 0, 100, "%", width, s, change)
   slider("Stay visible", "fadeDelay", values, 0, 30000, " ms", width, s, change)
   slider("Fade duration", "fadeDuration", values, 0, 3000, " ms", width, s, change)
-  ui.EndDisabled()
 end
 
 local function keepVisible(values, change)
+  if values.fadeMode ~= "Custom" then return end
   columnTitle("Keep visible while")
-  ui.BeginDisabled(not values.fade)
   toggle("In combat", "fadeCombat", values, change)
   toggle("Have a target", "fadeTarget", values, change)
   toggle("Have a pet", "fadePet", values, change)
-  ui.EndDisabled()
 end
 
 local function fadeEditor(values, width, s, change)
@@ -310,7 +323,7 @@ local function secondColumn(bar, width, s)
     ui.EndDisabled()
     toggle("Show bar frame", "frame", bar, update)
   elseif tab == 2 then
-    fadeSettings(bar, width, s, update)
+    fadeSettings(bar, width, s, update, "bar")
   elseif tab == 3 then
     columnTitle("Temporary overrides")
     pageOption("Shift held", "shiftPage", bar.shiftPage, true, width, s)
@@ -343,6 +356,11 @@ end
 
 local function drawGlobal(width, s)
   local globals = State.settings()
+  local wide = width >= 510 * s
+  if wide then
+    width = (width - 20 * s) / 2
+    ui.BeginChild("##bar-behavior", width, 0, false)
+  end
   columnTitle("Placement")
   toggle("Snap bars to grid", "snap", globals, State.setGlobal)
   fieldLabel("Grid spacing", width, s)
@@ -353,6 +371,14 @@ local function drawGlobal(width, s)
   option("Button lock override", "buttonLockOverride", globals, State.buttonLockOverrides, width, s, State.setGlobal)
   option("Tooltips", "tooltipPolicy", globals, State.tooltipPolicies, width, s, State.setGlobal)
   option("Out-of-range cue", "rangeCue", globals, State.rangeCues, width, s, State.setGlobal)
+  if wide then
+    ui.EndChild()
+    ui.SameLine(0, 20 * s)
+    ui.BeginChild("##bar-fading", width, 0, false)
+  end
+  fadeSettings(globals, width, s, State.setGlobal, "all")
+  keepVisible(globals, State.setGlobal)
+  if wide then ui.EndChild() end
 end
 
 local function drawProfiles(width, s)

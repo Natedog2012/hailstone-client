@@ -178,13 +178,14 @@ TEST_CASE("managed nameplates fade per spawn, ignoring movement and the cast clo
     REQUIRE(settings.set_text("fade_opacity", "0"));
     REQUIRE(settings.set_text("fade_duration", "100"));
     REQUIRE(settings.set_text("fade_delay", "300"));
-    const auto saved = app::nameplates::Settings::import(settings.export_text());
+    auto saved = app::nameplates::Settings::import(settings.export_text());
     REQUIRE(saved);
     REQUIRE(saved->boolean("fade_hover"));
     REQUIRE(saved->number("fade_delay") == 300);
     auto& actor = fixture.frame.candidates.front();
     actor.context.casting = game::CanvasCast{142, "Guard", 10, 5000};
     app::nameplates::FadeInput input;
+    input.settings = &*saved;
     bool combat = false;
     auto draw = [&](double at) {
         fixture.frame.now_ms = at;
@@ -218,7 +219,7 @@ TEST_CASE("managed nameplates fade per spawn, ignoring movement and the cast clo
     draw(1200);
     CHECK(alpha(draw(1300).front()) > 0);
     combat = true;
-    input = {};
+    input.mouse_x = input.mouse_y = -1;
     draw(1400);
     CHECK(alpha(draw(2000).back()) > 0);
     combat = false;
@@ -226,8 +227,33 @@ TEST_CASE("managed nameplates fade per spawn, ignoring movement and the cast clo
     CHECK(alpha(draw(2399).front()) > 0);
     draw(2400);
     CHECK(alpha(draw(2500).front()) == 0);
+
+    // Look away first from the guard, then from both. Neither should wake on return.
+    auto& candidates = fixture.frame.candidates;
+    auto guard = candidates.back();
+    candidates.pop_back();
+    fixture.frame.now_ms = 2510;
+    REQUIRE(fixture.renderer.draw_frame(fixture.registry, fixture.frame, *saved, combat, 1, {}, false, input));
+    candidates.push_back(guard);
+    CHECK(alpha(draw(2520).back()) == 0);
+    std::vector<game::NameplateCanvasCandidate> away;
+    candidates.swap(away);
+    fixture.frame.now_ms = 2530;
+    CHECK_FALSE(fixture.renderer.draw_frame(fixture.registry, fixture.frame, *saved, combat, 1, {}, false, input));
+    candidates.swap(away);
+    CHECK(alpha(draw(2590).front()) == 0);
     ++actor.spawn.incarnation;
     CHECK(alpha(draw(2600).front()) > 0);
+    CHECK(alpha(draw(2600).back()) == 0);
+    CHECK(alpha(draw(63000).back()) > 0); // A long absence expires the retained state.
+    draw(63300);
+    CHECK(alpha(draw(63400).back()) == 0);
+
+    input.auto_attack = true;
+    draw(63500);
+    CHECK(alpha(draw(63600).back()) > 0);
+    REQUIRE(saved->set("combat_only", true));
+    CHECK(draw(63700).back().hide); // Auto attack applies to fading alone.
 }
 
 TEST_CASE("managed nameplate renderer leaves stock names alone until enabled") {

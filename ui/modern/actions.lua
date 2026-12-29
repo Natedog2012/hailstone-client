@@ -45,9 +45,10 @@ local MAIN_TILES = {
 -- Tiles are reused until their assignment changes. Compare the visible ones so a
 -- paired button such as Sit / Stand also wakes the window.
 local visible = { main = {}, combat = {}, abilities = {}, socials = {} }
+local watch
 local function grid(list, kind, settings, s, colors)
   local shown = Actions.Grid(WINDOW, list, kind, settings, s, colors)
-  if not settings.fade or not settings.fadeChange then return end
+  if not watch then return end
   local last = visible[kind]
   local changed = last.count ~= #shown
   for i, tile in ipairs(shown) do
@@ -144,7 +145,7 @@ local lastSocialPage, lastTab
 local function socialsPage(settings, s, colors)
   -- the page arrows and number
   local page = W.Text(WINDOW, "ASP_CurrentSocialPageLabel")
-  if settings.fade and settings.fadeChange and lastSocialPage and lastSocialPage ~= page then hud.FadeChanged(WINDOW) end
+  if watch and lastSocialPage and lastSocialPage ~= page then hud.FadeChanged(WINDOW) end
   lastSocialPage = page
   local x, y = ui.GetCursorScreenPos()
   local w = ui.GetContentRegionAvail()
@@ -180,15 +181,15 @@ end
 
 local PAGES = { [0] = mainPage, [1] = abilitiesPage, [2] = combatPage, [3] = socialsPage }
 
-local OPTS = {
+local OPTS = Settings.dialog {
   size = function() return 300, 290 end,
   resizable = { 200, 180 },
-  managedSettings = Settings.get,
 }
 
 local function body(x, y, w, h, s, settings, colors)
   local page = W.Tabs(WINDOW, TABS, Actions.tabs)
-  if settings.fade and settings.fadeChange and lastTab and lastTab ~= page then hud.FadeChanged(WINDOW) end
+  watch = OPTS.idleFade and OPTS.idleFade.fadeChange
+  if watch and lastTab and lastTab ~= page then hud.FadeChanged(WINDOW) end
   lastTab = page
   if ui.BeginChild("##actionspage", 0, 0, false) then
     ui.Dummy(0, 2 * s)

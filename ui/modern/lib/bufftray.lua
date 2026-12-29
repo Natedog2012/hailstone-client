@@ -5,6 +5,7 @@ local API = hs.UI
 local hud = dofile("lib/hud.lua")
 local buffmenu = dofile("lib/buffmenu.lua")
 local Config = dofile("lib/buffconfig.lua")
+local Fade = dofile("lib/idle_fade.lua")
 local stml = dofile("lib/stml.lua")
 local T, C = hud.T, hud.T.color
 
@@ -905,8 +906,8 @@ function tray.Register(name, window)
     local list = demo and Config.Sample(window, "mixed") or tray.LiveItems(window, custom)
     count = sorted(window, c, list, items, occupied)
     -- Compare filtered slots, never display order. Sorting by hits or expiry can reorder the same spells.
-    win.idleFade, win.fadeChanged = c.fade and c or nil, false
-    if c.fade and c.fadeChange then
+    win.idleFade, win.fadeOff, win.fadeChanged = Fade.resolve(c), c.fadeMode == "Off", false
+    if win.idleFade and win.idleFade.fadeChange then
       priorSpells = priorSpells or {}
       for _, b in ipairs(items) do occupied[b.slot] = b.spell end
       for slot = 1, Config.Capacity(window) do
