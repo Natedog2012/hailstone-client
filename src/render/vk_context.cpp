@@ -1626,7 +1626,8 @@ void VkContext::create_scene_targets() {
     if (upscaling())
         upscale_source_ = create_target(kUpscaleFormat, kUsage, VK_SAMPLE_COUNT_1_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
     if (needs_sharpen_target(scene_options_.upscaler, upscaling(), external && provider_->sharpens()))
-        upscaled_ = create_target(kUpscaleFormat, kUsage, VK_SAMPLE_COUNT_1_BIT, VK_IMAGE_ASPECT_COLOR_BIT, view_extent_);
+        upscaled_ = create_target(kUpscaleFormat, kUsage, VK_SAMPLE_COUNT_1_BIT, VK_IMAGE_ASPECT_COLOR_BIT,
+                                  fast_upscale() ? scene_extent_ : view_extent_);
     if (scene_motion()) {
         object_motion_ = create_target(kMotionFormat, kUsage, VK_SAMPLE_COUNT_1_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
         reactive_ = create_target(kReactiveFormat, kUsage, VK_SAMPLE_COUNT_1_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
@@ -1741,6 +1742,7 @@ void VkContext::set_scene_options(const SceneOptions& options, const std::filesy
         ao_term_logged_ = true;
     }
     const bool upscaler_changed = chosen.upscaler != scene_options_.upscaler;
+    const bool fast_changed = chosen.fast_upscale != scene_options_.fast_upscale;
     frame_gen_requested_ = chosen.frame_gen;
     // Frame generation follows the temporal upscaler's motion: without one it is off.
     if (chosen.frame_gen && chosen.upscaler == Upscaler::Fsr1) {
@@ -1810,8 +1812,8 @@ void VkContext::set_scene_options(const SceneOptions& options, const std::filesy
     if (frame_gen_changed) {
         // The pending swapchain recreation also builds the targets, including any new resolve mode.
         scene_samples_ = samples;
-    } else if (samples != scene_samples_ || rescaled || upscaler_changed || targets_changed || smaa_targets_changed ||
-               far_steady_changed) {
+    } else if (samples != scene_samples_ || rescaled || upscaler_changed || fast_changed || targets_changed ||
+               smaa_targets_changed || far_steady_changed) {
 #ifdef HAILSTONE_METAL_MODULE
         // Ordinary Metal command buffers retain their encoded resources, and all targets
         // use tracked hazards on the same queue. Only a pure input-size change qualifies.
@@ -1994,6 +1996,10 @@ void VkContext::create_post_pipeline(const std::filesystem::path& shader_dir) {
     const PipelineShader rcas(device_, shader_dir / "fsr_rcas.frag.spv");
     easu_pipeline_ = fullscreen_pipeline(device_, pipeline_cache_, upscale_layout_, vs, easu, kUpscaleFormat);
     rcas_pipeline_ = fullscreen_pipeline(device_, pipeline_cache_, upscale_layout_, vs, rcas, swapchain_format_);
+    const PipelineShader bilinear(device_, shader_dir / "upscale_bilinear.frag.spv");
+    upscale_bilinear_pipeline_ =
+        fullscreen_pipeline(device_, pipeline_cache_, upscale_layout_, vs, bilinear, swapchain_format_);
+    fast_rcas_pipeline_ = fullscreen_pipeline(device_, pipeline_cache_, upscale_layout_, vs, rcas, kUpscaleFormat);
     const PipelineShader prep(device_, shader_dir / "temporal_prep.frag.spv");
     const PipelineShader resolve(device_, shader_dir / "taa_resolve.frag.spv");
     const VkFormat prep_formats[2] = {kSceneFormat, kMotionFormat};
@@ -2118,7 +2124,7 @@ void VkContext::write_post_descriptors() {
     }
     // FSR 1's and the sharpening's, while their images exist.
     if (upscale_source_.view) writes.push_back({easu_set_, 0, {post_linear_sampler_, upscale_source_.view, kRead}});
-    if (upscaled_.view) writes.push_back({rcas_set_, 0, {post_sampler_, upscaled_.view, kRead}});
+    if (upscaled_.view) writes.push_back({rcas_set_, 0, {post_linear_sampler_, upscaled_.view, kRead}});
     // The temporal upscaler's, under it: resolve set i writes history i and reads the other.
     if (lit_.view && history_[0].view)
         for (std::uint32_t i = 0; i < 2; ++i) {
@@ -2338,7 +2344,10 @@ void VkContext::destroy_post_pipeline() {
     if (post_upscale_pipeline_) vkDestroyPipeline(device_, post_upscale_pipeline_, nullptr);
     if (easu_pipeline_) vkDestroyPipeline(device_, easu_pipeline_, nullptr);
     if (rcas_pipeline_) vkDestroyPipeline(device_, rcas_pipeline_, nullptr);
-    post_upscale_pipeline_ = easu_pipeline_ = rcas_pipeline_ = VK_NULL_HANDLE;
+    if (upscale_bilinear_pipeline_) vkDestroyPipeline(device_, upscale_bilinear_pipeline_, nullptr);
+    if (fast_rcas_pipeline_) vkDestroyPipeline(device_, fast_rcas_pipeline_, nullptr);
+    post_upscale_pipeline_ = easu_pipeline_ = rcas_pipeline_ = upscale_bilinear_pipeline_ = fast_rcas_pipeline_ =
+        VK_NULL_HANDLE;
     if (upscale_layout_) vkDestroyPipelineLayout(device_, upscale_layout_, nullptr);
     upscale_layout_ = VK_NULL_HANDLE;
     easu_set_ = rcas_set_ = VK_NULL_HANDLE;
@@ -4465,12 +4474,15 @@ void VkContext::begin_overlay(const FrameInfo& frame) {
     }
     // Below a render scale of 1 without it, FSR 1: the post pass's picture at the scene's size (encoded, as EASU wants
     // it; the dither waits for the last pass, or EASU would enlarge it), EASU's upscale of it to the view's size, then
-    // RCAS sharpens that into the swapchain below. Under a temporal upscaler (FSR 3.1's included) RCAS alone sharpens
-    // the post pass's picture at the view's size, when sharpness is above 0 (temporal_sharpening).
+    // RCAS sharpens that into the swapchain below. Fast (fast_upscale()) leaves out EASU: RCAS sharpens the post
+    // pass's picture at the scene's size and upscale_bilinear.frag brings it to the swapchain. Under a temporal
+    // upscaler (FSR 3.1's included) RCAS alone sharpens the post pass's picture at the view's size, when sharpness is
+    // above 0 (temporal_sharpening).
     // The non-temporal path post-processes at scene resolution before scaling. Direct texelFetch at
     // view resolution would read past the scene when a provider fails below native scale.
     const bool temporal_output = taa && !(external && provider_failed_);
     const bool fsr = !temporal_output && upscaling() && post_pipeline_;
+    const bool fast = fsr && fast_upscale();
     // A provider that sharpens itself (HAILSTONE_UPSCALER_SHARPENS) has done it; any other temporal upscaler gets RCAS.
     const bool provider_sharpens = external && provider_ && provider_->sharpens();
     const Sharpening sharpening =
@@ -4520,7 +4532,17 @@ void VkContext::begin_overlay(const FrameInfo& frame) {
         }
         up.sizes = glm::vec4(static_cast<float>(scene_extent_.width), static_cast<float>(scene_extent_.height),
                              static_cast<float>(view_extent_.width), static_cast<float>(view_extent_.height));
-        draw_into(cmd, upscaled_, view_extent_, easu_pipeline_, upscale_layout_, easu_set_, &up, sizeof(up));
+        if (fast) {
+            if (up.sharpness > 0.0f) {
+                UpscalePush into = up;
+                into.offset = glm::vec4(0.0f);
+                into.flags = kPostEncodeOutput; // the bilinear pass adds the dither
+                draw_into(cmd, upscaled_, scene_extent_, fast_rcas_pipeline_, upscale_layout_, easu_set_, &into,
+                          sizeof(into));
+            }
+        } else {
+            draw_into(cmd, upscaled_, view_extent_, easu_pipeline_, upscale_layout_, easu_set_, &up, sizeof(up));
+        }
     }
 
     if (frame_gen_active()) {
@@ -4569,7 +4591,13 @@ void VkContext::begin_overlay(const FrameInfo& frame) {
                   static_cast<float>(area.extent.width), -static_cast<float>(area.extent.height), 0.0f, 1.0f};
     vkCmdSetViewport(cmd, 0, 1, &vp);
     vkCmdSetScissor(cmd, 0, 1, &area);
-    if (sharpen) {
+    if (sharpen && fast) {
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, upscale_bilinear_pipeline_);
+        VkDescriptorSet source = up.sharpness > 0.0f ? rcas_set_ : easu_set_;
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, upscale_layout_, 0, 1, &source, 0, nullptr);
+        vkCmdPushConstants(cmd, upscale_layout_, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(up), &up);
+        vkCmdDraw(cmd, 3, 1, 0, 0);
+    } else if (sharpen) {
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, rcas_pipeline_);
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, upscale_layout_, 0, 1, &rcas_set_, 0, nullptr);
         vkCmdPushConstants(cmd, upscale_layout_, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(up), &up);

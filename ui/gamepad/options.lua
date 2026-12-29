@@ -232,22 +232,34 @@ local function tweaksRow(label, name, custom)
   end, option = name }
 end
 
--- The Upscaler row's choices: the client's four, then the renderer's own (MetalFX) and the upscaler add-ons installed
--- (render/temporal.h upscaler_choice: 4 on).
+-- The Upscaler row's choices: Off, Fast (-1; Vulkan only), then the client's four from FSR 1 on, then the renderer's
+-- own (MetalFX) and the upscaler add-ons installed (render/temporal.h upscaler_choice: 4 on).
 local function upscalerChoices()
   local choices = { "Off", "FSR 1", "Temporal", "FSR 3.1" }
-  for _, name in ipairs(API.settings.OptionChoices("upscaler_providers") or {}) do choices[#choices + 1] = name end
-  return choices
+  local values = { 0, 1, 2, 3 }
+  if API.settings.Option("fast_upscale") == 1 then
+    table.insert(choices, 2, "Fast")
+    table.insert(values, 2, -1)
+  end
+  local providerValue = 4 -- render/temporal.h kFirstProviderChoice
+  for _, name in ipairs(API.settings.OptionChoices("upscaler_providers") or {}) do
+    choices[#choices + 1] = name
+    values[#values + 1] = providerValue
+    providerValue = providerValue + 1
+  end
+  return choices, values
 end
 
 local function upscalerRow()
-  local choices = upscalerChoices()
+  local choices, values = upscalerChoices()
   local active = API.settings.Option("active_upscaler")
   local label = "Upscaler (next start)"
   if active and active ~= API.settings.Option("upscaler") then
-    label = "Upscaler (running " .. (choices[active + 1] or "an add-on") .. ")"
+    local activeName = "an add-on"
+    for i, v in ipairs(values) do if v == active then activeName = choices[i] end end
+    label = "Upscaler (running " .. activeName .. ")"
   end
-  return optionRow(label, "upscaler", choices)
+  return optionRow(label, "upscaler", choices, values)
 end
 
 -- The upscale quality presets (render/temporal.h UpscaleQuality: 0 Native AA .. 4 Ultra Performance), each a render

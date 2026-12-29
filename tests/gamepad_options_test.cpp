@@ -354,6 +354,47 @@ TEST_CASE("UI packs (gamepad): Options > Display has the frame caps, resolution,
     CHECK(f.no_errors());
 }
 
+TEST_CASE("UI packs (gamepad): Options > Display lists Fast upscale between Off and FSR 1") {
+    PackFixture f({{"options.section", "Display"}});
+    f.options = {{"upscaler", 0}, {"fast_upscale", 1}, {"render_scale", 100}, {"sharpness", 10}};
+    auto& s = *f.s;
+    s.api.show("OptionsWindow", true);
+    s.frames(3);
+    REQUIRE(f.no_errors());
+    for (int i = 0; i < 12 && !f.drew("Upscaler (next start)"); ++i) f.wheel(-1);
+    REQUIRE(f.drew("Upscaler (next start)"));
+    CHECK_FALSE(f.drew("Upscale sharpening")); // Off
+    f.click_row("setting:upscaler");
+    CHECK(f.options["upscaler"] == -1); // Fast, right after Off
+    CHECK(f.drew("Fast"));
+    // Fast at 100%: no sharpening row; below 100%: one.
+    s.frames(1);
+    CHECK_FALSE(f.drew("Upscale sharpening"));
+    f.options["render_scale"] = 50;
+    s.frames(3);
+    CHECK(f.drew("Upscale sharpening"));
+    f.click_row("setting:upscaler");
+    CHECK(f.options["upscaler"] == 1);
+    CHECK(f.drew("FSR 1"));
+    CHECK(f.no_errors());
+}
+
+TEST_CASE("UI packs (gamepad): Options > Display leaves Fast upscale out where it cannot run") {
+    PackFixture f({{"options.section", "Display"}});
+    f.options = {{"upscaler", 0}, {"render_scale", 100}};
+    auto& s = *f.s;
+    s.api.show("OptionsWindow", true);
+    s.frames(3);
+    REQUIRE(f.no_errors());
+    for (int i = 0; i < 12 && !f.drew("Upscaler (next start)"); ++i) f.wheel(-1);
+    REQUIRE(f.drew("Upscaler (next start)"));
+    f.click_row("setting:upscaler");
+    CHECK(f.options["upscaler"] == 1); // Off goes straight to FSR 1
+    CHECK(f.drew("FSR 1"));
+    CHECK_FALSE(f.drew("Fast"));
+    CHECK(f.no_errors());
+}
+
 TEST_CASE("Streamer mode: Gamepad changes the frame limit and resolution and opens the output at login") {
     PackFixture f({{"options.section", "Display"}});
     f.options = {{"streamer_supported", 1}, {"streamer_mode", 0}, {"streamer_fps", 1},
