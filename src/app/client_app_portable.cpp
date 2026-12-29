@@ -116,6 +116,7 @@ void ClientApp::draw_portable(const SceneFrame& input, render::FrameTarget& targ
             portable_flora_->set_fade(grass_fade());
             portable_flora_->set_hide_covered(true);
             portable_flora_->set_counting(perf_ui_.open());
+            portable_flora_->set_loading(zone_settling());
             portable_flora_->set_full_distance(static_cast<float>(grass_full_distance_));
             portable_flora_->set_far_start(static_cast<float>(grass_far_start_));
             portable_flora_->set_far_end(static_cast<float>(grass_far_end_));

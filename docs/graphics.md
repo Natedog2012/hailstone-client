@@ -1432,7 +1432,7 @@ The frame hands some loops to a worker pool (`core/worker_pool.h`): one fewer th
 inside a worker it runs inline. `core::parallel_for_nested` also splits from inside a worker (the particle loops use
 it).
 
-The client's own threads have names (`platform/thread_name.h`: `worker 1`, `flora growth`, `network`, `file writer`), which
+The client's own threads have names (`platform/thread_name.h`: `worker 1`, `flora growth`, `flora helper`, `network`, `file writer`), which
 a debugger, `top -H` and `perf` show. The main thread keeps the process's.
 
 #### Worker threads: characters and particles
@@ -2904,8 +2904,16 @@ Changing Horizon hills or lighting regrows just the tiles touching the land on t
 
 The zone keeps the ground triangles that may grow plants, binned by 128-unit tile (`assets::ZoneFloraGrower`). The
 renderer grows tiles as they come within reach, nearest first, on a background thread (`render::FloraGrowth`), and
-lets go of those well past it. A tile keeps its old plants while it grows again; one whose growing fails is logged
-once and not retried until the cover there changes or it leaves reach.
+lets go of those well past it. Behind the loading screen (while the zone settles) extra `flora helper` threads (half
+the hardware threads less one, at most three; none on a PC with three or fewer) take tiles from the same queue. A
+helper thread that cannot start is logged once and not tried again; the tiles grow on the threads that did start. During
+play one low-priority `flora helper` takes tiles too while a large backlog catches up (24 tiles waiting or stale start
+it, it stays until fewer than 9 remain), on a PC with eight or more hardware threads; otherwise only the growth
+thread grows tiles. A tile keeps its old plants while it grows again; one whose growing fails is logged once and not
+retried until the cover there changes or it leaves reach. Behind the loading screen the settle waits for the tiles
+nearest the player (`kFloraCloseReach`, 256 units) as described under "Loading screen: settling behind it". Once the
+first select runs, the log says `flora: nearby grass ready after S s (N close tiles)` and
+`flora: all N tiles in reach grown after S s`, each once.
 
 Plants are seeded per piece, so a tile grows the same plants every time and memory scales with the reach, not the
 zone. Tiles grow in every direction so turning the camera can reveal them immediately. Before submitting a lawn
@@ -2942,7 +2950,7 @@ somewhere in the middle three fifths of its square (`kNightSwarmStray`), so swar
 hangs over the plant nearest that spot, within 8 units. So a swarm is always over grass, never over a path's frayed edge
 (`kNightSwarmCover`), and is in the same place at every visit. The shipped rules give a zone one kind or the other: wisps
 alone in the swamps, Kithicor, Nektulos, Luclin and the Plane of Growth, fireflies elsewhere. The swarms are placed as a tile grows,
-on the growth thread. A zone with flora of its own (an EQG zone) takes the two lines of its rules file, or
+on the tile's growing thread. A zone with flora of its own (an EQG zone) takes the two lines of its rules file, or
 `default.txt`'s, and nothing else from it; its tiles are placed as they first come near.
 
 **When** (`render::night_life_strength`). From a little after sunset to a little before sunrise, not in rain or a storm,
@@ -3373,11 +3381,16 @@ these hold, or at most 15 s, so a model that never comes cannot keep the player 
 
 - at least 3 frames drawn with the UI pack's frame;
 - no spawn in view waiting for its appearance (100 ms of them a frame meanwhile);
-- no shadow cube built that frame.
+- no shadow cube built that frame;
+- and, once the three above first hold, no grass tile within `kFloraCloseReach` of the player without a grown result
+  (a stale one counts as grown: it is drawn), for at most 1 s (`ZoneSettle::kGrassWait`). Later spawns, objects or
+  shadows arriving do not hold it up again after that point; the overall 15 s timeout still applies.
 
 Meanwhile input reaches neither world nor windows; the zone-in clocks (input script, test drivers) start when it ends.
 The bar runs over the network steps to the zone loaded (half), then over the
-settle. Each zone-in logs `zone-in: loading screen up N ms (...)`.
+settle. Each zone-in logs `zone-in: loading screen up N ms (...)`, ending with `; grass off`, `; no grass here`,
+`; grass nearby ready`, or `; waited M ms for the grass nearby` (with `, N tiles still to grow` when the wait ended
+with tiles left: the 1 s limit or the 15 s timeout).
 
 #### Loading screen: plugin consent question
 
@@ -3392,8 +3405,9 @@ the loading screen.
 #### Loading screen: measured
 
 Settling adds well under a second to a zone-in (dev server, zone connect to first frame: poknowledge 2.2 to about
-3.2 s, qeynos2 1.6 to 2.0 s, commonlands 4.6 to 4.9 s), and the first frame shown then matches those a few seconds
-later: no undressed spawns, missing objects or empty HUD.
+3.2 s, qeynos2 1.6 to 2.0 s, commonlands 4.6 to 4.9 s), plus at most the 1 s wait for the nearby grass, and the first
+frame shown then matches those a few seconds later: no undressed spawns, missing objects or empty HUD, and, unless
+the 1 s limit ended the wait, the grass nearby.
 
 #### Loading screen: zone build log
 

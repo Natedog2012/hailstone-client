@@ -50,6 +50,8 @@ public:
     void set_player(std::optional<glm::vec3> feet) { selection_.set_player(feet); }
     void set_zoom(float units, float fill_share) { selection_.set_zoom(units, fill_share); }
     void set_distant(bool show) { selection_.set_distant(show); }
+    void set_loading(bool loading) { selection_.set_loading(loading); }
+    std::size_t close_waiting() const { return selection_.close_waiting(); }
     void set_cover(FloraSelection::CoverSource source) { selection_.set_cover(std::move(source)); }
     void regrow(glm::vec2 lo, glm::vec2 hi) { selection_.regrow(lo, hi); }
     void set_pushers(std::span<const glm::vec4> pushers) { selection_.set_pushers(pushers); }
@@ -67,7 +69,7 @@ public:
     void set_draw_at(std::uint32_t index) { flora_.draw_at = index; }
     // How many plants and lawn patches the last build handed over.
     std::uint32_t instances() const { return flora_.draw_count ? flora_.plant_count : 0; }
-    void wait_idle(); // Tests only: the growth thread's tiles.
+    void wait_idle(); // Tests only: the growth threads' tiles.
     // For still captures only: grows every tile in reach of `camera` before the first frame.
     void prewarm(const glm::mat4& view_proj, const glm::vec3& camera);
 
@@ -82,7 +84,7 @@ private:
     bool hide_covered_ = false;
     rhi::FloraCounts tested_; // the module's, of an earlier frame
     FloraStats stats_;
-    // Last: its growth thread stops and joins first as this goes.
+    // Last: its growth threads stop and join first as this goes.
     FloraSelection selection_;
 };
 

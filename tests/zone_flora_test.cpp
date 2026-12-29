@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <array>
+#include <barrier>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -12,6 +13,7 @@
 #include <set>
 #include <tuple>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -603,6 +605,53 @@ TEST_CASE("zone flora: tile by tile, each plant once, in the tile its foot is in
     CHECK(feet.size() == total); // no plant in two tiles
     CHECK(total > 8500);         // 90,000 units at 10 per 100
     CHECK(total < 9500);
+}
+
+TEST_CASE("zone flora: tiles grown at once give the same plants as one at a time") {
+    std::vector<eqg::FloraDefinition> defs = {definition("grass", 2.0f), definition("fern", 1.5f)};
+    auto rules = parse_zone_flora_rules("ground grass* 10 grass lawn fern:1\n");
+    Zone zone;
+    zone.terrain.push_back(square("grass.bmp", 300.0f)); // two triangles over 3 x 3 tiles
+    for (auto& v : zone.terrain[0].vertices) v.position -= glm::vec3(100.0f, 100.0f, 0.0f);
+    ZoneFloraGrower grower(zone, rules, defs, {});
+    const auto& tiles = grower.tiles();
+    REQUIRE(tiles.size() == 9);
+    // Cover from outside the zone's files over part of the ground, as the server's objects and campfires give it.
+    const FloraCover extra = [](const glm::vec3& at) {
+        const float dx = at.x - 80.0f, dy = at.y - 40.0f;
+        return dx * dx + dy * dy < 35.0f * 35.0f;
+    };
+    std::vector<std::vector<FloraInstance>> serial(tiles.size()), together(tiles.size());
+    for (std::size_t t = 0; t < tiles.size(); ++t) grower.grow(t, serial[t], nullptr, extra);
+    std::barrier start(4);
+    std::vector<std::thread> threads;
+    for (int worker = 0; worker < 4; ++worker) threads.emplace_back([&, worker] {
+        start.arrive_and_wait();
+        for (std::size_t t = static_cast<std::size_t>(worker); t < tiles.size(); t += 4)
+            grower.grow(t, together[t], nullptr, extra);
+    });
+    for (auto& thread : threads) thread.join();
+    std::size_t total = 0, lawns = 0;
+    for (std::size_t t = 0; t < tiles.size(); ++t) {
+        REQUIRE(together[t].size() == serial[t].size());
+        total += serial[t].size();
+        for (std::size_t i = 0; i < serial[t].size(); ++i) {
+            const auto& a = serial[t][i];
+            const auto& b = together[t][i];
+            CHECK(a.position == b.position);
+            CHECK(a.rotation == b.rotation);
+            CHECK(a.width == b.width);
+            CHECK(a.height == b.height);
+            CHECK(a.color == b.color);
+            CHECK(a.definition == b.definition);
+            CHECK(a.slope == b.slope);
+            CHECK(a.cover == b.cover);
+            CHECK(a.moss == b.moss);
+            if (a.definition == kLawnDefinition) ++lawns;
+        }
+    }
+    CHECK(lawns > 0);
+    CHECK(total > lawns); // the loose plants are there too
 }
 
 TEST_CASE("zone flora: +green keeps the plants on the grass of a blended texture") {

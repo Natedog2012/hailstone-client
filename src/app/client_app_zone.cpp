@@ -600,7 +600,10 @@ void ClientApp::update_zone_settle() {
     if (actor_renderer_) settle_frame_.actors_waiting = actor_renderer_->stats().undressed;
     if (portable_actors_) settle_frame_.actors_waiting = portable_actors_->ready() ? 0 : 1;
     if (world_objects_) settle_frame_.objects_waiting = world_objects_->visible_pending();
-    bool done = zone_settle_.update(settle_frame_, std::chrono::duration<double>(now - start_time_).count());
+    if (grass_ && portable_flora_) settle_frame_.grass_waiting = portable_flora_->close_waiting();
+    else if (grass_ && flora_renderer_) settle_frame_.grass_waiting = flora_renderer_->close_waiting();
+    const double elapsed = std::chrono::duration<double>(now - start_time_).count();
+    bool done = zone_settle_.update(settle_frame_, elapsed);
     settle_frame_ = {};
     loading_view_.detail = zone_settle_.detail();
     loading_view_.progress = 0.5f + 0.5f * zone_settle_.progress();
@@ -608,11 +611,27 @@ void ClientApp::update_zone_settle() {
     set_dressing_behind_loading_screen(false);
     auto ms = [](Clock::duration d) { return std::chrono::duration_cast<std::chrono::milliseconds>(d).count(); };
     std::int64_t total = loading_since_ ? ms(now - *loading_since_) : -1;
+    std::string grass_note;
+    if (!grass_) {
+        grass_note = "; grass off";
+    } else if (!flora_renderer_ && !portable_flora_) {
+        grass_note = "; no grass here";
+    } else {
+        const std::size_t left = zone_settle_.grass_left();
+        const double waited = zone_settle_.grass_wait(elapsed);
+        if (left == 0 && waited == 0.0) {
+            grass_note = "; grass nearby ready";
+        } else {
+            grass_note = "; waited " + std::to_string(static_cast<long>(waited * 1000.0)) +
+                         " ms for the grass nearby";
+            if (left) grass_note += ", " + std::to_string(left) + " tiles still to grow";
+        }
+    }
     log::info("zone-in: loading screen up {} ms (zone loaded at {} ms, zone-in done at {} ms, then {} frames in {} ms, "
-              "{} appearances waiting at most{})",
+              "{} appearances waiting at most{}{})",
               total, zone_loaded_ms_, zone_in_ms_, zone_settle_.frames(),
               zone_in_ms_ >= 0 && total >= 0 ? total - zone_in_ms_ : -1, zone_settle_.most_waiting(),
-              zone_settle_.timed_out() ? "; timed out: " + zone_settle_.detail() : std::string());
+              zone_settle_.timed_out() ? "; timed out: " + zone_settle_.detail() : std::string(), grass_note);
     if (showing_box()) log_box_shown_time(total);
     finish_models_ahead();
     log_memory("zone-in: settled appearances", true);
