@@ -188,6 +188,40 @@ colour again: the history does not keep who wrote a line.
 They are kept as `ChannelMap0..108` in the character's UI ini and `User_1..153` in its `chat.ini`. An older file
 (ChannelMap0..56, User_1..99) loads with the new ones on the main window at their defaults.
 
+## Beacon pings
+
+In Modern and Gamepad, **Options → Pings** (or `/ping settings`) controls the character's pings. They are
+off until **Enable pings** is ticked, since each call posts a chat line the whole audience sees. Once on, the
+defaults show markers, sound and the movable quick bar in a group or raid. The wheel radius starts at 82 pixels
+(range 64–120). Pings and the bar are inactive while solo. **Automatic** sends to the raid when raided
+and otherwise to the group. Choose **Group** to prefer your subgroup in a raid. When only one audience
+is available, the client uses it. Each call posts a readable `[PING]` line to that audience.
+Settings Profiles keeps the audience choice per character. It groups the other four preferences under Alerts
+and keeps the seven shortcuts local. A saved key takes precedence over a conflicting new default.
+
+- Point at a nameplate, a body or visible ground. Tap **G** for Alert. Hold it for 180 ms to see the wheel, or
+  flick immediately. Move more than 12 pixels from the press point and release in the desired direction.
+  The wheel sits off to the side. The pointer never has to reach it. Returning to the centre after a flick,
+  releasing a stationary hold, right-clicking or pressing Escape cancels. A gamepad binding and
+  `/keypress PING_WHEEL` use the same gesture. Losing focus or disconnecting the pad cancels the hold.
+- Clockwise from the top, **Ctrl+Shift+1** through **6** send Alert, Assist, Moving here, Low mana, Regroup
+  and Camp. Low mana defaults to yourself. The initial pick stays locked during a flick. The current target is
+  only a fallback when a world pick misses. Pinging never changes the combat target.
+- Drag the quick bar's grip to move it. Click the audience to switch between group and raid when both
+  are available. **Hide quick controls** leaves the keyboard shortcuts available.
+  Click **Ping** to choose a call and then click its destination. The centre switches aiming modes.
+  `/ping`, `/pings` and `/beacon` open the wheel. Follow the command with `alert`, `assist`, `move`, `mana`,
+  `regroup` or `camp` and optionally `target`, `self`, `cursor` or `ground`. For example, `/ping assist target`
+  uses your selection. Switch audiences with `/ping auto`, `/ping group` or `/ping raid`.
+- Calls last seven seconds. A camp stays put until replaced, cleared by its sender with `/ping clear`, or lost
+  on leaving the audience or zone. Ignoring a sender also retires their active markers and banner.
+  Three calls are allowed in eight seconds per sender. Marker data uses the [zone relay](protocol/session.md)
+  where offered. Without the relay, only the readable group or raid chat line goes out.
+
+The live world pass positions markers with nameplates and draws ground rings in spare slots after target,
+assist and movement indicators. The controls ask the cached HUD to refresh during a gesture and when a charge
+returns. The two Options pages read the same client settings and key list.
+
 ## Quest Journal and Quest Tracker
 
 #### The journal
@@ -648,8 +682,9 @@ Open **EQ → UI Managers → Nameplate Manager** in Modern. **Design** edits a 
 style for NPCs, group members, other players, pets, mercenaries, corpses, and your own plate. Each type can be
 shown or hidden while it inherits the shared style. **Arrange** previews offsets and overlap separation against
 sample world anchors. Name rules are evaluated in order and match literal names.
-Under **Shared defaults → Visibility**, enable **Show plates through walls** and apply the draft to show custom
-plates through walls and closed doors.
+Under **Shared defaults → Visibility**, **Maximum distance** applies to all custom plates except your current
+target. Standard names also keep your target's name beyond their usual 250 units. Other visibility settings still
+apply. Enable **Show plates through walls** and apply the draft to show custom plates through walls and closed doors.
 Under **Shared defaults → Indicators**, use **Indicator scale** to size badges from 0.5 to 2.5 times their normal
 size. **Apply draft** saves the scale, including fractional values such as 1.25.
 
@@ -1230,6 +1265,14 @@ The main button's cascade menu keeps the game's rows and commands, laid out by `
 
 #### The Options window
 
+Choose **Graphics & Display → Camera Obstruction Fading** in Modern or **Camera** in Gamepad to change which
+models fade when they block your view. Your equipment and your character up close can fade by default.
+Mounts stay solid. The switches for group and raid members and for friendly pets and mercenaries start off.
+In first person, only those two switches affect which models can fade. The isometric camera keeps its
+own controls. **Minimum Opacity** sets how visible a fully faded model remains (5–80%, initially 15%). Switching
+fading off keeps these choices. Changes apply immediately and are saved per character. Settings Profiles lists
+them under **Graphics**. See [camera fading options](ui-api.md#camera-fading-options) for the keys.
+
 Modern's **Graphics & Display** and Gamepad's **Display** control [Streamer Mode](graphics.md#streamer-mode-vulkan-only).
 The main Vulkan client reports `streamer_supported` as 1. Only then are `streamer_mode`, `streamer_vitals`,
 `streamer_fps` and `streamer_resolution` available. The first two are switches. The last two use indices
@@ -1336,8 +1379,9 @@ Hailstone's own presentation options (not RoF2 rules), the player's and not a ch
 `accessibility.*`, a shared key: docs/layout.md). The defaults change nothing. `game/accessibility.h` holds them;
 the client puts them in force for the process (`game::set_accessibility`) and the UI layer when they load or change.
 Modern groups them under Options > Accessibility. General has Con Labels, Minimum Text Size and Screen Effects.
-Color Vision has the preset and its four independent cues. Gamepad keeps these under Options > Interface. The client's own ImGui
-screens read the same settings.
+Color Vision has the preset and its four independent cues. Cursor has Find My Cursor, Cursor Size, High-Contrast
+Outline and Cursor Hotkey. Options remembers the last tab and searches all three. Gamepad keeps these settings
+under Options > Interface. The client's own ImGui screens read the same settings.
 
 | Option (`hs.Option`) | Key | Values | What it does |
 | --- | --- | --- | --- |
@@ -1349,6 +1393,27 @@ screens read the same settings.
 | `con_labels` | `accessibility.con_labels` | 0 / 1 | The target's con color in words ("Red") beside its name: the host gives the target box (`A_TargetBoxStaticAnim*`) the name as its tooltip, which the packs' target windows read (`hs.ChildTooltip`); the ImGui target screen writes it too. Nameplates and extended targets also show the word. The extended target gauge tooltip supplies it without changing the name used for targeting. |
 | `min_text_size` | `accessibility.min_text_size` | 0 off, else 10..24 points at 100 % display scale | No UI text smaller than this (`ui/text_floor.h`). |
 | `screen_effects` | `accessibility.screen_effects` | 0..100 %, 100 default | Scales the lightning's flash (`WeatherLook::flash`), OP_CameraEffect's shake (`game::scaled_shake`) and drunkenness' field-of-view widening. |
+| `find_cursor` | `accessibility.find_cursor` | 0 off (default), 1 on | Draw a custom pointer and enable the locator hotkey. |
+| `cursor_size` | `accessibility.cursor_size` | 100..300 %, 150 default | Size relative to the display scale, while Find My Cursor is on. |
+| `cursor_outline` | `accessibility.cursor_outline` | 0 / 1, 1 default | Give the enabled pointer a yellow fill with dark and white edges. |
+| `cursor_hotkey` | `accessibility.cursor_hotkey` | KeyCombo integer, Ctrl+Shift+L by default | The physical key and modifiers for the locator, shared across all characters. |
+
+**Find My Cursor** is also available before login under Settings in Modern and More options in Gamepad.
+Turn it on and select **Change** beside **Cursor Hotkey** to record a new shortcut. Press a letter, digit,
+F1 through F12, Insert, Delete, Backspace or Pause, optionally with Ctrl, Alt or Shift. Alt+F4 is reserved.
+Escape cancels. **Reset** restores **Ctrl+Shift+L**. The hotkey takes priority over game bindings while
+enabled. Typing in a text field and editing other key bindings keep their usual input.
+
+Press the hotkey to draw rings around the pointer for 1.1 seconds. They follow the pointer and shrink
+toward the click position. Screen Effects controls how far they travel. At zero they stay in place and fade.
+The live foreground draws the pointer above the cached HUD, including the gamepad and accelerated mouse pointers.
+Mouse look hides it. Switching the feature off restores the usual pointer and remembers the size and outline.
+
+The built-in packs get the key label from `OptionChoices("cursor_hotkey")[1]` and reset it by setting
+`cursor_hotkey` to 0. The transient `cursor_hotkey_capture` option reads 0 when idle, 1 while waiting or 2
+after an unavailable key. The editing row sets it to 1 to start, 2 on each subsequent paint to keep listening
+and 0 to cancel. A hidden editor or loss of focus ends capture. Only trusted pack code may start a capture
+or change the binding through the settings API.
 
 **Enable Color Vision** starts off. While off, the Modern preset buttons change only the sample. **Original**
 and **Grayscale** affect only the preview. The four cue switches configure the chosen preset and stay inactive
@@ -1377,6 +1442,40 @@ planned for. The map measures and draws text at the minimum after applying the m
 
 Left as they are: the switch to first person at drunkenness 70 and the overhead view while knocked out (camera
 changes, not flashes), and the packs' small pulses (a trade's accept, a new tell). Tests: `tests/accessibility_test.cpp`.
+
+##### Chat text-to-speech
+
+Open **Options > Accessibility > Chat text-to-speech** in Modern or **Options > Interface > Chat text-to-speech**
+in Gamepad. **Read chat aloud** starts off. **Test voice** speaks a sample without enabling automatic reading.
+**Stop**, turning speech off or setting its volume to zero interrupts the current line and clears the queue.
+Other edits apply to new messages and let queued lines finish.
+
+Choose **Tells only**, **Raid focus**, **Group play** or **Social**. Raid focus reads tells from friends, raid
+messages from the raid leader or a main assist, and messages containing “cure” or “heal” in the Healers channel.
+Changing a rule copies the current preset to **Custom**. **Save as** keeps up to eight named presets.
+Saving with the same name replaces that copy. Selecting a preset leaves the switch and voice settings alone.
+Deleting a saved preset returns to **Custom** with its rules intact.
+
+Set each channel to Off, Everyone, Friends only, Raid leader or main assist, or Named players. Separate player
+names, joined channel names and phrases with commas. Names match whole names. A required phrase can occur
+anywhere in the message. A skipped phrase always wins. Matching ignores ASCII case. An empty list of named
+players or joined channels matches nobody. **Skip repeats** suppresses the same body from the same sender and
+channel for 30 seconds, keeping up to 128 recent lines.
+
+The game checks incoming player messages once after ignores, filters and chat hooks, before distributing
+them to tabs. Local echoes, chat history, plugin lines and mirrored box chat do not enter the speech queue.
+Nearby NPC dialogue stays silent even when several NPCs share the display name sent for Say or Shout.
+The voice can announce the sender and channel before the text. Item links are read by name. Audio can
+include private tells even when a stream hides the chat window.
+
+Speech runs on a worker with at most eight waiting messages. If the queue fills, the oldest waiting line
+makes room for the new one. Windows uses SAPI, macOS uses AVSpeechSynthesizer, Linux uses
+`/usr/bin/espeak-ng` or `/usr/bin/espeak` when installed, and the browser uses voices marked local.
+Without a voice the client keeps chat visible and the settings available.
+
+Only the shipped UI packs can read or write the `speech_*` options. The sender and phrase lists are text
+values through `hs.UI.settings.SpeechText` and `SetSpeechText`. The switches, channel rules and selections use numbers.
+Tests cover rules, persistence, mock-server messages, the speech worker and both Options screens.
 
 #### System windows
 
@@ -2015,7 +2114,9 @@ account for wrap at the queue's timestamp bit count.
 
 `/debug_perfdump` writes all of it to a file in one go, `<data>/debug/perfdump-<renderer>-<zone>-<time>.txt` (`perf_dump_file_name`; chat and the log say where) (`app/perf_ui.h` `perf_report_lines`), to compare runs or renderers: the renderer, zone and spawns, how the swapchain presents and what a frame waits for as it begins (the GPU's earlier frames, the display's next image: `render/frame_waits.h`), the share of rendered frames that acquired a drawable where some were offscreen (Metal without vertical sync), the frame rate with its 1% low and the frame times' median, p99 and slowest, each phase's average and slowest ("other" the time no phase took), every frame section by average with its slowest frame and the frames it ran in, and the GPU's passes when timed; then, as those tables keep only the last 60 frames, each section's and GPU pass's slowest frame since the last dump with its average in the frames it ran in and how many (`SectionPeaks`), so a part that runs now and then (a lamp cache's occluder) shows too. The window keeps its CPU history while closed unless paused. Open `/perf` before taking the dump to collect current GPU timings and the two waits under **Begin frame**. With a renderer module (Direct3D 12) it adds the module's presents since the last dump, however long ago, as a frame-rate overlay counts them (`render::Renderer::take_present_stats`): the rate and 1% low of the intervals between presents, their p99 and slowest, how many took 10 ms or more, and the frames DXGI showed for more than one refresh, then the slowest presents with where the module's submit spent each one's time (waiting for the GPU, preparing, recording, executing and presenting, the GPU frame, the refreshes it stayed up). It ends with the zone in play (`app/perf_ui.h` `zone_traits_line`: its time type and whether it is lit as outdoors, whether it has water, unknown where the renderer cannot tell, and whether the modern lighting needs the sun's shadow map there, `render/sun_shadow_need.h`) and what the renderer holds (`memory_report_lines`, from `Display::memory_report`). With Vulkan that is VMA's heaps and named parts (`VkContext::memory_report`): the sun's and the lamps' shadow maps, the opaque scene's colour and depth copies, and what VMA's blocks on the card hold against what lies in them ("kept unused"). With a renderer module it is the module's `rhi::Memory` (`rhi::Device::memory`): Direct3D 12 gives the driver's figures for the card's and the system's memory (DXGI's `QueryVideoMemoryInfo`) and the same parts under the same names, its texture heaps' reserved, used and kept-unused bytes, the textures committed on their own, the scene and post targets, the buffers, the idle buffers and upload pages kept, and its particle vertex copies. The performance window's Memory section shows the same for either renderer.
 
-`/debug_framedump` writes the next frame as the Direct3D 12 module drew it, for a renderer bug a screenshot cannot explain, under `<data>/debug/framedump-<time>/` (`render::Renderer::dump_next_frame`, `rhi::FrameDump`). `frame.txt` holds the zone, the camera and the frame's terms (its far plane, the scene's size and the shaders' screen terms), then the module's log: the frame's sizes and where each pass goes among the draws, every zone run (its range, pass, culling, indices, mode, flags and alpha test), every scene draw, each hook as it ran (the draw it ran at, its items and the command list it started in), where each depth image was read, and how many command lists ran. Each image is a `.f32` file of little-endian floats, rows top first, its size on its `image` line: the depth just before the zone's water copies, the copy the water reads (reverse Z), the depth just before the water, and the depth at the end of the scene. The module waits for the GPU for that frame.
+`/debug_framedump` writes the next frame as the renderer drew it, for a renderer bug a screenshot cannot explain, under `<data>/debug/framedump-<time>/` (`render::Display::dump_next_frame`). With Direct3D 12 (`render::Renderer::dump_next_frame`, `rhi::FrameDump`), `frame.txt` holds the zone, the camera and the frame's terms (its far plane, the scene's size and the shaders' screen terms), then the module's log: the frame's sizes and where each pass goes among the draws, every zone run (its range, pass, culling, indices, mode, flags and alpha test), every scene draw, each hook as it ran (the draw it ran at, its items and the command list it started in), where each depth image was read, and how many command lists ran. Each image is a `.f32` file of little-endian floats, rows top first, its size on its `image` line: the depth just before the zone's water copies, the copy the water reads (reverse Z), the depth just before the water, and the depth at the end of the scene. The module waits for the GPU for that frame.
+
+With Vulkan (`render::VulkanFrameDump`, `render/vulkan/frame_dump.h`) `frame.txt` holds the zone, the camera, the scene's size and samples, the passes in order (`pass`), and the grass: what its shaders are given (the push block, the player, the wind, the camera) and one line for each distance step's draw, with its instances as the GPU's buffer holds them (how far from the player they stand, their least and greatest size, and how many hold a number that is not finite). The last lines (`counts`) are what the GPU made of each of those draws, from a pipeline statistics query: the vertices and triangles asked for, the vertex shader's runs, the triangles into and out of clipping, and the pixels shaded. A step with no triangles out of clipping had its blades collapsed or put out of view by the vertex shader; one with triangles and no pixels was hidden, or too thin to touch a pixel. While worker threads record the scene, the grass lines may come before or after the passes round them. The file is written a few frames later, when the GPU is done, and nothing waits for it. There are no depth images with Vulkan yet, and no counts in a Tracy build or on a GPU without `pipelineStatisticsQuery`.
 
 `/debug_zone_light on|off|auto` (temporary) forces Coarse Lamp Light's pass on or off wherever it can run, with either renderer (`render::ZoneLightForce`, `ZoneLightSwitch::force`), in place of its choice by the lamp light in view (`zone_light_pays`, docs/graphics.md "The zone's light pass"); `auto` gives the choice back. With the camera still it shows whether the pass would pay in a view where it stays off, the thresholds having been measured with Vulkan.
 
@@ -2040,7 +2141,9 @@ Buttons above the filter pick the rows of one kind by their names' prefixes (`co
 Besides the average over every frame, the table gives "per run", the average in the frames the row had time, and "ran", how many of the 60 frames those were. A script that waits most frames has a low average, a small "ran" and its real cost in "per run". A click on a column's header sorts by it; the average, longest first, is the default.
 
 - On Vulkan with `display.parallel_record` (docs/graphics.md "Worker threads"), per-renderer laps are "... queued"
-  and time only setup and queuing. Recording is in "scene record (opaque)" and "scene record". Inline recording
+  and time only setup and queuing. Recording is in "scene record (opaque)", "scene record (zone)" (the wait when
+  queued work is flushed before the zone's and the decals' own steps) and "scene record"; the zone's depth pre-pass is "zone depth queued" (or
+  "zone depth draw" inline) and its light pass on the calling thread is "zone light record". Inline recording
   on Vulkan and Metal shows "... draw".
 - The table is rebuilt twice a second (`app::kSectionsRefresh`) and on a filter change, drawing only rows in view: rebuilding every frame cost the time it measured.
 - Sections nest: "Lua UI frame" holds every "Lua window ..." row.

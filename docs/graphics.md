@@ -1190,6 +1190,19 @@ warning in the log; the `scene:` line says ", calm distance" where it runs.
 - **The post pass** is a build of its own that reads the history's picture. `zone.vert`, `zone.frag` and `post.frag`
   are built a second time with `HAILSTONE_FAR_STEADY` (`steady_*.spv`); the ordinary builds hold none of it. Switching
   SMAA makes the zone's pipelines again at the next frame.
+- **Skipping the near pixels:** the history pass leaves out pixels too near for it (`render/far_skip.h`). The pass has
+  the depth as a read-only attachment beside its shader's own reads, and draws with the depth test GREATER_OR_EQUAL at
+  the reverse-Z depth of 0.99 x `kFarStart` x the cosine at the screen's corners, nearer than any marked pixel. Its
+  target is cleared to 0 first. Where the history's alpha is 0, `steady_post.frag` takes the colour from the scene's
+  own texel (`kFarSkipped`): a skipped history texel is all 0, where without the skip it would hold the scene's colour
+  with alpha 0, and the scene has the same RGBA16F format. The distance blur's taps sample the history as before when
+  none of their four texels has alpha 0, sample the scene when all four have, and rebuild a mixed tap from the four
+  texels fetched one by one (the scene where the history's alpha is 0, clamped to the edge) with the sampler's
+  weights, rounded to 1/256 texel (`shaders/far_skip_tap.glsl`). It does not run while the zone's edge blur does
+  (`zone_effects.y`), as that reads the history's neighbours by plain sampling for every pixel, near ones too; then
+  the old path runs and the history keeps every pixel. The picture is virtually the same: a blur tap that falls half
+  on a skipped texel is filtered in the shader and can differ by a colour step, which SMAA can magnify on isolated
+  pixels.
 - **At rest** (`render::camera_rests`) the jitter stops after 8 frames, and the picture stands still. The history
   starts again after a camera cut, in a new zone, with new targets, after a frame without the pass and when a graphics
   setting changes.
@@ -2336,6 +2349,18 @@ Hailstone (not in the original): an actor none of whose particles could show emi
 The Actor Particle Density setting changes running emitters' counts in place, keeping their particles. Off stops them
 until turned on again, when they are made afresh.
 
+#### Particles: the floor
+
+Hailstone (not in the original: its particle step has no floor test): a particle of an actor emitter or a WLD cloud
+whose definition falls (`gravity > 0`) vanishes when its drawn lower edge passes the floor below its point, instead of
+sinking through it (`game::ParticleSystem`, `app::ActorEmitters::floor_at`). Spell particles, and anything without a
+floor, keep falling as before. Only a particle moving down is stopped: one born below the floor keeps falling, and
+one rising through it is not stopped. The floor is the zone collision's `floor_below`, which ignores passable and transparent
+triangles (water, glass, effects); lifts and boats are not part of it. A particle keeps the floor it was born over,
+unless its emitter follows its attachment and then it follows the floor of the moment. The floor is asked at most once
+per visible emitter with falling particles each frame, on the main thread, and the answer is cached per attachment
+until its point moves more than a unit across or half a unit up or down.
+
 #### Particles: spell stages and range
 
 A spell's stages play for every caster, players and NPCs alike: the cast stage on OP_BeginCast, the impact stage when
@@ -2619,7 +2644,10 @@ keeps bare). Lines are read in order; the first matching ground line wins.
   stay bare.
 - `max_slope` (degrees; the Slope Limit option above 45 takes its place); `scale <min> <max>` (scattered plants' sizes); `lawn_height <min> <max>` (lawn blades, 1.8
   to 3 units by default; the grasslands' grow 2.4 to 4).
-- `include <name>`: another file's lines in place. A zone file puts its exceptions first, then `include default`;
+- `fireflies <swarms> [<rrggbb>]`, `wisps <swarms> [<rrggbb>]`: what gathers over the grass at night ("Fireflies and
+  wisps"): how many swarms on 128 x 128 units of grass, on average (0 to 16, 0 by default), and their colour. The last
+  line of each counts, so a zone's own goes after its include.
+- `include <name>`: another file's lines in place. A zone file puts its `ground` exceptions first, then `include default`;
   East Commonlands adds desert plants from `commonlands.eqg` on its sand that way. Includes nest four deep at most,
   and one file's reading takes 64 at most, nested ones counted.
 
@@ -2775,7 +2803,12 @@ No lawn change happens at a line as the camera moves (`render::kLawnLods`, `lawn
   These distances, the steps below and the slopes' and filling layers' fade count from the player's
   feet (`FloraSelection::set_player`; from the camera outside the game): zooming out changes nothing round the player.
   Counting them from the camera less its zoom kept the grass whole round the camera too, and cost power even in first
-  person, where the height of the eyes counted (taken out 2026-12-26). **Close Grass Distance** is the 40 and **Far Start Distance** the 90, and the 250 stretches with that. **Far End Distance** is how far the grass is drawn at all, not how thick.
+  person, where the height of the eyes counted (taken out 2026-12-26).
+- The shader reads the three blade counts one by one (`lawn_standing` in `shaders/lawn_shape.glsl`). Read together as
+  `pc.counts.xyz` they left a bare circle round the player, as wide as Close Grass Distance, with Vulkan on Windows
+  (RX 7900 XT, 2026-12-28): the frame dump had the right counts going in, and pixels as if the first were 0. Linux
+  (RADV), Direct3D 12 and OpenGL drew the old form right. That it is the driver's fault is inferred, not proven.
+- **Close Grass Distance** is the 40 and **Far Start Distance** the 90, and the 250 stretches with that. **Far End Distance** is how far the grass is drawn at all, not how thick.
 - The patches are drawn in nine steps by distance (`render::kLawnSteps`: ends at 40, 52, 64, 76, 90, 130, 180 and
   250 units, and beyond). A step draws only the tufts that can stand at its near end (`lawn_step_blades`), so far less
   vertex work goes to tufts that have already shrunk away. Under classic lighting with Vulkan the shader does not have
@@ -2868,6 +2901,9 @@ patch, the renderer tests its bounds against the view. The bounds allow for the 
 roots, the widest blades and their full bend in the wind or under a foot. Patches entirely outside the view use
 no draw instances.
 
+A grown tile whose lawn can draw nothing in view is skipped in one step on the CPU (`render::lawn_tile_bounds`); with
+the performance window open, every patch is still tested so its off-screen counts stay complete.
+
 A damaged mesh is bounded:
 
 - A triangle with a non-finite vertex or one over 100,000 units out neither grows plants nor covers any.
@@ -2882,6 +2918,51 @@ Plants are looks only: collision, line of sight, the navigation mesh and picking
 `tools/florascan GAME_DIR flora ZONE...` lists per zone the rules it takes and the plants on each ground texture: the
 way to check a rules change over every zone. `--masks DIR` writes each texture with what `+green` turns down darkened;
 `--sample N` writes some plants' feet for the viewer's `--pos`.
+
+## Fireflies and wisps
+
+Hailstone's own, in the modern lighting alone: on clear nights outdoors, fireflies and will-o-wisps gather in small groups
+over the grass. They are looks only.
+
+**Where** (`assets/night_swarms.h`). A zone's rules file says how many swarms its grass has ("Zone flora: rules files").
+The ground is cut into squares, sized so that one swarm in every other square is the rules' number. A swarm's spot is
+somewhere in the middle three fifths of its square (`kNightSwarmStray`), so swarms stand apart and not in clumps, and it
+hangs over the plant nearest that spot, within 8 units. So a swarm is always over grass, never over a path's frayed edge
+(`kNightSwarmCover`), and is in the same place at every visit. The shipped rules give a zone one kind or the other: wisps
+alone in the swamps, Kithicor, Nektulos, Luclin and the Plane of Growth, fireflies elsewhere. The swarms are placed as a tile grows,
+on the growth thread. A zone with flora of its own (an EQG zone) takes the two lines of its rules file, or
+`default.txt`'s, and nothing else from it; its tiles are placed as they first come near.
+
+**When** (`render::night_life_strength`). From a little after sunset to a little before sunrise, not in rain or a storm,
+over lying snow, with the camera under water or with the grass off. Each swarm also comes and goes over three to seven
+minutes, about three fifths of the time there (`night_swarm_presence`).
+
+**How they move** (`render/night_life.h`). Everything follows from the swarm's seed and the clock, and nothing is
+simulated or kept.
+
+- Fireflies: 10 to 24 a swarm within some 9 units, most among the tips of the blades. Each flashes on its own turn of 2.4
+  to 5 seconds, dark for half of it. They show whole to 90 units from the player and are gone at 150, so
+  zooming out or the isometric view leaves those round the character.
+- Wisps: 3 to 6, larger and pale blue, a core in a faint halo, drifting together. They pulse and never go dark. Whole
+  to 170 units, gone at 260.
+
+**How they are drawn.** Each glow is a quad in the modern particle stream, the soft round dot of the air's motes
+(`kParticleMoteBit`), additive and bright enough to bloom. There is no shader or pipeline of their own, so Vulkan, Metal, Direct3D 12 and
+OpenGL draw the same ones. The blades hide them by depth. Their layer is apart from the zone's particles
+(`app/night_life.h`), as a zone without torches has no renderer for those. A renderer module without
+`rhi::kDrawsParticles` draws none. A glow is never drawn narrower than `kNightGlowPixels` (4), and is dimmed by as much as
+it was widened: narrower, it would flicker between pixels.
+
+**Their light** (`render::night_lights`). The four nearest swarms within 90 units of the player light the ground, the grass and the
+characters faintly, 18 units round (a wisps' group 24), without shadows. Each is as strong as it is ahead of the
+fifth, so none jumps as another takes its place. They take four of the scene's dynamic lights, and Dynamic Lights off at the
+zone-in leaves them out.
+
+**Fireflies and Wisps** (`display.night_life`, 0 to 200 %) scales both how many swarms there are and how many are in each,
+so 200 % is some four times the glows; 0 none. Swarms are placed for 200 % as the grass grows, each with the amount it shows
+from (`NightSwarm::from`), so moving the slider only adds swarms or takes them away, and those that stay keep their places.
+
+The colours, sizes and times are choices, not yet judged in play. The standalone zone viewer draws none.
 
 ## Spell bolts and comets
 
@@ -4736,7 +4817,7 @@ drawn. The cover and water maps take their whole layers.
 
 Horizon AO uses the same packed output and half-size filter as spiral AO. Its horizon search samples full-resolution depth directly, so it skips the depth mip pass. Its visibility goes through the same bounce and darkness (`ao_tone_horizon`, 1.3) without the old gain of three (it multiplied by the intensity times 0.25), which turned ordinary corners black: at a corner of floor and tall wall the calculated visibility at 0.1, 0.5, 1 and 2 units from the wall is 0.51, 0.62, 0.77 and 0.96, where it was 0.15, 0.37, 0.52 and 0.94. Its solid falloff starts at half of the squared radius instead of a fifth (the grass falloff stays at a fifth). Temporal upscaling applies AO before indirect light and keeps reactive edge dilation independent of AO resolution.
 
-**Ground shade** (`shaders/ground_shade.vert`, `ground_shade.frag`, `ground_shade.glsl`, `render/ground_shade*`): with
+**Ground shade** (`shaders/ground_shade.vert`, `ground_shade.frag`, `ground_shade.glsl`, `ground_shade_hull.glsl`, `render/ground_shade*`): with
 AO on, Vulkan and Metal draw a soft shade on the ground under characters. They draw into a map the size of the AO
 image. The AO pass reads the map at binding 2 and multiplies it into the term. The model is two spheres in the body over level
 ground, sized from the body's rest box and posture: it reaches four sphere radii from the feet, fading from 60 % of that
@@ -4744,6 +4825,9 @@ reach, and lies only on surfaces near the feet's height. Its strength is fixed a
 not apply to it, so characters also stand on the ground indoors and up close. At most the 128 nearest shades in view are
 drawn, fading out from 120 to 150 units. There is none for the dead or for riders (their mount has one). It is drawn
 only when AO is on and at least one shade is in view; without its shader files a log line says so and no shade is drawn.
+Each shade is drawn over the octagonal prism its reach lies in (`shaders/ground_shade_hull.glsl`): 84 corners, 16 side
+triangles and two caps of six. Every face of the prism lies half an AO texel, taken at its far end, beyond what the shade
+can reach. Only the faces seen from inside are drawn, so a shade covers each pixel once, also with the eye inside the prism.
 
 **Other renderers and limits.** Direct3D 12 and OpenGL apply the same share from the scene's alpha (all of this except
 the ground shade). OpenGL with MSAA uses the colour's alpha as coverage (`kAlphaToCoverage`): there an opaque pixel
@@ -4754,9 +4838,9 @@ coverage, just like rings drawn as decals. Most additive
 particles do not hide the AO behind them: the modern ones use one premultiplied pipeline with alpha 0, which cannot
 lower the share (with SMAA's calm distance on, they lower it by 1/300, to take its mark). A character just outside the
 picture still shades the ground in it, as far as its shade reaches. Cost (3840 x 2053, Radeon RX 7900 GRE, the Bazaar
-with 60 characters near, half-size AO, zone viewer, mean of two runs, Dec 2026): 2.57 ms of GPU time a frame against
-2.32 before. The ground shade takes 0.11 of it, the share 0.09 in the characters' pass and 0.03 in the zone's, the AO
-pass 0.03. With the AO off the share is still worked out: 0.09 ms (one run each).
+with 60 characters near, half-size AO, zone viewer, mean of two runs, Dec 2026; before the prism): 2.57 ms of GPU
+time a frame against 2.32 before. The ground shade takes 0.11 of it, the share 0.09 in the characters' pass and 0.03
+in the zone's, the AO pass 0.03. With the AO off the share is still worked out: 0.09 ms (one run each).
 
 **Depth mips** (`shaders/ao_depth_mips.glsl`, after McGuire, Mara and Luebke, "Scalable Ambient Obscurance", HPG
 2012): at high resolutions the samples of neighbouring pixels land far apart in the full-size depth and nearly every
@@ -5835,6 +5919,35 @@ the 30 that have trees). A tree comes out the same on every build (its seed is i
 
 Seen in the zone viewer, not in a live session. Open: leaves thin out in the smaller mips of a cut-out.
 
+## Camera obstruction fading
+
+In Modern, open Options > Graphics & Display > Camera Obstruction Fading. In Gamepad, open Options > Camera.
+These are Hailstone presentation settings. In third person the view fades the player's own body when the
+camera gets too close, and separate pieces of equipment when they get between the camera
+and the player's head or upper body. A sword, shield or separately attached helmet can fade on its own.
+Armour built into the character mesh stays with the body. First person already hides the view actor.
+It checks a short distance ahead for opted-in allies and companions. Isometric, character previews and
+remote views keep their own visibility rules.
+
+| Setting in hailstone.ini | Default | What it changes |
+|---|---|---|
+| `camera.fade_enabled` | on | Enable camera obstruction fading |
+| `camera.fade_equipment` | on | Separate primary, secondary and head attachments, including their effects |
+| `camera.fade_self` | on | Your body and what it wears when the camera is close |
+| `camera.fade_allies` | off | Players on your group or raid roster |
+| `camera.fade_pets` | off | Your pets, group or raid members' pets and identified allied mercenaries |
+| `camera.fade_minimum` | 15 | Minimum opacity in percent (5 to 80). Your body keeps 5 points more, allies and pets 10 more. |
+
+Mounts and the current target stay solid. Unidentified NPCs, duel opponents and PvP players stay solid too. The two
+optional ally settings do nothing under PvP server rules or while you are flagged for PvP. A faded ally
+can still take a click. The camera never changes targeting, line of sight, spell visibility or collision.
+
+`app::camera_obstruction` uses the final camera after collision and the last drawn poses. It clips narrow
+segments against oriented body bounds and the rest boxes of attachments in the moving bones' frames.
+The bounds approximate a silhouette, so gaps between limbs and an item's own animation can differ from
+the test. No mesh is skinned for camera rays. Fading takes 0.15 seconds and returning takes 0.30 seconds.
+The renderer applies the opacity to the main view, leaving the seat pose, shadow and reflection intact.
+
 ## The isometric camera's cut
 
 In the isometric camera (`docs/isometric.md`), `zone.frag`, `object.frag` and `flora.frag` drop the pixels of what
@@ -5924,6 +6037,10 @@ bubbles cast longest ago first, so in a crowd each keeps its turn while the came
 
 #### Name plates: position
 
+Standard names appear within 250 units of the camera. The Nameplate Manager can set a shorter range for custom
+plates. Your current target's plate ignores both distances while its head is on screen. The usual visibility and
+occlusion rules still apply.
+
 The plate's bottom edge sits 1.5 units above the model's top. A larger name or more lines grow upward.
 The top normally comes from the rest pose. For classic models whose entire body stands above that pose,
 such as Drixies, the client uses the top of the first standing frame (`P01`, falling back to `O01`).
@@ -5947,7 +6064,7 @@ Set the text style in Modern under **EQ → UI Managers → Nameplate Manager �
 | `plate_font_size` | `display.plate_font_size` | 15 | Points at 100 % UI scale, 8 to 48. |
 | `plate_font_bold` | `display.plate_font_bold` | 0 | The face's bold file; a face with none is struck twice, a pixel apart. |
 | `plate_edge` | `display.plate_edge` | 0 | 0 drop shadow one pixel down and right, 1 dark outline all round, 2 none. |
-| `plate_far_scale` | `display.plate_far_scale` | 100 | A name's size at the plates' range (250 units), in %, 25 to 100. |
+| `plate_far_scale` | `display.plate_far_scale` | 100 | A name's size at 250 units and beyond, in %, 25 to 100. |
 | `plate_tag_scale` | `display.plate_tag_scale` | 100 | The lines under the name (a guild, an NPC's owner line) in % of the name's size, 50 to 100. |
 | `plate_full_names` | `display.plate_full_names` | 0 | Widen built-in custom nameplates to display the complete name and its guild or owner line. |
 
@@ -6148,6 +6265,7 @@ labels.
 | `display.max_fps` | -1, 0, 10 .. 1000 | 0 | frame cap; 0 none, -1 Auto (note 3) |
 | `display.background_fps` | -1, 0, 1 .. 1000 | 30 | frame cap while another window has the focus (note 4) |
 | `display.flora_distance` | units, 400 .. 2400 | 400 | how far the plants but the lawn are drawn (Radial flora) |
+| `display.night_life` | percent, 0 .. 200 | 100 | how many groups of fireflies and wisps gather over the grass at night, and how many are in each (Fireflies and Wisps); 0 none; modern only |
 | `display.grass_density` | percent, 25 .. 300 | 114 | how thick Hailstone's lawn grows near the player (`render::lawn_lod_blades`) |
 | `display.grass_density_far` | percent, 0 .. 300 | 87 | how thick it is where it has thinned out (Far Grass Density) |
 | `display.grass_full_distance` | units, 40 .. 200 | 40 | how far the lawn stands whole before it thins (`FloraSelection::set_full_distance`) |

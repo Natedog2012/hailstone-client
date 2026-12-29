@@ -2,9 +2,11 @@
 // frame settings (window mode, resolution, vertical sync, frame caps, field of view, UI scale).
 
 #include "app/client_app_internal.h"
+#include "app/chat_speech_routing.h"
 #include "ui/text_floor.h"
 #include <algorithm>
 #include <limits>
+#include "app/camera_fade_options.h"
 #include "app/connection_settings.h"
 #include "app/fast_camp_option.h"
 #include "app/qol_policy.h"
@@ -599,7 +601,13 @@ bool ClientApp::restart_client() {
 }
 
 std::vector<std::string> ClientApp::option_choices(std::string_view name) const {
+    if (name == "speech_voice") {
+        speech_output_.start();
+        return speech_output_.voices();
+    }
+    if (name.starts_with("speech_")) return chat_speech_.choices(name);
     std::vector<std::string> out;
+    if (name == "cursor_hotkey") return {game::cursor_hotkey_label(accessibility_.cursor_hotkey)};
     if (name == "box_attachable") return ui::box_attachable_names(box_launch_view_);
     if (name == "renderer")
         for (const auto& entry : choice_.menu()) out.emplace_back(entry.label);
@@ -685,6 +693,9 @@ int ClientApp::shared_cache_disk_mib() const {
 }
 
 std::optional<int> ClientApp::option_value(std::string_view o) const {
+    if (o == "speech_voice") return speech_output_.discovering() ? -2 : chat_speech_.voice_index(speech_output_.voices());
+    if (o.starts_with("speech_")) return chat_speech_.option(o);
+    if (o == "cursor_hotkey_capture") return cursor_hotkey_.capture_status();
     // Hailstone: the boxes this window can attach to now (their names the choices; set: attach to that one). A shown
     // box's group and raid windows are the box's, so they read and set it through the display's options.
     if (o == "box_attachable") {
@@ -713,6 +724,7 @@ std::optional<int> ClientApp::option_value(std::string_view o) const {
     if (auto d = display_option(o)) return d;
     if (auto v = video_option(o)) return v;
     if (auto i = iso_option(o)) return i;
+    if (auto value = camera_fade_option(camera_fade_settings_, o)) return value;
     // Hailstone: the shared asset cache (app/shared_memory_options.h), hailstone.ini's, and what this run started with.
     if (auto v = app::shared_memory_option(config_, o)) return v;
     if (o == "shared_memory_now") return shared_cache_started_mib_ > 0 ? 1 : 0;
@@ -897,7 +909,30 @@ std::optional<int> ClientApp::option_value(std::string_view o) const {
     return std::nullopt;
 }
 
+void ClientApp::save_chat_speech() {
+    chat_speech_.store(config_);
+    save_config_soon();
+}
+
+void ClientApp::speak_chat(std::string text) {
+    const int voice = chat_speech_.voice_index(speech_output_.voices());
+    speech_output_.speak(std::move(text), voice, chat_speech_.speed, chat_speech_.volume);
+}
+
 void ClientApp::set_option_value(std::string_view o, int v) {
+    if (o.starts_with("speech_")) {
+        if (o == "speech_test" || o == "speech_stop") {
+            speech_output_.stop();
+            if (o == "speech_test" && v) speak_chat("Chat text-to-speech is ready.");
+            return;
+        }
+        if (set_chat_speech_option(chat_speech_, speech_output_, o, v)) save_chat_speech();
+        return;
+    }
+    if (o == "cursor_hotkey_capture") {
+        cursor_hotkey_.request_capture(accessibility_.find_cursor ? v : 0);
+        return;
+    }
     if (o == "box_attachable") {
         // Attach to launch row v, when it can be attached to now (checked again here: a box's list may be a little
         // late), as the Box Set window's Attach: run at the next update_box_launch, never inside the call that asked.
@@ -945,6 +980,10 @@ void ClientApp::set_option_value(std::string_view o, int v) {
         return;
     }
     if (set_display_option(o, v) || set_video_option(o, v) || set_iso_option(o, v)) return;
+    if (set_camera_fade_option(camera_fade_settings_, config_, o, v)) {
+        save_config_soon();
+        return;
+    }
     if (app::set_shared_memory_option(config_, o, v)) { // at the next start
         save_config_soon();
         return;
@@ -1105,6 +1144,7 @@ void ClientApp::set_option_value(std::string_view o, int v) {
         return;
     }
     if (game::set_accessibility_option(accessibility_, o, v)) {
+        if (!accessibility_.find_cursor || o == "cursor_hotkey") cursor_hotkey_.request_capture(0);
         game::store_accessibility(accessibility_, config_);
         save_config_soon();
         apply_accessibility();
@@ -1361,6 +1401,7 @@ void ClientApp::apply_settings() {
     if (show_names_ < 0 || show_names_ > 6) show_names_ = 4;
     spell_effects_ = config_.get_bool("display.spell_effects", true);
     grass_ = config_.get_bool("display.grass", true);
+    night_life_amount_ = std::clamp(config_.get_int("display.night_life", 100), 0, render::kMaxNightLife);
     flora_reach_ = std::clamp(static_cast<float>(config_.get_int("display.flora_distance", static_cast<int>(render::kFloraReach))),
                               render::kFloraReach, render::kMaxFloraReach);
     // What is not saved is the Default preset's (app/grass_tweaks.h), but for a Low or Medium computer's own.
@@ -1444,6 +1485,9 @@ void ClientApp::apply_settings() {
     apply_plate_font();
     accessibility_ = game::load_accessibility(config_);
     apply_accessibility();
+    speech_output_.stop();
+    chat_speech_.load(config_);
+    if (chat_speech_.enabled) speech_output_.start();
     actor_clip_plane_ = std::max(config_.get_int("display.actor_clip_plane", game::kDefaultActorClipPlane), 0);
     mouse_invert_y_ = config_.get_bool("mouse.invert_y", false);
     mouse_wheel_zoom_ = config_.get_bool("mouse.wheel_zoom", true);
@@ -1451,6 +1495,7 @@ void ClientApp::apply_settings() {
         std::clamp(config_.get_int("display.max_camera_distance", static_cast<int>(kMaxCameraDistance)),
                    kMinCameraZoomSetting, kMaxCameraZoomSetting));
     camera_distance_ = std::min(camera_distance_, max_camera_distance_);
+    camera_fade_settings_ = load_camera_fade_settings(config_);
     load_iso_settings(); // the isometric camera's (game/iso_camera.h; /camera, Options)
     mouse_sensitivity_ = std::clamp(config_.get_int("mouse.sensitivity", 10), 0, 20);
     {

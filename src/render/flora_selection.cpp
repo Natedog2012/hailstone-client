@@ -147,16 +147,20 @@ void FloraSelection::grow_tiles(const glm::vec3& camera, float reach) {
         CoverTest extra = cover_ ? cover_(lo - assets::kFloraCoverMargin, hi + assets::kFloraCoverMargin)
                                  : CoverTest{};
         const bool compact = from_player(tile) > compact_at;
-        return [grower = flora.grower, tile, extra = std::move(extra), distant = distant_, compact] {
-            return grow_tile(*grower, tile, extra, distant, compact);
+        return [grower = flora.grower, tile, extra = std::move(extra), distant = distant_, compact,
+                night = flora.night, lo] {
+            return grow_tile(*grower, tile, extra, distant, compact, night, lo);
         };
     });
 }
 
 FloraSelection::Grown FloraSelection::grow_tile(const assets::ZoneFloraGrower& grower, std::uint32_t t,
-                                                const CoverTest& extra, bool distant, bool compact) {
+                                                const CoverTest& extra, bool distant, bool compact,
+                                                const assets::NightLifeRules& night, glm::vec2 corner) {
     Grown g;
     grower.grow(t, g.plants, nullptr, extra, distant);
+    // Before a far tile lets go of its fine patches, so its swarms do not move as the player comes near.
+    assets::place_night_swarms(g.plants, corner, assets::kZoneFloraTile, night, g.swarms);
     // The lawn first, by the coarsest stride that keeps each patch; the order within each part kept.
     auto lawn_at = [](std::uint32_t at_least) {
         return [at_least](const assets::FloraInstance& p) {
@@ -176,7 +180,34 @@ FloraSelection::Grown FloraSelection::grow_tile(const assets::ZoneFloraGrower& g
         g.plants.shrink_to_fit();
         g.lawn_end[2] = g.lawn_end[3] = g.lawn_end[1];
     }
+    g.lawn = lawn_tile_reach(std::span<const assets::FloraInstance>(g.plants).first(g.lawn_end[3]));
     return g;
+}
+
+void FloraSelection::night_swarms(const glm::vec3& at, float reach, std::vector<assets::NightSwarm>& out) {
+    const auto& flora = zone_.flora;
+    if (flora.night.empty()) return;
+    const glm::vec2 c(at);
+    const auto near = [&](std::uint32_t t) {
+        const glm::vec2 lo = flora.tiles[t].min;
+        const glm::vec2 off = glm::clamp(c, lo, lo + glm::vec2(flora.tile_size)) - c;
+        return glm::dot(off, off) <= reach * reach;
+    };
+    if (flora.grower) {
+        for (const auto& [t, grown] : growth_.grown())
+            if (!grown.swarms.empty() && near(t)) out.insert(out.end(), grown.swarms.begin(), grown.swarms.end());
+        return;
+    }
+    for (std::uint32_t t = 0; t < flora.tiles.size(); ++t) {
+        if (!near(t)) continue;
+        const auto [it, fresh] = own_swarms_.try_emplace(t);
+        if (fresh) {
+            const auto& tile = flora.tiles[t];
+            assets::place_night_swarms(std::span(flora.instances).subspan(tile.first, tile.count), tile.min,
+                                       flora.tile_size, flora.night, it->second);
+        }
+        out.insert(out.end(), it->second.begin(), it->second.end());
+    }
 }
 
 void FloraSelection::regrow(glm::vec2 lo, glm::vec2 hi) {
@@ -241,6 +272,16 @@ FloraSelection::Selected FloraSelection::select(const glm::mat4& view_proj, cons
             skip_from = stride >= 8 ? ends[0] : stride >= 4 ? ends[1] : stride >= 2 ? ends[2] : ends[3];
             skip_to = ends[3];
             omitted = it->second.omitted;
+            // No lawn drawn, or a tile whose box lies wholly outside the view: skip all its grass in one step and go
+            // straight on to the pictured plants. With counting on (the performance window) every patch is still
+            // walked, so its off-screen squares are counted.
+            if (!lawn) {
+                skip_from = 0;
+            } else if (!counting_ && it->second.lawn.any) {
+                const Box box = lawn_tile_bounds(it->second.lawn, from_, tuning_.wide_at, widest_blade,
+                                                 std::max(length_.x, length_.y));
+                if (!box_in_frustum(frustum, box)) skip_from = 0;
+            }
         } else {
             plants = std::span<const assets::FloraInstance>(flora.instances).subspan(tile.first, tile.count);
         }

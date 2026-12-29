@@ -14,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include "app/camera_fade_options.h"
 #include "app/group_indicator_options.h"
 #include "app/ui_refresh_option.h"
 #include "core/atomic_file.h"
@@ -105,6 +106,55 @@ TEST_CASE("Settings files: the UI refresh rate defaults to 30 and is shared acro
     }
     reloaded.set("ui.refresh_fps", "invalid");
     CHECK(refresh_rate(reloaded) == 30);
+}
+
+TEST_CASE("Settings files: camera fading defaults, bounds and per-character options") {
+    test::ScratchDir tmp("camera_fading");
+    const auto shared = tmp.path() / "hailstone.ini";
+    const auto first = tmp.path() / "first" / "hailstone.ini";
+    Config config;
+    config.set_int("display.max_camera_distance", 60);
+    REQUIRE(config.save(shared));
+    REQUIRE(config.attach_character(first));
+    auto fade = app::load_camera_fade_settings(config);
+    CHECK(fade.enabled);
+    CHECK(fade.equipment);
+    CHECK(fade.self);
+    CHECK_FALSE(fade.allies);
+    CHECK_FALSE(fade.pets);
+    CHECK(fade.minimum == 15);
+    CHECK_FALSE(app::camera_fade_option(fade, "camera_fade_unknown"));
+    CHECK_FALSE(app::set_camera_fade_option(fade, config, "camera_fade_unknown", 1));
+    for (const auto& item : app::kCameraFadeSwitches) {
+        CAPTURE(item.option);
+        const int value = fade.*item.field ? 0 : 1;
+        CHECK(app::set_camera_fade_option(fade, config, item.option, value));
+        CHECK(app::camera_fade_option(fade, item.option) == value);
+        CHECK(config.get_int(item.key, -1) == value);
+    }
+    CHECK(app::set_camera_fade_option(fade, config, "camera_fade_minimum", 0));
+    CHECK(app::camera_fade_option(fade, "camera_fade_minimum") == 5);
+    CHECK(app::set_camera_fade_option(fade, config, "camera_fade_minimum", 99));
+    CHECK(config.get_int("camera.fade_minimum", -1) == 80);
+    REQUIRE(config.save(shared));
+
+    Config reloaded;
+    REQUIRE(reloaded.load(shared));
+    REQUIRE(reloaded.attach_character(tmp.path() / "second" / "hailstone.ini"));
+    CHECK(app::load_camera_fade_settings(reloaded).enabled);
+    CHECK(app::load_camera_fade_settings(reloaded).minimum == 15);
+    REQUIRE(reloaded.attach_character(first));
+    const auto saved = app::load_camera_fade_settings(reloaded);
+    CHECK_FALSE(saved.enabled);
+    CHECK_FALSE(saved.equipment);
+    CHECK_FALSE(saved.self);
+    CHECK(saved.allies);
+    CHECK(saved.pets);
+    CHECK(saved.minimum == 80);
+    reloaded.set_int("camera.fade_minimum", -4);
+    CHECK(app::load_camera_fade_settings(reloaded).minimum == 5);
+    reloaded.set("camera.fade_minimum", "invalid");
+    CHECK(app::load_camera_fade_settings(reloaded).minimum == 15);
 }
 
 TEST_CASE("Settings files: written whole, through a temporary file") {

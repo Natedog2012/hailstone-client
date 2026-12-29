@@ -163,6 +163,12 @@ class OptionsWindow : public StockWindow {
 public:
     OptionsWindow() : StockWindow("OptionsWindow", false) {}
 
+    void set_shown(UiHost& host, bool show) override {
+        if (!show && host.actions && game::is_ping_command(host.actions->key_capture().first))
+            host.actions->cancel_key_capture();
+        StockWindow::set_shown(host, show);
+    }
+
     void child(UiHost&, std::string_view id, Child& out) override {
         if (id == "UserColorChange") out.enabled = color_row_ >= 0; // SyncColorPage
     }
@@ -315,13 +321,17 @@ public:
             }
             return &chat_list_;
         }
-        if (id != "OKP_KeyboardAssignmentList" || !host.actions || !host.conn) return nullptr;
+        // A second view of the same bindings lets Pings edit them without changing the Controls filter.
+        const bool pings = id == "PingAssignmentList";
+        if ((!pings && id != "OKP_KeyboardAssignmentList") || !host.actions || !host.conn) return nullptr;
         std::uint32_t mask = key_filter_ >= 0 && key_filter_ < 18 ? 1u << key_filter_ : 0x7ffffu;
-        keys_ = {};
-        keys_.columns = 3;
-        keys_.labels = {"Command", "Keypress", "Alternate"};
-        keys_.widths = {180, 75, 75};
-        commands_.clear();
+        auto& keys = pings ? pings_ : keys_;
+        auto& commands = pings ? ping_commands_ : commands_;
+        keys = {};
+        keys.columns = 3;
+        keys.labels = {"Command", "Keypress", "Alternate"};
+        keys.widths = {180, 75, 75};
+        commands.clear();
         auto capture = host.actions->key_capture();
         const auto& km = host.actions->keymap();
         // Hailstone: a key bound to more than one command shows red in every row that has it (a press runs them all).
@@ -331,10 +341,10 @@ public:
             return kSharedKey;
         };
         for (int cmd : game::listed_commands()) {
-            if ((game::command_category(cmd) & mask) == 0) continue;
+            if (pings ? !game::is_ping_command(cmd) : (game::command_category(cmd) & mask) == 0) continue;
             std::uint32_t label = game::command_label_eqstr(cmd);
             ListRow r;
-            r.texts = {label ? host.conn->strings().format(label, {}) : std::string(game::command_name(cmd)),
+            r.texts = {label ? host.conn->strings().format(label, {}) : std::string(game::command_label_fallback(cmd)),
                        game::key_text(km.binding(cmd, 0)), game::key_text(km.binding(cmd, 1))};
             r.cell_colors = {std::nullopt, shared_color(km.binding(cmd, 0)), shared_color(km.binding(cmd, 1))};
             if (capture.first == cmd) {
@@ -342,11 +352,11 @@ public:
                 r.texts[c] = host.conn->strings().format(6598, {});
                 r.cell_colors[c] = std::nullopt;
             }
-            if (cmd == selected_cmd_) keys_.selected = static_cast<int>(keys_.rows.size());
-            commands_.push_back(cmd);
-            keys_.rows.push_back(std::move(r));
+            if (cmd == selected_cmd_) keys.selected = static_cast<int>(keys.rows.size());
+            commands.push_back(cmd);
+            keys.rows.push_back(std::move(r));
         }
-        return &keys_;
+        return &keys;
     }
     bool list_click(UiHost& host, std::string_view id, int row, bool right, int column) override {
         if (id == "ColorChooseList") {
@@ -360,12 +370,15 @@ public:
                                : -1;
             return true;
         }
-        if (id != "OKP_KeyboardAssignmentList" || !host.actions) return false;
-        if (row < 0 || row >= static_cast<int>(commands_.size())) return true;
-        selected_cmd_ = commands_[static_cast<std::size_t>(row)];
+        const bool pings = id == "PingAssignmentList";
+        if ((!pings && id != "OKP_KeyboardAssignmentList") || !host.actions) return false;
+        const auto& commands = pings ? ping_commands_ : commands_;
+        if (row < 0 || row >= static_cast<int>(commands.size())) return true;
+        selected_cmd_ = commands[static_cast<std::size_t>(row)];
         host.actions->cancel_key_capture(); // KeyboardPageCancelKeypressAssignment
-        // A command above 0x1cf cannot be bound here (sub_0070abc0 cancels).
-        if (!right && column > 0 && selected_cmd_ <= 0x1cf) host.actions->capture_key(selected_cmd_, column - 1, true);
+        // sub_0070abc0 cancels above 0x1cf. The client's own ping commands live outside the original table.
+        if (!right && column > 0 && (selected_cmd_ <= 0x1cf || game::is_ping_command(selected_cmd_)))
+            host.actions->capture_key(selected_cmd_, column - 1, true);
         return true;
     }
 
@@ -427,8 +440,8 @@ private:
     int key_filter_ = 0; // InitKeyboardPage: SetChoice(0)
     int selected_cmd_ = -1;
     ComboData filter_;
-    ListData keys_;
-    std::vector<int> commands_;
+    ListData keys_, pings_;
+    std::vector<int> commands_, ping_commands_;
 };
 
 // CBlockedBuffWnd / CBlockedPetBuffWnd (not decoded; this follows their XML over EQEmu's blocked buffs,
@@ -1139,7 +1152,7 @@ int HotbarBindings(lua_State* L) {
         if (hot >= 0 && hot < game::kHotBars * game::kHotButtons)
             label = "Hotbar " + std::to_string(hot / game::kHotButtons + 1) + ", button " + std::to_string(hot % game::kHotButtons + 1);
         else if (host.conn && id) label = host.conn->strings().format(id, {});
-        if (label.empty()) label = game::command_name(command);
+        if (label.empty()) label = game::command_label_fallback(command);
         record::element(L, row, 3);
         record::text(L, "label", label);
         lua_pushinteger(L, command); lua_setfield(L, -2, "command");

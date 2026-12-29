@@ -354,6 +354,7 @@ int run_scene_viewer(const render::SceneApi& pipeline, Options& opts, std::uniqu
     }
     if (opts.yaw_deg) camera.yaw = glm::radians(*opts.yaw_deg);
     if (opts.pitch_deg) camera.pitch = glm::radians(*opts.pitch_deg);
+    if (opts.fov_deg) camera.fov_units = viewer_fov_units(*opts.fov_deg);
     // --crowd: NPCs in front of the camera, drawn as the client draws its spawns. The modern lighting's frame
     // alone has the client's shadows and lighting calls to draw them with.
     std::unique_ptr<SceneCrowd> crowd;

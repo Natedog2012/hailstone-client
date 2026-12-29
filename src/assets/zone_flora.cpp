@@ -4,6 +4,7 @@
 #include <array>
 #include <atomic>
 #include <bit>
+#include <charconv>
 #include <chrono>
 #include <cmath>
 #include <fstream>
@@ -447,6 +448,22 @@ void parse_into(ZoneFloraRules& rules, std::string_view text, std::vector<std::s
             if (!number(w[1], a) || !number(w[2], b) || a <= 0.0f || b < a) { fail("lawn_height: needs 0 < min <= max"); continue; }
             rules.lawn_min = std::min(a, 50.0f);
             rules.lawn_max = std::min(b, 50.0f);
+        } else if ((iequals(w[0], "fireflies") || iequals(w[0], "wisps")) && (w.size() == 2 || w.size() == 3)) {
+            const bool wisps = iequals(w[0], "wisps");
+            float v = 0.0f;
+            if (!number(w[1], v) || v < 0.0f) { fail("fireflies, wisps: not a number >= 0"); continue; }
+            if (w.size() == 3) {
+                std::uint32_t rgb = 0;
+                const std::string_view hex = w[2];
+                const auto r = std::from_chars(hex.data(), hex.data() + hex.size(), rgb, 16);
+                if (hex.size() != 6 || r.ec != std::errc() || r.ptr != hex.data() + hex.size()) {
+                    fail("fireflies, wisps: the colour is not rrggbb");
+                    continue;
+                }
+                (wisps ? rules.night.wisp_color : rules.night.firefly_color) =
+                    glm::vec3(rgb >> 16 & 0xffu, rgb >> 8 & 0xffu, rgb & 0xffu) / 255.0f;
+            }
+            (wisps ? rules.night.wisps : rules.night.fireflies) = std::min(v, kMaxNightSwarms);
         } else if (iequals(w[0], "ground") && w.size() >= 3) {
             ZoneFloraRules::Ground g;
             g.texture = std::string(w[1]);
@@ -1866,6 +1883,12 @@ std::optional<ZoneFloraRules> load_zone_flora_rules(const std::filesystem::path&
     return rules;
 }
 
+NightLifeRules load_night_life_rules(const std::filesystem::path& rules_dir, std::string_view zone, bool outdoor) {
+    if (!outdoor) return {};
+    const auto rules = load_zone_flora_rules(rules_dir, zone, outdoor);
+    return rules ? rules->night : NightLifeRules{};
+}
+
 bool flora_kind_matches(std::string_view kind, std::string_view definition) {
     if (kind.find('/') != std::string_view::npos) return iequals(kind, definition);
     const auto slash = definition.find('/');
@@ -1951,6 +1974,7 @@ std::optional<ZoneFlora> make_zone_flora(const GameDir& game, const Zone& zone, 
     flora.tile_size = kZoneFloraTile;
     for (const auto& corner : grower->tiles()) flora.tiles.push_back({corner, 0, 0});
     flora.donors = std::move(donor.archives);
+    if (outdoor) flora.night = rules->night;
     flora.grower = std::move(grower);
     return flora;
 }

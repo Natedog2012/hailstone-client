@@ -4,7 +4,7 @@
 // Hailstone's lawn (render/flora_renderer.h, assets/zone_flora.h): a patch per instance, its blades built here, no
 // texture. A patch's blades come in a fixed order, placed by a low-discrepancy sequence (R2) shifted per patch, so
 // any first few of them cover the square evenly: the draw (the push block's lod) takes the first lod.x, and with
-// distance the last of them shrink away one by one while the rest widen (lawn_blades), so no draw's switch shows.
+// distance the last of them shrink away one by one while the rest widen (lawn_standing), so no draw's switch shows.
 // Each nearby tuft has a curved central blade and two shorter shoots. They follow the patch's slope, sway
 // with the wind and bend away from whoever walks through them. Their height varies around the patch's own
 // (assets::lawn_height_noise). Modern lighting uses the same vertex light as flora.vert and the sun in lawn.frag.
@@ -75,14 +75,6 @@ float next(inout uint s) {
     return float(s & 0xffffu) / 65535.0;
 }
 
-// render/flora_rules.cpp lawn_blades, line for line: how many of a patch's blades stand at distance `d`, with `counts`
-// for its levels.
-float lawn_blades(float d, vec3 counts) {
-    if (!(d > pc.curve.x)) return counts.x;
-    if (d <= pc.curve.y) return mix(counts.x, counts.y, smoothstep(pc.curve.x, pc.curve.y, d));
-    if (d <= pc.curve.z) return mix(counts.y, counts.z, smoothstep(pc.curve.y, pc.curve.z, d));
-    return counts.z;
-}
 const vec3 kUsualBlades = vec3(49.0, 16.0, 9.0); // render::kLawnLods
 
 // Where a point of a blade is at `sec` seconds (the wind moves it): also its bend, rise and the way across it, for
@@ -217,7 +209,8 @@ void main() {
     // The lawn thins by the distance from the player, however far the camera is drawn back. The CPU's patch distance:
     // using individual roots here can leave a blade standing when the next draw drops it.
     float off = distance(centre, frame.player.xyz);
-    float shown = lawn_blades(off, pc.counts.xyz);
+    // Each count read by itself, not as pc.counts.xyz (lawn_standing says why).
+    float shown = lawn_standing(off, pc.curve.x, pc.curve.y, pc.curve.z, pc.counts.x, pc.counts.y, pc.counts.z);
     float grown = lawn_growth(shown, float(blade));
     float far_shape = smoothstep(pc.curve.y, pc.curve.z, off);
     // At the lawn's edge only a share of them, by a draw of their own (the same blades in every draw).
@@ -235,7 +228,8 @@ void main() {
     float facing = next(s) * 6.2831853;
     float lean = height * (0.4 + 0.25 * next(s));
     // Wider as fewer stand (render::lawn_blade_width), and as the patch covers more squares far off.
-    float widening = mix(1.0, lawn_widening(pc.counts.x, shown, kUsualBlades.x, lawn_blades(off, kUsualBlades)), pc.time.z);
+    float usual = lawn_standing(off, pc.curve.x, pc.curve.y, pc.curve.z, kUsualBlades.x, kUsualBlades.y, kUsualBlades.z);
+    float widening = mix(1.0, lawn_widening(pc.counts.x, shown, kUsualBlades.x, usual), pc.time.z);
     float width = pc.lod.w * widening * (i_size.x / pc.lod.z) * (0.8 + 0.4 * next(s));
     if (grown <= 0.0) width = 0.0;
     v_shade = 0.94 + 0.12 * next(s);

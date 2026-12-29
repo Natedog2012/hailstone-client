@@ -379,6 +379,8 @@ void ClientApp::show_box(const net::box::Epoch& epoch) {
     if (it == box_display_boxes_.end()) return;
     window_.raise_focused(); // (as /foreground: the box asked to be in front)
     if (box_shown_ == epoch) return;
+    speech_output_.stop();
+    chat_speech_.clear();
     const BoxCopies::Box box = *it; // (hide_box may read the list)
     if (showing_box()) hide_box(); // the last one's connection let go of before the copy goes back
     log::info("box: showing {} (view only)", box.character);
@@ -635,6 +637,7 @@ void ClientApp::run_display_request(const net::box::DisplayRequest& request) {
     case K::SetOption:
         // One of the machine's options (the box's Options window): applied and saved here, as the window's own.
         // The character's are the box's (app/box_options.h): never set on this copy.
+        if (request.text.starts_with("speech_")) return; // only the local player's UI may enable chat speech
         if (character_option(conn_.get(), request.text)) {
             log::info("box: the box asked to set {}, the character's: dropped", request.text);
             return;
@@ -649,7 +652,8 @@ void ClientApp::run_display_request(const net::box::DisplayRequest& request) {
         while (!rest.empty()) {
             const std::size_t end = rest.find('\n');
             const std::string_view name = rest.substr(0, end);
-            if (!name.empty() && !box_options_feed_.watch(name, request.value == 1)) ++refused;
+            if (!name.empty() && !name.starts_with("speech_") && !box_options_feed_.watch(name, request.value == 1))
+                ++refused;
             if (end == std::string_view::npos) break;
             rest.remove_prefix(end + 1);
         }

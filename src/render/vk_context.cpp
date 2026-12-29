@@ -26,6 +26,7 @@
 #include "render/device_build.h"
 #include "render/ground_shade_renderer.h"
 #include "render/device_fault.h"
+#include "render/far_skip.h"
 #include "render/frame_gen_logic.h"
 #include "render/frame_sync.h"
 #include "render/gpu_requirements.h"
@@ -151,6 +152,9 @@ bool has_layer(const char* name) {
 // The samplers of the post pass's set (create_post_pipeline).
 constexpr std::uint32_t kPostBindings = 8;
 
+// shaders/post.frag's flags for steady_post.frag alone (HAILSTONE_FAR_STEADY).
+constexpr std::uint32_t kPostFarSkipped = 512;
+
 // shaders/post.frag's push constants.
 struct PostPush {
     float exposure = 1.0f; // linear scale, 2^EV
@@ -251,7 +255,9 @@ static_assert(sizeof(AoPush) <= 128);
 // is there when `additive`.
 VkPipeline fullscreen_pipeline(VkDevice device, VkPipelineCache cache, VkPipelineLayout layout, VkShaderModule vertex,
                                VkShaderModule fragment, std::span<const VkFormat> formats, bool additive = false,
-                               const VkPipelineColorBlendAttachmentState* blend = nullptr) {
+                               const VkPipelineColorBlendAttachmentState* blend = nullptr,
+                               const VkPipelineDepthStencilStateCreateInfo* depth = nullptr,
+                               VkFormat depth_format = VK_FORMAT_UNDEFINED) {
     VkPipelineShaderStageCreateInfo stages[2] = {
         {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_VERTEX_BIT, vertex, "main", nullptr},
         {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_FRAGMENT_BIT, fragment, "main", nullptr},
@@ -269,6 +275,7 @@ VkPipeline fullscreen_pipeline(VkDevice device, VkPipelineCache cache, VkPipelin
     VkPipelineMultisampleStateCreateInfo ms{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
     ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
     VkPipelineDepthStencilStateCreateInfo dss{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
+    if (depth) dss = *depth;
     VkPipelineColorBlendAttachmentState ba{};
     ba.colorWriteMask = 0xf;
     if (additive) {
@@ -289,6 +296,7 @@ VkPipeline fullscreen_pipeline(VkDevice device, VkPipelineCache cache, VkPipelin
     VkPipelineRenderingCreateInfo ri{VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO};
     ri.colorAttachmentCount = static_cast<std::uint32_t>(formats.size());
     ri.pColorAttachmentFormats = formats.data();
+    ri.depthAttachmentFormat = depth_format;
     VkGraphicsPipelineCreateInfo info{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
     info.pNext = &ri;
     info.stageCount = 2;
@@ -308,8 +316,11 @@ VkPipeline fullscreen_pipeline(VkDevice device, VkPipelineCache cache, VkPipelin
     return pipeline;
 }
 VkPipeline fullscreen_pipeline(VkDevice device, VkPipelineCache cache, VkPipelineLayout layout, VkShaderModule vertex,
-                               VkShaderModule fragment, VkFormat format, bool additive = false) {
-    return fullscreen_pipeline(device, cache, layout, vertex, fragment, std::span<const VkFormat>(&format, 1), additive);
+                               VkShaderModule fragment, VkFormat format, bool additive = false,
+                               const VkPipelineDepthStencilStateCreateInfo* depth = nullptr,
+                               VkFormat depth_format = VK_FORMAT_UNDEFINED) {
+    return fullscreen_pipeline(device, cache, layout, vertex, fragment, std::span<const VkFormat>(&format, 1), additive,
+                               nullptr, depth, depth_format);
 }
 
 } // namespace
@@ -589,6 +600,7 @@ void VkContext::destroy() {
         gpu_shared_cache_.reset();
         if (gpu_queries_) vkDestroyQueryPool(device_, gpu_queries_, nullptr);
         pass_counters_.destroy();
+        frame_dump_.destroy();
         for (VkFence f : free_fences_) vkDestroyFence(device_, f, nullptr);
         free_fences_.clear();
         if (upload_pool_) vkDestroyCommandPool(device_, upload_pool_, nullptr);
@@ -928,11 +940,14 @@ void VkContext::create_device(bool ray_light) {
     f2.features.independentBlend = caps_.independent_blend ? VK_TRUE : VK_FALSE;
     // FSR 3.1's storage images in R8, R16F, RG16F ... (Fsr3Upscaler::supported requires it for DeviceCaps::fsr3).
     f2.features.shaderStorageImageExtendedFormats = caps_.fsr3 ? VK_TRUE : VK_FALSE;
-    if constexpr (core::profile::kEnabled) {
+    {
         VkPhysicalDeviceFeatures have{};
         vkGetPhysicalDeviceFeatures(physical_, &have);
-        f2.features.pipelineStatisticsQuery = have.pipelineStatisticsQuery; // PassCounters
-        if (!have.pipelineStatisticsQuery) log::warn("Profiler: no pixels a pass, the device cannot count them");
+        f2.features.pipelineStatisticsQuery = have.pipelineStatisticsQuery; // VulkanFrameDump, PassCounters
+        if constexpr (core::profile::kEnabled) {
+            if (!have.pipelineStatisticsQuery)
+                log::warn("Profiler: no pixels a pass, the device cannot count them");
+        }
     }
 
     // An upscaler provider's extensions and features: one the GPU lacks keeps the provider out, not the client.
@@ -1104,6 +1119,7 @@ void VkContext::create_device(bool ray_light) {
                                       VK_KHR_FRAGMENT_SHADING_RATE_EXTENSION_NAME);
     volkLoadDevice(device_);
     if (f2.features.pipelineStatisticsQuery) pass_counters_.create(device_);
+    frame_dump_.create(device_, f2.features.pipelineStatisticsQuery == VK_TRUE);
     if (fault.deviceFault) fault_query_ = vkGetDeviceFaultInfoEXT;
     if (fault_query_) log::info("GPU fault reporting: VK_EXT_device_fault enabled");
     vkGetDeviceQueue(device_, queue_family_, 0, &queue_);
@@ -2133,6 +2149,13 @@ void VkContext::write_post_descriptors() {
             writes.push_back({pass, 3, {post_linear_sampler_, other, kRead}});
             writes.push_back({pass, 4, {post_sampler_, other, kRead}});
             writes.push_back({pass, 5, {post_linear_sampler_, fog_half_.view, kRead}});
+            const VkDescriptorSet skip = far_skip_sets_[i];
+            writes.push_back({skip, 0, {post_sampler_, scene_resolved_.view, kRead}});
+            writes.push_back({skip, 1, {post_sampler_, ao_.view, kRead}});
+            writes.push_back({skip, 2, {post_sampler_, depth.view, VK_IMAGE_LAYOUT_DEPTH_READ_ONLY_OPTIMAL}});
+            writes.push_back({skip, 3, {post_linear_sampler_, other, kRead}});
+            writes.push_back({skip, 4, {post_sampler_, other, kRead}});
+            writes.push_back({skip, 5, {post_linear_sampler_, fog_half_.view, kRead}});
             const VkDescriptorSet post = far_post_sets_[i];
             writes.push_back({post, 0, {post_linear_sampler_, scene_resolved_.view, kRead}});
             writes.push_back({post, 1, {post_sampler_, ao_.view, kRead}});
@@ -2371,17 +2394,18 @@ bool VkContext::create_far_steady(const std::filesystem::path& shader_dir) try {
     li.pBindings = b.data();
     check_created(vkCreateDescriptorSetLayout(device_, &li, nullptr, &far_set_layout_), far_set_layout_,
                   "vkCreateDescriptorSetLayout (far history)");
-    // Two sets for the pass, two of the post set's layout for the post pass.
-    VkDescriptorPoolSize size{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 2 * (kFarBindings + kPostBindings)};
+    // Two sets for the pass, two of the same layout with the depth read-only for the skipped pass, two of the post
+    // set's layout for the post pass.
+    VkDescriptorPoolSize size{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 2 * (2 * kFarBindings + kPostBindings)};
     VkDescriptorPoolCreateInfo pi{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
-    pi.maxSets = 4;
+    pi.maxSets = 6;
     pi.poolSizeCount = 1;
     pi.pPoolSizes = &size;
     check_created(vkCreateDescriptorPool(device_, &pi, nullptr, &far_pool_), far_pool_,
                   "vkCreateDescriptorPool (far history)");
-    const std::array<VkDescriptorSetLayout, 4> layouts{far_set_layout_, far_set_layout_, post_set_layout_,
-                                                       post_set_layout_};
-    std::array<VkDescriptorSet, 4> sets{};
+    const std::array<VkDescriptorSetLayout, 6> layouts{far_set_layout_, far_set_layout_,       post_set_layout_,
+                                                       post_set_layout_, far_set_layout_, far_set_layout_};
+    std::array<VkDescriptorSet, 6> sets{};
     VkDescriptorSetAllocateInfo ai{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
     ai.descriptorPool = far_pool_;
     ai.descriptorSetCount = static_cast<std::uint32_t>(sets.size());
@@ -2389,6 +2413,7 @@ bool VkContext::create_far_steady(const std::filesystem::path& shader_dir) try {
     vk_check(vkAllocateDescriptorSets(device_, &ai, sets.data()), "vkAllocateDescriptorSets (far history)");
     far_history_sets_ = {sets[0], sets[1]};
     far_post_sets_ = {sets[2], sets[3]};
+    far_skip_sets_ = {sets[4], sets[5]};
     VkPushConstantRange pc{VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(FarHistoryPush)};
     VkPipelineLayoutCreateInfo pli{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
     pli.setLayoutCount = 1;
@@ -2402,6 +2427,14 @@ bool VkContext::create_far_steady(const std::filesystem::path& shader_dir) try {
     const PipelineShader post(device_, shader_dir / "steady_post.frag.spv");
     const PipelineShader fog_up(device_, shader_dir / "zone_fog_up.frag.spv");
     far_history_pipeline_ = fullscreen_pipeline(device_, pipeline_cache_, far_layout_, vs, history, kSceneFormat);
+    // The history pass's depth test: a pixel nearer than the threshold fails and stays cleared.
+    VkPipelineDepthStencilStateCreateInfo far_skip_depth{
+        VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
+    far_skip_depth.depthTestEnable = VK_TRUE;
+    far_skip_depth.depthWriteEnable = VK_FALSE;
+    far_skip_depth.depthCompareOp = VK_COMPARE_OP_GREATER_OR_EQUAL;
+    far_skip_pipeline_ = fullscreen_pipeline(device_, pipeline_cache_, far_layout_, vs, history, kSceneFormat, false,
+                                             &far_skip_depth, depth_format_);
     post_steady_pipeline_ = fullscreen_pipeline(device_, pipeline_cache_, post_layout_, vs, post, kSmaaColorFormat);
     // The edge fog's upsample again, blending the colour alone: the alpha keeps the marks.
     VkPipelineColorBlendAttachmentState over{};
@@ -2423,7 +2456,8 @@ bool VkContext::create_far_steady(const std::filesystem::path& shader_dir) try {
 }
 
 void VkContext::destroy_far_steady() {
-    for (VkPipeline* p : {&far_history_pipeline_, &post_steady_pipeline_, &zone_fog_up_steady_pipeline_}) {
+    for (VkPipeline* p :
+         {&far_history_pipeline_, &far_skip_pipeline_, &post_steady_pipeline_, &zone_fog_up_steady_pipeline_}) {
         if (*p) vkDestroyPipeline(device_, *p, nullptr);
         *p = VK_NULL_HANDLE;
     }
@@ -2434,6 +2468,7 @@ void VkContext::destroy_far_steady() {
     far_pool_ = VK_NULL_HANDLE;
     far_set_layout_ = VK_NULL_HANDLE;
     far_history_sets_ = {};
+    far_skip_sets_ = {};
     far_post_sets_ = {};
 }
 
@@ -2463,7 +2498,8 @@ void VkContext::drop_far_steady(const char* why) {
 }
 
 VkDescriptorSet VkContext::draw_far_history(const FrameInfo& frame, const glm::mat4& view, const glm::mat4& proj,
-                                            const AoView& ao_view, glm::vec2 depth_terms, bool ao, float fog_clear) {
+                                            const AoView& ao_view, glm::vec2 depth_terms, bool ao, float fog_clear,
+                                            bool skip) {
     VkCommandBuffer cmd = frame.cmd;
     const std::uint32_t write = far_history_index_;
     const bool keep = far_history_valid_ && far_history_frame_ + 1 == frames_begun_ &&
@@ -2480,8 +2516,14 @@ VkDescriptorSet VkContext::draw_far_history(const FrameInfo& frame, const glm::m
     push.depth = glm::vec4(depth_terms, ao ? (ao_half_ ? 2.0f : 1.0f) : 0.0f, corner);
     push.params = glm::vec4(keep ? 0.0f : 1.0f, std::exp2(scene_options_.exposure), fog_clear, 0.0f);
     gpu_pass(frame, "far history");
-    draw_into(cmd, far_history_[write], scene_extent_, far_history_pipeline_, far_layout_, far_history_sets_[write],
-              &push, sizeof(push));
+    if (skip) {
+        const Image& depth = depth_resolved_.image ? depth_resolved_ : depth_;
+        draw_far_history_skip(cmd, far_history_[write], depth, far_skip_sets_[write], &push, sizeof(push),
+                              far_skip_depth(corner, depth_terms));
+    } else {
+        draw_into(cmd, far_history_[write], scene_extent_, far_history_pipeline_, far_layout_, far_history_sets_[write],
+                  &push, sizeof(push));
+    }
     gpu_mark(frame, "far history");
     const bool rests = keep && camera_rests(far_prev_view_.view, far_prev_view_.proj, view, proj);
     far_rest_frames_ = rests ? std::min(far_rest_frames_ + 1, kFarRestFrames) : 0;
@@ -2490,6 +2532,61 @@ VkDescriptorSet VkContext::draw_far_history(const FrameInfo& frame, const glm::m
     far_history_valid_ = true;
     far_history_index_ = write ^ 1;
     return far_post_sets_[write];
+}
+
+void VkContext::draw_far_history_skip(VkCommandBuffer cmd, const Image& target, const Image& depth, VkDescriptorSet set,
+                                      const void* push, std::uint32_t push_size, float depth_value) {
+    // The target was the last pass's history, read by shaders: a fresh rendering writes all of it.
+    image_barrier(cmd, target.image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED,
+                  VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, 0,
+                  VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+    // The depth is the pass's read-only attachment and its shader's, so its read-only layout.
+    image_barrier(cmd, depth.image, VK_IMAGE_ASPECT_DEPTH_BIT, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                  VK_IMAGE_LAYOUT_DEPTH_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                  VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
+                  VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT |
+                      VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                  VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+    VkRenderingAttachmentInfo color{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
+    color.imageView = target.view;
+    color.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    color.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+    color.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+    color.clearValue.color = {{0.0f, 0.0f, 0.0f, 0.0f}};
+    VkRenderingAttachmentInfo depth_attachment{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
+    depth_attachment.imageView = depth.view;
+    depth_attachment.imageLayout = VK_IMAGE_LAYOUT_DEPTH_READ_ONLY_OPTIMAL;
+    depth_attachment.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+    depth_attachment.storeOp = VK_ATTACHMENT_STORE_OP_NONE;
+    VkRenderingInfo r{VK_STRUCTURE_TYPE_RENDERING_INFO};
+    r.renderArea = {{0, 0}, scene_extent_};
+    r.layerCount = 1;
+    r.colorAttachmentCount = 1;
+    r.pColorAttachments = &color;
+    r.pDepthAttachment = &depth_attachment;
+    vkCmdBeginRendering(cmd, &r);
+    // post.vert gives z 0; the viewport's depth range is the pass's depth (reverse Z).
+    VkViewport vp{0.0f, 0.0f, static_cast<float>(scene_extent_.width), static_cast<float>(scene_extent_.height),
+                  depth_value, depth_value};
+    VkRect2D scissor{{0, 0}, scene_extent_};
+    vkCmdSetViewport(cmd, 0, 1, &vp);
+    vkCmdSetScissor(cmd, 0, 1, &scissor);
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, far_skip_pipeline_);
+    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, far_layout_, 0, 1, &set, 0, nullptr);
+    vkCmdPushConstants(cmd, far_layout_, VK_SHADER_STAGE_FRAGMENT_BIT, 0, push_size, push);
+    vkCmdDraw(cmd, 3, 1, 0, 0);
+    vkCmdEndRendering(cmd);
+    // Readable again by the post pass and the next frame's history read.
+    image_barrier(cmd, depth.image, VK_IMAGE_ASPECT_DEPTH_BIT, VK_IMAGE_LAYOUT_DEPTH_READ_ONLY_OPTIMAL,
+                  VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                  VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT |
+                      VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                  VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
+                  VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+    image_barrier(cmd, target.image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                  VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                  VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                  VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
 }
 
 // One second: the wait slice for presentation fences, as acquire and resize waits.
@@ -2740,6 +2837,10 @@ void VkContext::check_device(std::string_view stage) const {
 }
 
 void VkContext::simulate_device_lost() { simulate_lost_pending_ = true; }
+
+void VkContext::dump_next_frame(std::filesystem::path folder, std::vector<std::string> header) {
+    frame_dump_.request(std::move(folder), std::move(header));
+}
 
 // Waits for as long as the GPU takes. It does not give up on its own: past a timeout the work may still be running,
 // and destroying what it uses (the recovery's teardown) could fault in the driver. A hung GPU is ended by the
@@ -3473,6 +3574,11 @@ std::optional<FrameInfo> VkContext::begin_frame_commands_impl() {
     }
     pass_counters_.begin_frame(f.cmd, frame_index_);
 #endif
+    frame_dump_.begin_frame(f.cmd, frame_index_);
+    if (frame_dump_.recording())
+        frame_dump_.line(std::format("frame {} slot {} scene {}x{} samples {} motion {} gpu {}", frames_begun_, frame_index_,
+                                     scene_extent_.width, scene_extent_.height, static_cast<int>(scene_samples_),
+                                     scene_motion(), gpu_name_));
     // The temporal upscaler's jitter for this frame: a cycle as long as the upscale asks (render/temporal.h).
     if (temporal()) {
         const float scale = static_cast<float>(scene_extent_.width) / static_cast<float>(std::max(view_extent_.width, 1u));
@@ -4077,6 +4183,10 @@ void VkContext::begin_overlay(const FrameInfo& frame) {
     // Whether this frame runs the calm distance's pass (SMAA's, so never under a temporal upscaler).
     const bool far = far_steady_ && view && taken && !taa && far_history_[0].image && far_history_[1].image &&
                      smaa_color_.image;
+    // Its history pass leaves the near pixels out unless the zone's edge blur runs: that reads four taps of the
+    // history for every pixel, near ones too, by plain sampling. Then the old path runs with every pixel kept, and
+    // the distance blur's taps rebuild skipped texels from the scene otherwise (shaders/post.frag).
+    const bool far_skip = far && zone_effects.y == 0u;
     if (!far) reset_far_history();
     // The fog past the zone's edge, over the scene before anything reads it (render/zone_fog.h).
     // Where only the bloom and the final pass read the scene, those lay it over what they read instead, and the scene
@@ -4188,7 +4298,8 @@ void VkContext::begin_overlay(const FrameInfo& frame) {
             image_barrier(cmd, fog_half_.image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED,
                           VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, 0,
                           VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
-        far_post_set = draw_far_history(frame, view->view, view->proj, *taken, {depth_x, depth_y}, ao, fog_clear);
+        far_post_set =
+            draw_far_history(frame, view->view, view->proj, *taken, {depth_x, depth_y}, ao, fog_clear, far_skip);
     }
     // The bloom, with the AO's frames; otherwise its first level is only made readable (the post set holds it).
     const float weather_bloom = static_cast<float>(zone_effects.w) / 255.0f;
@@ -4227,6 +4338,7 @@ void VkContext::begin_overlay(const FrameInfo& frame) {
                       ? 0u : kPostEncodeOutput) |
                  (scene_options_.dither ? kPostDither : 0u) | (ao && !taa ? kPostAo : 0u) |
                  (taken && scene_options_.distance_blur ? kPostBlur : 0u) | (ao && ao_half_ ? kPostAoHalf : 0u);
+    if (far_skip) push.flags |= kPostFarSkipped;
     // The viewer's --ao-term, on the plain path: no dither (nor any other effect; post.frag returns the term).
     if (ao_test.term && !taa)
         push.flags = (push.flags & (kPostEncodeOutput | kPostAo | kPostAoHalf)) | kPostAoTerm;
@@ -4922,6 +5034,7 @@ void VkContext::gpu_mark(const FrameInfo& frame, const char* name) {
     if (recording_) end_gpu_pass(frame, name);
     if (recording_ && name) remember_marker(name);
     if (recording_) pass_counters_.mark(frame.cmd, name);
+    if (name && frame_dump_.recording()) frame_dump_.line(std::format("pass {}", name));
     if (!recording_ || !gpu_timing_ || !gpu_started_[frame.frame_slot]) return;
     auto& marks = gpu_marks_[frame.frame_slot];
     if (marks.size() >= kMaxGpuMarks) return;
@@ -4932,6 +5045,7 @@ void VkContext::gpu_mark(const FrameInfo& frame, const char* name) {
 
 int VkContext::reserve_gpu_mark(const FrameInfo& frame, const char* name) {
     if (recording_ && name) remember_marker(name);
+    if (name && frame_dump_.recording()) frame_dump_.line(std::format("pass {}", name));
     if (!recording_ || !gpu_timing_ || !gpu_started_[frame.frame_slot]) return -1;
     auto& marks = gpu_marks_[frame.frame_slot];
     if (marks.size() >= kMaxGpuMarks) return -1;
@@ -5288,6 +5402,7 @@ void VkContext::end_frame_impl(const FrameInfo& frame, FrameOutcome& outcome) {
     }
     end_gpu_pass(frame, nullptr);
     pass_counters_.end_frame(frame.cmd);
+    frame_dump_.end_frame();
     vk_check(vkEndCommandBuffer(frame.cmd), "vkEndCommandBuffer");
 
     // The frame's image, and under frame generation the in-between frame's too.

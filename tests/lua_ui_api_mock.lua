@@ -363,7 +363,9 @@ local descriptors = {
   {"OptionChoices", "settings", "OptionChoices", "function", 0, false},
   {"PlaySoundTest", "settings", "PlaySoundTest", "function", 0, false},
   {"SetOption", "settings", "SetOption", "function", 2, false},
+  {"SetSpeechText", "settings", "SetSpeechText", "function", 2, false},
   {"SetUiIni", "settings", "SetUiIni", "function", 2, false},
+  {"SpeechText", "settings", "SpeechText", "function", 0, false},
   {"UiIni", "settings", "UiIni", "function", 0, false},
   {"SocialColors", "socials", "Colors", "function", 0, false},
   {"CurrentSocial", "socials", "Current", "function", 0, false},
@@ -458,7 +460,7 @@ return function(root)
     end
     return value
   end
-  local API, modules = {version={major=1,minor=34}}, {}
+  local API, modules = {version={major=1,minor=35}}, {}
   for _, row in ipairs(descriptors) do
     local module = modules[row[2]]
     if not module then module={};modules[row[2]]=module end
@@ -499,7 +501,7 @@ return function(root)
       if member~=nil then local row=modules[module][member];return row and describeMember(row) or nil end
       return describeModule(module)
     end
-    local names,result={}, {version={major=1,minor=34},modules={}}
+    local names,result={}, {version={major=1,minor=35},modules={}}
     for name in pairs(modules) do names[#names+1]=name end
     table.sort(names)
     for _, name in ipairs(names) do result.modules[#result.modules+1]=describeModule(name) end

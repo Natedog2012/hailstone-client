@@ -1176,6 +1176,19 @@ Use this clock to flag stale readings during a gap. Without a new server reply, 
 last measured ping and cumulative loss. Neither read sends requests. Network values are only available while
 the zone connection is active.
 
+## Chat speech settings
+
+UI API 1.35 adds two `hs.UI.settings` calls for the built-in display packs. Add-ons and headless boxes
+cannot read or change these settings. Disabled speech and the selected rules are independent.
+
+- `SpeechText(key)` returns the current text, or nil when denied or unknown. `speech_channels` lists joined
+  channels. Each of `speech_tell`, `speech_raid`, `speech_group`, `speech_guild`, `speech_say`, `speech_shout`,
+  `speech_ooc`, `speech_auction` and `speech_custom` takes the suffix `_names`, `_include` or `_exclude`.
+- `SetSpeechText(key, value)` requires `commands`. It edits a comma-separated list of up to 160 bytes and
+  switches to Custom, or saves the current rules with `speech_save` and a name of up to 32 bytes. It returns
+  no values. Invalid, unavailable or denied writes leave settings alone. Read the selected index with
+  `Option("speech_preset")` and the names with `OptionChoices("speech_preset")`.
+
 ## Keybinding diagnostics
 
 UI API 1.34 adds four calls to `hs.UI.settings` for the bundled interfaces. All require `commands`.
@@ -1200,6 +1213,23 @@ The native editor owns the choices. Add-ons cannot read or apply them.
   `cancelCapture` with the selected row, captured choice and latest revision to answer a collision.
   `cancelCapture` also stops waiting for a key. `apply`, `revert` and `rescan` take no indices.
   Closing the window discards pending choices.
+
+## Camera fading options
+
+Use `hs.UI.settings.Option(name)` and `hs.UI.settings.SetOption(name, value)` to read and change the
+character's camera obstruction settings. A switch uses 1 for on and 0 for off.
+
+| Option | Default | What it controls |
+| --- | --- | --- |
+| `camera_fade_enabled` | 1 | Turns fading on or off while keeping the other choices. |
+| `camera_fade_equipment` | 1 | Your weapons, shield and attached helmet. |
+| `camera_fade_self` | 1 | Your character when the third-person camera gets close. |
+| `camera_fade_allies` | 0 | Other players in your group or raid. |
+| `camera_fade_pets` | 0 | Pets and mercenaries belonging to you or your group or raid. |
+| `camera_fade_minimum` | 15 | Minimum opacity, clamped to 5–80 percent. The player keeps 5 percentage points more and allies and companions keep 10 more. |
+
+Each option is saved under `camera.fade_*` in the character's `hailstone.ini`. For example,
+`camera_fade_equipment` sets `camera.fade_equipment`.
 
 ## Chat bubble settings
 

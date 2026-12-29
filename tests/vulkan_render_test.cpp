@@ -88,6 +88,40 @@ struct FailObjectSubmit {
 
 using namespace hailstone;
 
+// The queries as a device takes them: the validation layer sees them made, reset, used and read.
+TEST_CASE("Vulkan frame dump: the GPU's counts of a frame are written once it is done"
+          * doctest::skip(!std::getenv("HAILSTONE_TEST_SHADER_DIR"))) {
+    platform::WindowDesc desc;
+    desc.hidden = true;
+    desc.width = 320;
+    desc.height = 240;
+    platform::Window window(desc);
+    render::VkContext vk(window, true);
+    vk.set_scene_options({}, std::getenv("HAILSTONE_TEST_SHADER_DIR"));
+    test::ScratchDir scratch("vulkan_frame_dump_gpu");
+    vk.dump_next_frame(scratch.path(), {"zone testzone"});
+    int counted = -1;
+    for (unsigned i = 0; i <= render::VkContext::kFramesInFlight; ++i) {
+        REQUIRE(window.poll_events());
+        auto frame = vk.begin_frame_commands();
+        REQUIRE(frame);
+        CHECK(vk.frame_dump().recording() == (i == 0));
+        vk.begin_scene(*frame, glm::vec4(0));
+        if (i == 0) {
+            counted = vk.frame_dump().begin_draw(frame->cmd, "nothing drawn");
+            vk.frame_dump().end_draw(frame->cmd, counted);
+        }
+        REQUIRE(vk.end_frame(*frame).submitted);
+    }
+    core::file_writer().flush();
+    std::ifstream in(scratch.path() / "frame.txt", std::ios::binary);
+    const std::string text{std::istreambuf_iterator<char>(in), {}};
+    CHECK(text.starts_with("zone testzone\n"));
+    if (counted >= 0) // else a GPU without the queries
+        CHECK(text.find("counts nothing drawn: vertices 0 triangles 0 vertex shader 0 clipping in 0 out 0 pixels 0\n") !=
+              std::string::npos);
+}
+
 // The objects' solid pipelines (tile_part::kSolidShaders) are another way to the same pixels. Needs the shaders as below;
 // a GPU of the usual kind draws for tile memory only when told to (render/gpu_fallbacks.h).
 TEST_CASE("Vulkan renderer: objects drawn for tile memory look as they always do"
@@ -210,12 +244,32 @@ TEST_CASE("Vulkan renderer: SMAA comes with its calm distance"
     options.smaa = render::SmaaPreset::High;
     vk.set_scene_options(options, shaders);
     CHECK(vk.far_steady() == !vk.caps().tile_memory); // left out where the scene is drawn for tile memory
-    for (int i = 0; i < 3; ++i) { // both of its pictures written and read
-        REQUIRE(window.poll_events());
-        auto frame = vk.begin_frame_commands();
-        REQUIRE(frame);
-        vk.begin_scene(*frame, glm::vec4(0.0f, 0.5f, 0.0f, 1.0f));
-        REQUIRE(vk.end_frame(*frame).submitted);
+    const render::FlyCamera camera;
+    const glm::vec4 clear(0.0f, 0.5f, 0.0f, 1.0f);
+    std::vector<std::byte> pixels;
+    // The history skips the near pixels with the distance blur off and on; its taps rebuild the skipped texels.
+    // The zone's edge blur reads the history by plain sampling at every pixel, so it takes the old path,
+    // which keeps every pixel.
+    for (const bool blur : {false, true}) {
+        options.distance_blur = blur;
+        vk.set_scene_options(options, shaders);
+        for (const bool edge_blur : {false, true}) {
+            for (int i = 0; i < 6; ++i) { // both of its pictures written and read
+                if (edge_blur) vk.set_zone_post_effects({0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f}, 0);
+                REQUIRE(window.poll_events());
+                auto frame = vk.begin_frame_commands();
+                REQUIRE(frame);
+                vk.set_ao_view(camera.ao_view(desc.width, desc.height, 1000.0f));
+                vk.set_temporal_view(camera.view(), camera.projection(desc.width, desc.height, 1000.0f));
+                vk.begin_scene(*frame, clear);
+                REQUIRE(vk.request_frame([&](std::vector<std::byte> rgba, std::uint32_t, std::uint32_t) {
+                    pixels = std::move(rgba);
+                }));
+                REQUIRE(vk.end_frame(*frame).submitted);
+                CHECK_FALSE(pixels.empty());
+                CHECK_FALSE(vk.device_lost());
+            }
+        }
     }
     CHECK_FALSE(vk.device_lost());
     options.far_steady = false;

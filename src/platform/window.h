@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <bitset>
 #include <chrono>
 #include <cstdint>
 #include <deque>
@@ -210,6 +211,8 @@ public:
     // Called with every SDL event before the window handles it (e.g. by the UI layer).
     using EventListener = std::function<void(const SDL_Event&)>;
     void set_event_listener(EventListener listener) { listener_ = std::move(listener); }
+    // Offer a fresh scan code before either the UI or game sees it. A taken press also owns its repeats and release.
+    void set_key_filter(std::function<bool(std::uint8_t)> filter) { key_filter_ = std::move(filter); }
     // ProcessMouseInput @0x5f9e30 without MouseRightHanded (0xddf744): the left and right buttons trade places, for
     // the windows (the listener's events) and the game alike.
     void set_swap_mouse_buttons(bool swap) { swap_buttons_ = swap; }
@@ -292,6 +295,8 @@ private:
     InputState input_;
     InputSwallow swallow_;
     EventListener listener_;
+    std::function<bool(std::uint8_t)> key_filter_;
+    std::bitset<kKeyCodes> filtered_keys_;
     MouseCapture capture_; // mouse look's hold on the system's cursor
     bool swap_buttons_ = false;
     bool hold_close_ = false, close_requested_ = false;

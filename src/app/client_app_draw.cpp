@@ -2,6 +2,7 @@
 
 #include "app/nameplate_module.h"
 #include "app/client_app_internal.h"
+#include "app/camera_obstruction.h"
 #include "app/group_indicators.h"
 #include "ui/scene_services.h"
 #include "app/nameplate_layer.h"
@@ -105,6 +106,20 @@ void ClientApp::update_market_hidden(bool in_game) {
         if (conn_->spawn_invisible(s, see_invisible)) market_hidden_.insert(id);
 }
 
+render::CameraFadeView ClientApp::update_camera_fade(bool in_game, float dt) {
+    const auto* actors = drawn_actors();
+    if (!in_game || !conn_ || !actors || iso() || ui_host_.customization_zoom >= 0 ||
+        !camera_fade_settings_.enabled) {
+        camera_fade_state_.clear();
+        return {};
+    }
+    const auto& duel = conn_->duel_state();
+    CameraSight sight{camera_.position, camera_focus_eye_, camera_.forward(),
+                      camera_type_ == game::kCameraFirstPerson, &conn_->group(), &conn_->raid(),
+                      duel.active ? duel.challenged : 0u, conn_->pvp_rules() != 0};
+    return camera_obstruction(camera_fade_state_, camera_fade_settings_, conn_->world(), *actors, sight, dt);
+}
+
 void ClientApp::update_head_look(bool in_game, float dt) {
     if (!in_game || !conn_ || !head_tracking_ || !npc_looks_) return head_look_near_.clear();
     const core::frame_sections::Timed timed("head look near NPCs");
@@ -161,6 +176,7 @@ void ClientApp::draw_nameplates(const render::FrameInfo& frame, const glm::mat4&
     // The 3D view's pixels to its place in the window (/viewport).
     float sx = view_area_.w / static_cast<float>(extent.width), sy = view_area_.h / static_cast<float>(extent.height);
     dl->PushClipRect(ImVec2(view_area_.x, view_area_.y), ImVec2(view_area_.x + view_area_.w, view_area_.y + view_area_.h));
+    if (pings_.player) draw_ping_markers(view_proj);
     const auto& world = conn_->world();
     const auto sight_time = static_cast<std::uint64_t>(net::GameConnection::now_ms());
     // The leadership marks (game::name_sprite_with_marks).
@@ -240,12 +256,12 @@ void ClientApp::draw_nameplates(const render::FrameInfo& frame, const glm::mat4&
         // triggers, #TPTrigger*, are sent with showname set).
         if (!s.show_name || s.has_property(11)) continue;
         glm::vec3 base = s.display_valid ? s.display_position : s.position;
-        // The head is straight above the spawn, so one farther across the ground than the names' range is out of it
-        // whatever its height: passed over before its model is looked up (most of a busy zone, every frame).
-        if (glm::distance(glm::vec2(base), glm::vec2(camera_.position)) > kNameplateRange) continue;
+        const bool target = id == world.target_id;
+        // Reject distant names on the ground plane before looking up their models (most of a busy zone).
+        if (!nameplate_in_range(glm::distance(glm::vec2(base), glm::vec2(camera_.position)), target)) continue;
         const glm::vec3 head = actor_nameplate_head(s, base);
         const float head_distance = glm::distance(head, camera_.position);
-        if (!std::isfinite(head_distance) || head_distance > kNameplateRange) continue;
+        if (!nameplate_in_range(head_distance, target)) continue;
         glm::vec4 clip = view_proj * glm::vec4(head, 1.0f);
         if (!std::isfinite(clip.w) || clip.w <= 0.1f) continue;
         glm::vec2 ndc(clip.x / clip.w, clip.y / clip.w);
@@ -253,7 +269,7 @@ void ClientApp::draw_nameplates(const render::FrameInfo& frame, const glm::mat4&
         // Plates the layer cannot test against the scene's depth (a module without rhi::kDepthTestsPlates) are hidden
         // by their line of sight instead.
         if (!plate_layer_->tests_depth() &&
-            game::plate_hidden_by_scene(id == world.target_id, target_plate_through_walls_) &&
+            game::plate_hidden_by_scene(target, target_plate_through_walls_) &&
             !visible_head(plate_sight_[id % plate_sight_.size()], s, head, sight_time)) continue;
         float px = view_area_.x + (ndc.x * 0.5f + 0.5f) * static_cast<float>(extent.width) * sx;
         float py = view_area_.y + (0.5f - ndc.y * 0.5f) * static_cast<float>(extent.height) * sy;
@@ -305,7 +321,7 @@ void ClientApp::draw_nameplates(const render::FrameInfo& frame, const glm::mat4&
         plate.alpha = 1.0f;
         // Hailstone (option plate_far_scale): a farther name drawn smaller.
         plate.scale = game::plate_distance_factor(head_distance, kNameplateRange, plate_style_.far_scale);
-        plate.target = id == world.target_id;
+        plate.target = target;
         plate.highlight = plate.target && target_plate_highlight_;
         plate.through_walls = !game::plate_hidden_by_scene(plate.target, target_plate_through_walls_);
         // An NPC's owner line ("(Banker)", a pet's "(Soandso`s pet)" with PetOwnerNames), the name sprite's second
@@ -461,24 +477,32 @@ void ClientApp::draw_nameplates(const render::FrameInfo& frame, const glm::mat4&
         entry.plate.alpha = plate_fade_.step(entry.id, plate_alpha_[i], dt, entry.plate.target);
     }
     plate_fade_.end_frame();
+    std::size_t ping_only_count = 0;
     for (std::size_t i : plate_order_) {
         const auto& entry = plates_[plate_box_entries_[i]];
         const auto& plate = entry.plate;
         if (!plate_layer_->draw(plate)) continue;
-        const bool visible_canvas = plate.canvas && plate.canvas->clickable && std::ranges::any_of(plate.canvas->drawing_commands(),
+        // A ping can aim at a drawn stock caption or a non-clickable canvas. Keep the normal
+        // mouse path and its full hit budget available to clickable canvases.
+        const bool ping_only = !plate.canvas || !plate.canvas->clickable;
+        if (ping_only ? !pings_.player || ping_only_count >= 1024 : plate_hits_.size() - ping_only_count >= 1024)
+            continue;
+        const bool visible = !plate.canvas ? plate.alpha > 0.05f : std::ranges::any_of(plate.canvas->drawing_commands(),
             [&](const game::CanvasCommand& command) {
                 const float alpha = command.kind == game::CanvasCommandKind::Gradient ? std::max(command.alpha, command.alpha2) : command.alpha;
                 return alpha * plate.alpha > 0.05f;
             });
-        if (visible_canvas && canvas_registry && canvas_registry->owner_valid(entry.canvas_owner) && plate_hits_.size() < 1024) {
+        if (visible && (!plate.canvas || (canvas_registry && canvas_registry->owner_valid(entry.canvas_owner)))) {
             const game::PlateBox& box = plate_boxes_[i];
             glm::vec4 bounds(box.x0, box.y0, box.x1, box.y1);
             bounds.x = std::max(bounds.x, view_area_.x); bounds.y = std::max(bounds.y, view_area_.y);
             bounds.z = std::min(bounds.z, view_area_.x + view_area_.w); bounds.w = std::min(bounds.w, view_area_.y + view_area_.h);
             const auto spawn = world.spawns.find(entry.id);
-            if (bounds.z > bounds.x && bounds.w > bounds.y && spawn != world.spawns.end())
+            if (bounds.z > bounds.x && bounds.w > bounds.y && spawn != world.spawns.end()) {
                 plate_hits_.push_back({entry.id, bounds, entry.head, plate.through_walls, plate.depth,
-                                       entry.canvas_owner, spawn->second.incarnation});
+                                       entry.canvas_owner, spawn->second.incarnation, ping_only});
+                if (ping_only) ++ping_only_count;
+            }
         }
     }
     // The native renderer lends its commands and the submissions lend overlays for one draw.
@@ -982,6 +1006,10 @@ void ClientApp::update_ui_host() {
         h.get_option = [this](std::string_view o) { return option_value(o).value_or(0); };
         h.slot_colors = &qol_.slot_colors;
         h.find_option = [this](std::string_view o) { return option_value(o); };
+        h.speech_text = [this](std::string_view key) { return chat_speech_.text(key); };
+        h.set_speech_text = [this](std::string_view key, std::string_view value) {
+            if (chat_speech_.set_text(key, value)) save_chat_speech();
+        };
         h.set_option = [this](std::string_view o, int v) { set_option_value(o, v); };
         h.option_choices = [this](std::string_view o) { return option_choices(o); };
         h.chat_font_faces = [this](const std::vector<std::string>& families) {

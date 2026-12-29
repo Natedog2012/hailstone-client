@@ -51,6 +51,13 @@ void ClientApp::update_mouse_look() {
     const bool placement_right_release = right_released && std::exchange(world_placement_right_held_, false);
     mouse_left_held_ = in.left_button;
     mouse_right_held_ = in.right_button;
+    if (pings_.active() && ping_mouse(left_pressed, right_pressed)) {
+        if (right_pressed) world_placement_right_held_ = in.right_button;
+        plate_gesture_.clear();
+        left_click_pending_.reset();
+        iso_hold_ = false;
+        return;
+    }
     // A press in a window lets a plugin the player cancelled aim again (its own button, say); a plugin re-arming on
     // its own cannot keep the world's clicks (WorldPlacementHost::player_cancel). update_player runs before draw_ui,
     // so the window's own handler in this frame may already start one.
@@ -572,8 +579,8 @@ void ClientApp::update_player(float dt) {
     // Behind the loading screen (zone_settle_) the keys and the pad do not reach the world.
     bool keys = !ui_.wants_keyboard() && !zone_settling();
     const auto& in = window_.input();
-    const bool placement_escape = in.was_pressed(platform::Key::Escape) && !actions_ui_->diagnostic_capture_active() && automation_ &&
-                                  automation_->world_placement_aiming();
+    const bool placement_escape = in.was_pressed(platform::Key::Escape) && !actions_ui_->diagnostic_capture_active() &&
+                                  (pings_.active() || (automation_ && automation_->world_placement_aiming()));
     update_mouse_look();
 
     // The original's movement commands (default keys: CMD_FORWARD W, CMD_BACK
@@ -1128,6 +1135,7 @@ void ClientApp::place_camera(float dt, std::optional<float> body_yaw) {
     camera_.pitch = std::clamp(pitch_ - behind * step_pitch_ + orbit_pitch, -1.5f, 1.5f);
     const glm::vec3 eye = eye_position(camera_type_ == game::kCameraFirstPerson) -
                           (seated ? glm::vec3(0.0f) : behind * step_move_);
+    camera_focus_eye_ = eye;
     camera_.position = first_person_sit_position(dt).value_or(eye);
     if (iso()) {
         update_iso_camera(feet_ - behind * step_move_, dt);

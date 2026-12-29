@@ -141,6 +141,7 @@ void ClientApp::draw_portable(const SceneFrame& input, render::FrameTarget& targ
             portable_actors_->set_camera_view(camera_.view());
             update_head_look(in_game && !pre_game, dt);
             portable_actors_->set_head_look(head_look_targets(in_game && !pre_game));
+            portable_actors_->set_camera_fade(update_camera_fade(in_game && !pre_game, dt));
             // As Vulkan's ActorRenderer: those within the shadow clip cast, and are posed for the sun out of view.
             const bool sun = input.modern && display_.scene_options().shadow_size > 0;
             portable_actors_->set_shadow_reach(camera_.position, game::shadow_clip_distance(shadow_clip_plane_), sun);
@@ -168,6 +169,8 @@ void ClientApp::draw_portable(const SceneFrame& input, render::FrameTarget& targ
         update_scene_particles(dt, in_game, pre_game, camera_.position);
         lap.mark("attached particles step", "particles");
         if (zone_particles_) zone_particles_->append(draws, vp, camera_.view(), input.modern, &particle_frame_);
+        update_night_life(in_game && input.modern, input.outdoor, sky_hour, seconds);
+        if (night_life_) night_life_->append(draws, vp, camera_.view(), &particle_frame_);
         if (in_game && switch_particles_)
             switch_particles_->append(draws, vp, camera_.view(), input.modern, &particle_frame_);
         if (input.modern && portable_fire_) {
@@ -309,7 +312,8 @@ void ClientApp::draw_portable(const SceneFrame& input, render::FrameTarget& targ
             portable_effects_.set_land(land);
             passes = portable_effects_.compose(draws, *portable_zone_, instances, camera_, projection, width, height, seconds,
                                                display_.scene_options(), lighting, grade, sky, weather_look_.storm,
-                                               atmosphere, actors || zone_runs || object_parts);
+                                               atmosphere, actors || zone_runs || object_parts,
+                                               actors ? portable_actors_->faded_casters() : std::span<const render::rhi::Draw>{});
             portable_effects_.set_let_go(module_let_go_); // the run loop's (render/sun_shadow_need.h)
             lap.mark("lighting and effects");
         }

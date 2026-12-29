@@ -419,6 +419,11 @@ bar does: it casts whatever spell the gem holds then); elsewhere LB / RB turn th
 - A on a spell then A on a slot, or A on an empty slot then the spell. X empties a slot, Y saves.
 - Testing: `test.book.view=sets|find|edit<n>|editnew`.
 
+**Options > Interface > Chat text-to-speech** reads selected incoming messages aloud. Automatic reading starts
+off. Open **Speech settings** to choose a local voice, test playback, pick a preset or edit channels. Use the
+on-screen keyboard for player names, channel names, phrases and saved preset names. These settings are shared
+with Modern (docs/dev-ui.md "Chat text-to-speech").
+
 **Pet** opens the command window. Under **Options > Interface > Pet layout**, choose **Stock** (the default,
 with the original 14 buttons), **Commands** (Attack and Back off above movement and mode buttons), **Compact**
 (a smaller panel with less-used commands under More) or **Pack view** (adds two targetable companion rows
@@ -778,6 +783,11 @@ A server plugin may bring gamepad windows of its own (its `ui/gamepad/`, documen
 entries join More through `hs.PluginMenu` (docs/plugins.md "Plugin windows").
 
 ### Options page
+
+On **Camera**, **Camera obstruction fading** lets you see through models blocking your view.
+Your equipment and character up close fade by default. Mounts stay solid. You can also enable fading for group
+and raid members and friendly pets and mercenaries. Left and right adjust **Minimum opacity** in steps of
+five percentage points. The character keeps the same choices in [Modern](dev-ui.md#the-options-window).
 
 On **Display**, [Streamer Mode](graphics.md#streamer-mode-vulkan-only) opens a separate Vulkan output for
 window capture. Choose whether to show your vitals and set the stream frame limit and resolution here.
