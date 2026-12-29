@@ -600,6 +600,7 @@ void VkContext::destroy() {
         gpu_shared_cache_.reset();
         if (gpu_queries_) vkDestroyQueryPool(device_, gpu_queries_, nullptr);
         pass_counters_.destroy();
+        frame_dump_.destroy();
         for (VkFence f : free_fences_) vkDestroyFence(device_, f, nullptr);
         free_fences_.clear();
         if (upload_pool_) vkDestroyCommandPool(device_, upload_pool_, nullptr);
@@ -939,11 +940,14 @@ void VkContext::create_device(bool ray_light) {
     f2.features.independentBlend = caps_.independent_blend ? VK_TRUE : VK_FALSE;
     // FSR 3.1's storage images in R8, R16F, RG16F ... (Fsr3Upscaler::supported requires it for DeviceCaps::fsr3).
     f2.features.shaderStorageImageExtendedFormats = caps_.fsr3 ? VK_TRUE : VK_FALSE;
-    if constexpr (core::profile::kEnabled) {
+    {
         VkPhysicalDeviceFeatures have{};
         vkGetPhysicalDeviceFeatures(physical_, &have);
-        f2.features.pipelineStatisticsQuery = have.pipelineStatisticsQuery; // PassCounters
-        if (!have.pipelineStatisticsQuery) log::warn("Profiler: no pixels a pass, the device cannot count them");
+        f2.features.pipelineStatisticsQuery = have.pipelineStatisticsQuery; // VulkanFrameDump, PassCounters
+        if constexpr (core::profile::kEnabled) {
+            if (!have.pipelineStatisticsQuery)
+                log::warn("Profiler: no pixels a pass, the device cannot count them");
+        }
     }
 
     // An upscaler provider's extensions and features: one the GPU lacks keeps the provider out, not the client.
@@ -1115,6 +1119,7 @@ void VkContext::create_device(bool ray_light) {
                                       VK_KHR_FRAGMENT_SHADING_RATE_EXTENSION_NAME);
     volkLoadDevice(device_);
     if (f2.features.pipelineStatisticsQuery) pass_counters_.create(device_);
+    frame_dump_.create(device_, f2.features.pipelineStatisticsQuery == VK_TRUE);
     if (fault.deviceFault) fault_query_ = vkGetDeviceFaultInfoEXT;
     if (fault_query_) log::info("GPU fault reporting: VK_EXT_device_fault enabled");
     vkGetDeviceQueue(device_, queue_family_, 0, &queue_);
@@ -2833,6 +2838,10 @@ void VkContext::check_device(std::string_view stage) const {
 
 void VkContext::simulate_device_lost() { simulate_lost_pending_ = true; }
 
+void VkContext::dump_next_frame(std::filesystem::path folder, std::vector<std::string> header) {
+    frame_dump_.request(std::move(folder), std::move(header));
+}
+
 // Waits for as long as the GPU takes. It does not give up on its own: past a timeout the work may still be running,
 // and destroying what it uses (the recovery's teardown) could fault in the driver. A hung GPU is ended by the
 // driver's own reset (Windows' TDR, amdgpu's lockup timeout), which reports VK_ERROR_DEVICE_LOST here
@@ -3565,6 +3574,11 @@ std::optional<FrameInfo> VkContext::begin_frame_commands_impl() {
     }
     pass_counters_.begin_frame(f.cmd, frame_index_);
 #endif
+    frame_dump_.begin_frame(f.cmd, frame_index_);
+    if (frame_dump_.recording())
+        frame_dump_.line(std::format("frame {} slot {} scene {}x{} samples {} motion {} gpu {}", frames_begun_, frame_index_,
+                                     scene_extent_.width, scene_extent_.height, static_cast<int>(scene_samples_),
+                                     scene_motion(), gpu_name_));
     // The temporal upscaler's jitter for this frame: a cycle as long as the upscale asks (render/temporal.h).
     if (temporal()) {
         const float scale = static_cast<float>(scene_extent_.width) / static_cast<float>(std::max(view_extent_.width, 1u));
@@ -5020,6 +5034,7 @@ void VkContext::gpu_mark(const FrameInfo& frame, const char* name) {
     if (recording_) end_gpu_pass(frame, name);
     if (recording_ && name) remember_marker(name);
     if (recording_) pass_counters_.mark(frame.cmd, name);
+    if (name && frame_dump_.recording()) frame_dump_.line(std::format("pass {}", name));
     if (!recording_ || !gpu_timing_ || !gpu_started_[frame.frame_slot]) return;
     auto& marks = gpu_marks_[frame.frame_slot];
     if (marks.size() >= kMaxGpuMarks) return;
@@ -5030,6 +5045,7 @@ void VkContext::gpu_mark(const FrameInfo& frame, const char* name) {
 
 int VkContext::reserve_gpu_mark(const FrameInfo& frame, const char* name) {
     if (recording_ && name) remember_marker(name);
+    if (name && frame_dump_.recording()) frame_dump_.line(std::format("pass {}", name));
     if (!recording_ || !gpu_timing_ || !gpu_started_[frame.frame_slot]) return -1;
     auto& marks = gpu_marks_[frame.frame_slot];
     if (marks.size() >= kMaxGpuMarks) return -1;
@@ -5386,6 +5402,7 @@ void VkContext::end_frame_impl(const FrameInfo& frame, FrameOutcome& outcome) {
     }
     end_gpu_pass(frame, nullptr);
     pass_counters_.end_frame(frame.cmd);
+    frame_dump_.end_frame();
     vk_check(vkEndCommandBuffer(frame.cmd), "vkEndCommandBuffer");
 
     // The frame's image, and under frame generation the in-between frame's too.

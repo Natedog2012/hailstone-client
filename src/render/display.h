@@ -66,6 +66,8 @@ public:
     bool device_lost() const;
     void note_device_lost(std::string_view reason);
     void simulate_device_lost();
+    // /debug_framedump: VkContext::dump_next_frame, or Renderer::dump_next_frame with a module.
+    void dump_next_frame(std::filesystem::path folder, std::vector<std::string> header);
     bool restart_requested() const;
     void request_renderer_restart(std::string_view reason);
     const std::string& device_lost_reason() const;

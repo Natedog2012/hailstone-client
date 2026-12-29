@@ -11,3 +11,7 @@ ground *gras* 0.38 +greenish +whole lawn feerrott2/grass:0.5 feerrott2/branch:0.
 include stone
 # Anything else that is clearly green.
 ground * 0.38 +green lawn feerrott2/grass:0.5 feerrott2/branch:0.4 feerrott2/flower:0.4
+# fireflies <groups> [<rrggbb>]: groups of fireflies over the grass at night, on average on 128 x 128 units of it
+# (0 none, 16 the most). The colour is optional: red, green and blue as two hex digits each, without a #; left out,
+# it is c7ff40 (yellow-green). More in docs/graphics.md "Fireflies and wisps".
+fireflies 1.3

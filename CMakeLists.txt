@@ -205,6 +205,7 @@ add_library(hailstone_runtime SHARED
   src/assets/wld_zone.cpp
   src/assets/zone_fires.cpp
   src/assets/zone_flora.cpp
+  src/assets/night_swarms.cpp
   src/assets/zone_hooks.cpp
   src/core/addon_dependency.cpp
   src/core/addon_manifest.cpp
@@ -309,6 +310,7 @@ add_library(hailstone_runtime SHARED
   src/render/depth_tiles.cpp
   src/render/flora_rules.cpp
   src/render/flora_selection.cpp
+  src/render/night_life.cpp
   src/render/fx_geometry.cpp
   src/render/gpu_cache_protocol.cpp
   src/render/gpu_requirements.cpp
@@ -395,6 +397,7 @@ set(HAILSTONE_VULKAN_SOURCES
   src/render/zone_renderer.cpp
   src/render/depth_tiles_pass.cpp
   src/render/lawn_cull_pass.cpp
+  src/render/vulkan/frame_dump.cpp
   src/render/zone_visibility.cpp
   src/ui/imgui_vk_textures.cpp
   ${imgui_vulkan_backend}
@@ -1023,6 +1026,7 @@ add_library(hailstone_engine STATIC
   src/app/zone_ahead.cpp
   src/app/zone_prepare.cpp
   src/app/switch_particles.cpp
+  src/app/night_life.cpp
   src/audio/codec_impl.cpp
   src/platform/audio_device.cpp
   src/platform/chat_speech.cpp
@@ -2014,6 +2018,7 @@ if(HAILSTONE_BUILD_TESTS)
     tests/profile_test.cpp
     tests/gpu_memory_test.cpp
     tests/pass_counts_test.cpp
+    tests/vulkan_frame_dump_test.cpp
     tests/precise_sleep_test.cpp
     tests/scene_lanes_test.cpp
     tests/animation_track_test.cpp
@@ -2057,6 +2062,7 @@ if(HAILSTONE_BUILD_TESTS)
     tests/ground_refine_test.cpp
     tests/mesh_tangents_test.cpp
     tests/zone_flora_test.cpp
+    tests/night_life_test.cpp
     tests/zone_ahead_test.cpp
     tests/zone_prepare_test.cpp
     tests/client_info_commands_test.cpp

@@ -74,6 +74,11 @@ void Display::simulate_device_lost() {
     else note_device_lost("simulated loss");
 }
 
+void Display::dump_next_frame(std::filesystem::path folder, std::vector<std::string> header) {
+    if (scene_) scene_->vk().dump_next_frame(std::move(folder), std::move(header));
+    else if (auto* module = portable()) module->dump_next_frame(std::move(folder), std::move(header));
+}
+
 void Display::request_renderer_restart(std::string_view reason) {
     if (scene_) scene_->vk().request_renderer_restart(reason);
     else reset_ = true;

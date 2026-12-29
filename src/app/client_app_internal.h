@@ -230,6 +230,7 @@
 #include "app/character_look_model.h"
 #include "game/login_scene_camera.h"
 #include "app/zone_prepare.h"
+#include "app/night_life.h"
 #include "app/switch_particles.h"
 #include "audio/audio_system.h"
 #include "audio/listener.h"
@@ -1449,20 +1450,15 @@ public:
                 conn_->ui_message("[debug_timeday] the light and sky follow the game's time again");
             }
         });
-        // /debug_framedump: the next frame as the Direct3D 12 module drew it (render::Renderer::dump_next_frame), under
+        // /debug_framedump: the next frame as the renderer drew it (render::Display::dump_next_frame), under
         // <data>/debug/framedump-<time>: its log (frame.txt: the passes' order, the zone's runs, the scene's draws, where
         // each depth image was read) and the depth images read back (.f32), for a renderer bug a picture cannot show.
         automation_->hooks().add_command(plugin::Hooks::kClient, "/debug_framedump", [this](std::string_view) {
-            auto* module = display_.portable();
-            if (!module) {
-                if (conn_) conn_->ui_message("[debug_framedump] only with the Direct3D 12 or OpenGL renderer");
-                return;
-            }
             const auto now = std::chrono::system_clock::now();
             const auto folder = platform::data_dir() / "debug" /
                                 std::format("framedump-{:%Y%m%d-%H%M%S}",
                                             std::chrono::floor<std::chrono::seconds>(now));
-            module->dump_next_frame(folder,
+            display_.dump_next_frame(folder,
                                     {std::format("zone {}", zone_ ? zone_->name : std::string()),
                                      std::format("camera position {} {} {} yaw {} pitch {} near {}", camera_.position.x,
                                                  camera_.position.y, camera_.position.z, camera_.yaw, camera_.pitch,
@@ -2184,6 +2180,9 @@ private:
     // (render::PointShadows::set_dynamic).
     render::SceneLighting scene_lighting(const game::SceneLight& scene, const render::Daylight& sky,
                                          render::DynamicShadowLights* moving = nullptr) const;
+    // This frame's fireflies and wisps and their lights, before scene_lighting. On this thread, before the grass is
+    // recorded or built.
+    void update_night_life(bool shows, bool outdoor, float hour, double seconds);
     void lighting_command(std::string_view args);
     // MQ's window methods read in a line (mq::Context::window_act): a click goes as /notify sends it, DoOpen and
     // DoClose show or hide the stock window.
@@ -3195,6 +3194,10 @@ private:
     std::uint8_t& motion_body_wet_ = player_step_.body_wet; // this frame's BodyWet (+0xa2)
     std::unique_ptr<ZoneParticles> zone_particles_;         // the zone's torch and lantern flames (app/zone_particles.h)
     std::unique_ptr<SwitchParticles> switch_particles_;     // server-placed legacy particle switches
+    // The fireflies and wisps over the grass at night (app/night_life.h); null where the zone's rules ask for none.
+    std::unique_ptr<NightLife> night_life_;
+    std::vector<assets::NightSwarm> night_swarms_; // update_night_life's, kept for its memory
+    int night_life_amount_ = 100; // Hailstone's Fireflies and Wisps (display.night_life), percent
     // The modern lighting's flames in place of the zone's own (render/fire_renderer.h): the zone's, found when it
     // loads (assets/zone_fires.h), and this frame's with the doors' and ground objects' added.
     std::unique_ptr<render::FireRenderer> fire_renderer_;

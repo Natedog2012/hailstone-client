@@ -749,6 +749,8 @@ Fog, weather, sky, EQG surfaces, lighting and spell particles are a look-and-fee
 - [x] **Zone flora for every outdoor classic zone** (flora/default.txt). No plants under the zone's own roofs, ceilings and bridges, nor on water, built surfaces or rock; grown tile by tile round the camera. Checked over the 148 outdoor classic zones with tools/florascan; not yet in a session.
 - [x] **Flora lit in the shaders:** the sun's shadow per pixel; sky, place light and lamps per vertex; bending round spawns standing in it; up to 262,144 plants a frame; climate families of donors. Not yet in a session.
 - [x] **Zone flora's grass is a lawn built in the shaders** (no game asset): a patch per 3.2-unit square, blades at three levels of detail, wind, bending, tapered edges, the donors' kinds scattered over it. Not yet in a session, nor with the classic lighting.
+- [x] **Fireflies and wisps over the grass at night** (docs/graphics.md "Fireflies and wisps"): swarms by the flora rules, drawn in the particle stream, faint lights, an amount slider.
+- [ ] **Fireflies and wisps, open.** Look at them in a session: sizes, brightness and flash times, trails under the temporal upscalers and frame generation, each renderer. The zone viewer draws none.
 - [ ] **Zone flora, open.**
   - A placed object's roof (a tent, a hut that is an object) still has grass under it.
   - Zones the default suits less well may want files of their own.

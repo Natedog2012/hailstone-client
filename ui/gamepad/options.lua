@@ -1199,6 +1199,7 @@ local PAGES = {
       tweaksRow("Grass preset (Apply)", "grass_tweaks", true),
       optionRow("Radial flora", "grass", "bool"),
       optionRow("Flora distance", "flora_distance", { 400, 2400, 100, " units" }),
+      optionRow("Fireflies and wisps", "night_life", { 0, 200, 10, " %" }),
       optionRow("Blade width", "grass_blade_width", { 25, 300, 5, " %" }),
       optionRow("Face camera", "grass_face", { 0, 100, 10, " %" }),
       optionRow("Moss grass height", "grass_moss_height", { 25, 100, 5, " %" }),
