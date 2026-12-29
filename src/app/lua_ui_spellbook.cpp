@@ -14,10 +14,11 @@
 //                                   scroll on the cursor is scribed there, else the spell goes on the cursor for a gem
 //   hs.SpellBookSwap(slot)       -- the stock book's quick right click on that book slot (Send_OP_SwapSpell): the first
 //                                   picks it up (state.swapSlot), the same slot again puts it back, another slot asks
-//                                   the server to swap the two (the book follows the server's echo)
+//                                   the server to swap the two (the book follows the server's echo); while a swap or
+//                                   delete is unanswered nothing is sent and the picked slot stays
 //   ok = hs.SpellBookDelete(slot, spellId) -- asks the server to delete that spell from the book slot; false when
-//                                   nothing was sent (disconnected, not that spell there, not deletable, busy, or a
-//                                   shown box)
+//                                   nothing was sent (disconnected, not that spell there, not deletable, busy (a swap
+//                                   or delete unanswered too), or a shown box)
 //   hs.SpellBookMemorize(slot, gem)  -- memorizes the slot's spell into gem (0-based), as the cursor and a gem click do
 //                                   (an empty gem only: StartSpellMemorization with bReplace 0)
 //   hs.ShowSpell(id [, temporary])   -- the spell's display window (CSpellDisplayManager::ShowSpell)
@@ -206,7 +207,8 @@ int SpellBookClick(lua_State* L) {
     return 1;
 }
 
-// hs.SpellBookSwap(slot) clicks a zero-based book slot for a swap and returns nothing.
+// hs.SpellBookSwap(slot) clicks a zero-based book slot for a swap and returns nothing. While a swap or delete is
+// unanswered, nothing is sent and the picked slot stays.
 int SpellBookSwap(lua_State* L) {
     auto& h = host(L);
     if (h.conn) h.conn->spell_book_swap_click(held_int(luaL_checkinteger(L, 1)));
@@ -215,7 +217,8 @@ int SpellBookSwap(lua_State* L) {
 
 // hs.SpellBookDelete(slot, spellId) asks the server to delete that spell from the zero-based book slot and returns
 // true when the request was sent. False when nothing was sent: disconnected, a shown box's character (h.box_call),
-// or delete_spell refused it. A spell on the cursor from that slot is let go when the request is sent.
+// delete_spell refused it (including while a swap or delete is unanswered), or the request could not be sent. A
+// spell on the cursor from that slot is let go when the request is sent.
 int SpellBookDelete(lua_State* L) {
     auto& h = host(L);
     const int slot = held_int(luaL_checkinteger(L, 1));

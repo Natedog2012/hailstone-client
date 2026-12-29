@@ -1004,10 +1004,16 @@ the ID the server already supplied for that cast. A server may opt into a wider 
 Only a Deletable spell (spells_us.txt field 149, the book's `deletable`) can be deleted: RoF2's Delete key in the book
 (CSpellBookWnd::WndNotification @0x75d5d0) asks for confirmation (eqstr 9065) first, then sends OP_DeleteSpell {book
 slot, 0}. Hailstone asks through Modern's menu or Delete key and Gamepad's R3 (its own ways to the same question), and
-refuses while standing and moving, scribing, memorizing that spell or with a memorization or spell set under way. A
-spell on the cursor from that slot is let go when the request goes out; a spell in a gem stays there until it is
-forgotten. OP_DeleteSpell {slot, 1} from the server clears the slot (eqstr 4028) and drops a picked slot; any other
-answer says eqstr 4029 and changes nothing. EQEmu also sends it on /unscribe.
+refuses while standing and moving, scribing, memorizing that spell, with a memorization or spell set under way or
+while a swap or delete is unanswered. A spell on the cursor from that slot is let go when the request goes out; a
+spell in a gem stays there until it is forgotten. OP_DeleteSpell {slot, 1} from the server clears the slot (eqstr
+4028) and drops a picked slot; any other answer says eqstr 4029 and changes nothing. EQEmu also sends it on /unscribe.
+
+Hailstone keeps one swap or delete open at a time (the requests name only slots, and RoF2's server carries them out
+in order): until an answer arrives no second swap or delete is sent, a refused delete says so in chat, and the spell
+to delete is not memorised. A delete's answer must name the request's slot and a swap's echo both its slots. A swap
+from an empty slot is sent but not tracked (EQEmu does not answer it). A zone change drops the open request; otherwise
+it lapses after 30 seconds without an answer.
 
 #### Memorising
 

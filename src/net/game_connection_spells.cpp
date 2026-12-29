@@ -1252,6 +1252,8 @@ bool GameConnection::can_start_memming(int book_slot) {
         inventory_.cursor() || spells_.memorizing || spells_.scribing)
         return false;
     const std::uint32_t id = spells_.book[static_cast<std::size_t>(book_slot)];
+    // The spell a delete is waiting to remove is not memorised while it may still go.
+    if (book_request_pending() && !book_request_->swap && id == book_request_->spell) return false;
     const game::SpellData* spell = id == game::kNoSpell ? nullptr : spell_table_->get(id);
     if (!spell) return false;
     bool ok = true;
@@ -1804,6 +1806,10 @@ void GameConnection::handle_spell(Op op, const AppPacket& p) {
         // The server's answer to OP_DeleteSpell (and its own /unscribe): success 1 and a book slot clears the slot
         // (4028, dropping the pick); any other answer says 4029 and changes nothing.
         if (auto d = decode_delete_spell(p)) {
+            // Only the answer naming an open delete's slot clears it; /unscribe names another slot and leaves it.
+            if (book_request_pending() && !book_request_->swap &&
+                static_cast<std::int32_t>(d->book_slot) == static_cast<std::int32_t>(book_request_->from))
+                book_request_.reset();
             if (d->success == 1 && d->book_slot >= 0 && d->book_slot < game::kSpellBookSize) {
                 spells_.book[static_cast<std::size_t>(d->book_slot)] = game::kNoSpell;
                 system(4028, {}, 15);
@@ -1820,6 +1826,9 @@ void GameConnection::handle_spell(Op op, const AppPacket& p) {
                                            static_cast<std::int32_t>(w->to_slot) >= 0 &&
                                            w->from_slot < static_cast<std::uint32_t>(game::kSpellBookSize) &&
                                            w->to_slot < static_cast<std::uint32_t>(game::kSpellBookSize)) {
+            if (book_request_pending() && book_request_->swap && w->from_slot == book_request_->from &&
+                w->to_slot == book_request_->to)
+                book_request_.reset();
             system(1388, {}, 15); // Swapping Spell Book Scribe slots.
             std::swap(spells_.book[w->from_slot], spells_.book[w->to_slot]);
             book_swap_slot_ = -1;

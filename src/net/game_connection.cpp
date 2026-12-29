@@ -1563,6 +1563,7 @@ void GameConnection::reset_for_zone_change(bool hand_off) {
     reset_vehicle_session();
     cancel_local_fling();
     spell_book_open_ = false; // MoveToZone closes the book
+    book_request_.reset();    // the old zone's answer will not come
     respawn_.reset();
     clear_hover_rez();
     respawn_spawn_deadline_ms_.reset();

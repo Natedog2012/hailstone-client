@@ -1201,14 +1201,17 @@ public:
     // A quick right click on a book slot (CSpellBookWnd::WndNotification XWM_RCLICK -> Send_OP_SwapSpell @0x75ceb0),
     // sitting or with the controlled spawn not moving: the first picks the slot up (SelectedBookIndex, 12046; a
     // Deletable spell also prints 4027), the same slot again puts it back, another slot sends OP_SwapSpell {picked,
-    // slot}. The server's echo swaps the two slots (Handle_OP_SwapSpell @0x75d380, 1388) and drops the pick.
+    // slot}. The server's echo swaps the two slots (Handle_OP_SwapSpell @0x75d380, 1388) and drops the pick. While a
+    // swap or delete is unanswered another swap is not sent and the pick stays. A swap from an empty picked slot is
+    // sent but not tracked (EQEmu does not answer it).
     void spell_book_swap_click(int book_slot);
     // CSpellBookWnd +0x230 SelectedBookIndex: the book slot picked up to move, -1 none (cleared when the book opens).
     int spell_book_swap_slot() const { return book_swap_slot_; }
     // Delete a book slot's spell (CSpellBookWnd::WndNotification VK_DELETE @0x75d5d0): only a Deletable spell
-    // sitting or still, with no scribe, memorization of it or spell set under way; sends OP_DeleteSpell {slot, 0}
-    // and true. False and nothing sent when refused (a wrong slot or spell, a spell that cannot be deleted or a busy
-    // book says so in chat). The book changes on the server's answer.
+    // sitting or still, with no scribe, memorization of it, spell set under way or swap or delete unanswered; sends
+    // OP_DeleteSpell {slot, 0} and true. False when refused (a wrong slot or spell, a spell that cannot be deleted or
+    // a busy book says so in chat) or when the request could not be sent (nothing sent in both cases). The book
+    // changes on the server's answer.
     bool delete_spell(int book_slot, std::uint32_t spell_id);
     // The controlled spawn's SpeedRun (+0x7c) this frame (AboutToShow refuses above 0).
     void set_speed_run(float speed_run) { speed_run_ = speed_run; }
@@ -4685,6 +4688,18 @@ private:
     std::int32_t spell_scribe_allowed_ = 0; // 0xddfd3c, OP_LogServer +0x18 (/spellscribe)
     bool spell_book_open_ = false;
     int book_swap_slot_ = -1; // CSpellBookWnd::SelectedBookIndex
+    // The one swap or delete sent to the server and still waiting for its answer: the requests name only slots and
+    // the server carries them out in order, so a second one could be answered in the wrong order.
+    struct BookRequest {
+        bool swap = false;
+        std::uint32_t from = 0, to = 0, spell = 0; // delete: from == to == slot, spell = the spell deleted
+        std::int64_t deadline_ms = 0;
+    };
+    std::optional<BookRequest> book_request_;
+    static constexpr std::int64_t kBookReplyLimitMs = 30000;
+    bool book_request_pending() const {
+        return book_request_ && session_now_ms() < book_request_->deadline_ms;
+    }
     int usable_gems_ = 8;
     std::uint32_t controlled_boat_ = 0; // pinstControlledPlayer when not the player
     game::Helm helm_;

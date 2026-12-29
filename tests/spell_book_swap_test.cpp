@@ -956,6 +956,241 @@ TEST_CASE("spell book: only queued requests block retries") {
     CHECK(MockEqServer::count(rig.server.zone_log, Op::MemorizeSpell) == 1);
 }
 
+namespace {
+
+// Three spells in the book (0 = 200, 1 = 201, 9 = 201), a sitting cleric, gem 0 empty.
+void book_three_spells(Rig& rig) {
+    auto& conn = rig.conn;
+    REQUIRE(rig.to_zone());
+    conn.set_spell_table_for_test(two_spells());
+    REQUIRE(conn.profile());
+    PlayerProfile pp = *conn.profile();
+    pp.class_ = 2; // a cleric: the book opens
+    conn.set_profile_for_test(pp);
+    GameConnectionTestAccess::spells(conn).gems[0] = {}; // the mock profile starts with Minor Healing memorized
+    conn.receive_zone_packet_for_test(encode(MemorizeSpell{0, 200, kMemScribe, 0}));
+    conn.receive_zone_packet_for_test(encode(MemorizeSpell{1, 201, kMemScribe, 0}));
+    conn.receive_zone_packet_for_test(encode(MemorizeSpell{9, 201, kMemScribe, 0}));
+    REQUIRE(conn.spell_state().book[0] == 200);
+    REQUIRE(conn.spell_state().book[1] == 201);
+    REQUIRE(conn.spell_state().book[9] == 201);
+    conn.set_sitting(true);
+    drain_chat(conn);
+}
+
+struct BookRig {
+    plugin::Hooks hooks;
+    ManualClock clock;
+    Rig rig;
+    BookRig()
+        : rig(MockConfig::standard(), [this] {
+              auto options = quick_options();
+              options.session.clock = clock.source();
+              options.hooks = &hooks;
+              return options;
+          }()) {
+        book_three_spells(rig);
+        clock.hold();
+    }
+};
+
+} // namespace
+
+TEST_CASE("spell book: one unanswered swap or delete at a time") {
+    using Access = GameConnectionTestAccess;
+    const char* const busy = "You cannot delete that spell right now.";
+    const auto count = [](Rig& rig, Op op) { return MockEqServer::count(rig.server.zone_log, op); };
+
+    SUBCASE("a swap waits for its own echo") {
+        BookRig t;
+        auto& conn = t.rig.conn;
+        conn.spell_book_swap_click(9);
+        conn.spell_book_swap_click(0);
+        REQUIRE(t.rig.until([&] { return count(t.rig, Op::SwapSpell) == 1; }));
+        drain_chat(conn);
+        CHECK_FALSE(conn.delete_spell(9, 201));
+        t.rig.step();
+        CHECK(count(t.rig, Op::DeleteSpell) == 0);
+        auto lines = drain_chat(conn);
+        REQUIRE(lines.size() == 1);
+        CHECK(lines[0] == busy);
+        // An echo of another swap does not free it.
+        conn.receive_zone_packet_for_test(encode(SwapSpell{1, 2}));
+        drain_chat(conn);
+        CHECK_FALSE(conn.delete_spell(9, 201));
+        t.rig.step();
+        CHECK(count(t.rig, Op::DeleteSpell) == 0);
+        CHECK(conn.spell_state().book[9] == 201);
+        // Its own echo frees it and swaps the two slots.
+        conn.receive_zone_packet_for_test(encode(SwapSpell{9, 0}));
+        CHECK(conn.spell_state().book[0] == 201);
+        drain_chat(conn);
+        CHECK(conn.delete_spell(0, 201));
+        REQUIRE(t.rig.until([&] { return count(t.rig, Op::DeleteSpell) == 1; }));
+    }
+
+    SUBCASE("a delete blocks a second delete, swaps and memorising that spell") {
+        BookRig t;
+        auto& conn = t.rig.conn;
+        REQUIRE(conn.delete_spell(9, 201));
+        REQUIRE(t.rig.until([&] { return count(t.rig, Op::DeleteSpell) == 1; }));
+        drain_chat(conn);
+        CHECK_FALSE(conn.delete_spell(9, 201));
+        t.rig.step();
+        CHECK_FALSE(conn.delete_spell(1, 201));
+        t.rig.step();
+        CHECK(count(t.rig, Op::DeleteSpell) == 1);
+        // A swap click picks a slot up but sends nothing while the delete is open.
+        conn.spell_book_swap_click(0);
+        conn.spell_book_swap_click(20);
+        t.rig.step();
+        CHECK(count(t.rig, Op::SwapSpell) == 0);
+        CHECK(conn.spell_book_swap_slot() == 0);
+        // The spell being deleted cannot start memorising; another can.
+        CHECK_FALSE(conn.can_start_memming(9));
+        CHECK_FALSE(conn.can_start_memming(1));
+        CHECK(conn.can_start_memming(0));
+        conn.memorize_from_cursor(201, 0);
+        CHECK_FALSE(conn.spell_book_open());
+    }
+
+    SUBCASE("a delete answer for another slot leaves the request open") {
+        BookRig t;
+        auto& conn = t.rig.conn;
+        REQUIRE(conn.delete_spell(9, 201));
+        REQUIRE(t.rig.until([&] { return count(t.rig, Op::DeleteSpell) == 1; }));
+        // /unscribe: a success for another slot clears that slot but not the request.
+        conn.receive_zone_packet_for_test(encode(DeleteSpell{1, 1}));
+        CHECK(conn.spell_state().book[1] == game::kNoSpell);
+        drain_chat(conn);
+        CHECK_FALSE(conn.delete_spell(9, 201));
+        t.rig.step();
+        CHECK(count(t.rig, Op::DeleteSpell) == 1);
+        // The answer for the request's slot frees it (a failure leaves the slot).
+        conn.receive_zone_packet_for_test(encode(DeleteSpell{9, 0}));
+        CHECK(conn.spell_state().book[9] == 201);
+        drain_chat(conn);
+        CHECK(conn.delete_spell(9, 201));
+        REQUIRE(t.rig.until([&] { return count(t.rig, Op::DeleteSpell) == 2; }));
+    }
+
+    SUBCASE("a successful delete answer for the request's slot frees it") {
+        BookRig t;
+        auto& conn = t.rig.conn;
+        REQUIRE(conn.delete_spell(9, 201));
+        REQUIRE(t.rig.until([&] { return count(t.rig, Op::DeleteSpell) == 1; }));
+        conn.receive_zone_packet_for_test(encode(DeleteSpell{9, 1}));
+        CHECK(conn.spell_state().book[9] == game::kNoSpell);
+        drain_chat(conn);
+        CHECK(conn.delete_spell(1, 201));
+        REQUIRE(t.rig.until([&] { return count(t.rig, Op::DeleteSpell) == 2; }));
+    }
+
+    SUBCASE("a second swap is not sent while a swap is open") {
+        BookRig t;
+        auto& conn = t.rig.conn;
+        conn.spell_book_swap_click(9);
+        conn.spell_book_swap_click(0);
+        REQUIRE(t.rig.until([&] { return count(t.rig, Op::SwapSpell) == 1; }));
+        // The pick is still 9; another slot would normally send a second swap.
+        conn.spell_book_swap_click(1);
+        t.rig.step();
+        CHECK(count(t.rig, Op::SwapSpell) == 1);
+        CHECK(conn.spell_book_swap_slot() == 9);
+    }
+
+    SUBCASE("an unanswered delete lapses after 30 seconds") {
+        BookRig t;
+        auto& conn = t.rig.conn;
+        REQUIRE(conn.delete_spell(9, 201));
+        REQUIRE(t.rig.until([&] { return count(t.rig, Op::DeleteSpell) == 1; }));
+        t.clock.advance(29999ms);
+        drain_chat(conn);
+        CHECK_FALSE(conn.delete_spell(9, 201));
+        t.rig.step();
+        CHECK(count(t.rig, Op::DeleteSpell) == 1);
+        t.clock.advance(1ms);
+        CHECK(conn.delete_spell(9, 201));
+        REQUIRE(t.rig.until([&] { return count(t.rig, Op::DeleteSpell) == 2; }));
+    }
+
+    SUBCASE("an unanswered swap lapses after 30 seconds") {
+        BookRig t;
+        auto& conn = t.rig.conn;
+        conn.spell_book_swap_click(9);
+        conn.spell_book_swap_click(0);
+        REQUIRE(t.rig.until([&] { return count(t.rig, Op::SwapSpell) == 1; }));
+        t.clock.advance(29999ms);
+        conn.spell_book_swap_click(1);
+        t.rig.step();
+        CHECK(count(t.rig, Op::SwapSpell) == 1);
+        t.clock.advance(1ms);
+        conn.spell_book_swap_click(1);
+        REQUIRE(t.rig.until([&] { return count(t.rig, Op::SwapSpell) == 2; }));
+    }
+
+    SUBCASE("a swap from an empty slot is not tracked") {
+        BookRig t;
+        auto& conn = t.rig.conn;
+        conn.spell_book_swap_click(20);
+        conn.spell_book_swap_click(9);
+        REQUIRE(t.rig.until([&] { return count(t.rig, Op::SwapSpell) == 1; }));
+        const AppPacket& sent = last_swap(t.rig.server.zone_log);
+        CHECK(u32_at(sent, 0) == 20);
+        CHECK(u32_at(sent, 4) == 9);
+        drain_chat(conn);
+        CHECK(conn.delete_spell(9, 201));
+        REQUIRE(t.rig.until([&] { return count(t.rig, Op::DeleteSpell) == 1; }));
+    }
+
+    SUBCASE("a delete the hook dropped is not tracked") {
+        BookRig t;
+        auto& conn = t.rig.conn;
+        int attempts = 0;
+        t.hooks.on_packet(plugin::Hooks::kClient, plugin::Stream::Zone, plugin::Direction::Out, to_wire(Op::DeleteSpell),
+                          [&](AppPacket&) { return ++attempts == 1 ? plugin::Flow::Drop : plugin::Flow::Continue; });
+        drain_chat(conn);
+        CHECK_FALSE(conn.delete_spell(9, 201));
+        t.rig.step();
+        CHECK(count(t.rig, Op::DeleteSpell) == 0);
+        CHECK(conn.delete_spell(9, 201));
+        REQUIRE(t.rig.until([&] { return count(t.rig, Op::DeleteSpell) == 1; }));
+    }
+
+    SUBCASE("a swap the hook dropped is not tracked") {
+        BookRig t;
+        auto& conn = t.rig.conn;
+        t.hooks.on_packet(plugin::Hooks::kClient, plugin::Stream::Zone, plugin::Direction::Out, to_wire(Op::SwapSpell),
+                          [](AppPacket&) { return plugin::Flow::Drop; });
+        conn.spell_book_swap_click(9);
+        conn.spell_book_swap_click(0);
+        t.rig.step();
+        CHECK(count(t.rig, Op::SwapSpell) == 0);
+        drain_chat(conn);
+        CHECK(conn.delete_spell(9, 201));
+        REQUIRE(t.rig.until([&] { return count(t.rig, Op::DeleteSpell) == 1; }));
+    }
+
+    SUBCASE("a zone change drops an open delete") {
+        BookRig t;
+        auto& conn = t.rig.conn;
+        REQUIRE(conn.delete_spell(9, 201));
+        REQUIRE(t.rig.until([&] { return count(t.rig, Op::DeleteSpell) == 1; }));
+        const int entries = t.rig.server.zone_entries;
+        t.rig.server.request_zone_change(1, 20.0f, 10.0f, 3.0f);
+        REQUIRE(t.rig.until([&] {
+            return t.rig.server.zone_entries == entries + 1 && conn.state() == ConnectionState::InZone;
+        }));
+        REQUIRE(t.rig.until([&] { return conn.player_status().max_hp != 0; }));
+        // The mock's zone-in sends its own book (Minor Healing only); put the deletable spell back for the check.
+        Access::spells(conn).book[9] = 201;
+        conn.set_sitting(true);
+        drain_chat(conn);
+        CHECK(conn.delete_spell(9, 201));
+        REQUIRE(t.rig.until([&] { return count(t.rig, Op::DeleteSpell) == 2; }));
+    }
+}
+
 TEST_CASE("spell book: delete_spell sends OP_DeleteSpell and follows the server's answer") {
     Rig rig;
     auto& conn = rig.conn;
@@ -1066,6 +1301,8 @@ TEST_CASE("spell book: delete_spell sends OP_DeleteSpell and follows the server'
         const int before = deletes();
         CHECK(conn.delete_spell(9, 201));
         REQUIRE(rig.until([&] { return deletes() == before + 1; }));
+        conn.receive_zone_packet_for_test(encode(DeleteSpell{9, 0}));
+        drain_chat(conn);
         conn.set_sitting(true);
         // A scribe under way.
         Access::spells(conn).scribing = game::Scribing{};
@@ -1080,6 +1317,8 @@ TEST_CASE("spell book: delete_spell sends OP_DeleteSpell and follows the server'
         const int before_mem = deletes();
         CHECK(conn.delete_spell(9, 201));
         REQUIRE(rig.until([&] { return deletes() == before_mem + 1; }));
+        conn.receive_zone_packet_for_test(encode(DeleteSpell{9, 0}));
+        drain_chat(conn);
         spells.memorizing.reset();
         // A queued memorization from the cursor (set_mem_.mode 1) under way.
         REQUIRE(conn.profile());
@@ -1093,7 +1332,10 @@ TEST_CASE("spell book: delete_spell sends OP_DeleteSpell and follows the server'
 }
 
 TEST_CASE("hs.SpellBookDelete: true when sent, lets go of that slot's cursor spell, false in a shown box") {
-    Rig rig;
+    plugin::Hooks hooks;
+    auto options = quick_options();
+    options.hooks = &hooks;
+    Rig rig(MockConfig::standard(), options);
     auto& conn = rig.conn;
     REQUIRE(rig.to_zone());
     conn.set_spell_table_for_test(two_spells());
@@ -1125,14 +1367,24 @@ TEST_CASE("hs.SpellBookDelete: true when sent, lets go of that slot's cursor spe
         REQUIRE(luaL_dostring(L, "assert(hs.SpellBookDelete(9, 201))") == LUA_OK);
         CHECK(host.cursor_spell == 5);
         REQUIRE(rig.until([&] { return deletes() == 1; }));
+        conn.receive_zone_packet_for_test(encode(DeleteSpell{9, 0}));
         // The same slot's spell on the cursor is let go.
         host.cursor_spell = 9;
         REQUIRE(luaL_dostring(L, "assert(hs.SpellBookDelete(9, 201))") == LUA_OK);
         CHECK_FALSE(host.cursor_spell.has_value());
         REQUIRE(rig.until([&] { return deletes() == 2; }));
+        conn.receive_zone_packet_for_test(encode(DeleteSpell{9, 0}));
         // A shown box's character only has the copy: nothing is sent and the cursor is kept.
         host.box_call = [](const app::UiCall&) { return true; };
         host.cursor_spell = 9;
+        REQUIRE(luaL_dostring(L, "assert(not hs.SpellBookDelete(9, 201))") == LUA_OK);
+        rig.step();
+        CHECK(deletes() == 2);
+        CHECK(host.cursor_spell == 9);
+        // A request the hook dropped sends nothing and keeps the cursor's spell.
+        host.box_call = {};
+        hooks.on_packet(plugin::Hooks::kClient, plugin::Stream::Zone, plugin::Direction::Out, to_wire(Op::DeleteSpell),
+                        [](AppPacket&) { return plugin::Flow::Drop; });
         REQUIRE(luaL_dostring(L, "assert(not hs.SpellBookDelete(9, 201))") == LUA_OK);
         rig.step();
         CHECK(deletes() == 2);
