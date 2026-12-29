@@ -1249,7 +1249,8 @@ local function graphicsTab()
       .. "\n\nAMD FSR 3.1: AMD's. Also builds a smooth picture over several frames at every render scale and replaces MSAA."
       .. "\n\nMetalFX: Apple's, with the Metal renderer on a Mac."
       .. "\n\nAdd-ons: Upscalers installed as add-ons work as FSR 3.1 does. One the graphics card cannot run falls back to FSR 3.1."
-      .. "\n\nTakes effect with Apply or the next time the game starts."
+      .. (fastUpscale and "\n\nOff, Fast and AMD FSR 1 switch at once. The others take effect with Apply or the next time the game starts."
+        or "\n\nTakes effect with Apply or the next time the game starts.")
     combo("upscaler", "Upscaler", upscalers, upscalerHelp, upscalerValues)
     local upscaler = API.settings.Option("upscaler")
     local active = API.settings.Option("active_upscaler")

@@ -250,7 +250,8 @@ void usage() {
         "  --bloom N          bloom strength 0..1 (--lighting modern; default 0.5)\n"
         "  --render-scale P   draw the 3D view at P percent of its size (33..100) and upscale it (--upscaler)\n"
         "  --sharpness N      FSR 1's sharpening below a render scale of 100, 0..1 (default 0.5)\n"
-        "  --upscaler NAME    fsr1 (spatial, below a render scale of 100), taa (temporal, MSAA off), fsr3 (AMD FSR 3.1)\n"
+        "  --upscaler NAME    fsr1 (spatial, below a render scale of 100), fast (Vulkan: fsr1 with a bilinear upscale),\n"
+        "                     taa (temporal, MSAA off), fsr3 (AMD FSR 3.1)\n"
         "                     or an upscaler provider's name (an add-on in upscalers/<name>/, or with\n"
         "                     --renderer metal: metalfx)\n"
         "  --frame-gen        generate a frame between each two (needs a temporal --upscaler; vsync on)\n"
@@ -635,6 +636,7 @@ Options parse_args(int argc, char** argv) {
             need(1);
             o.upscaler_name = argv[++i];
             o.scene.upscaler = hailstone::render::upscaler_from_setting(o.upscaler_name);
+            o.scene.fast_upscale = o.upscaler_name == hailstone::render::kUpscalerFast; // (Vulkan reads it)
         } else if (arg("--sharpness")) {
             need(1);
             o.scene.sharpness = std::clamp(std::strtof(argv[++i], nullptr), 0.0f, 1.0f);

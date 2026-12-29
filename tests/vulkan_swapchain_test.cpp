@@ -556,6 +556,14 @@ TEST_CASE("Vulkan renderer: fast upscale renders below 100% and switches without
             REQUIRE(window.poll_events());
             auto frame = vk.begin_frame(glm::vec4(1, 0, 0, 1));
             REQUIRE(frame);
+            // Thin darker bars: EASU, the bilinear stretch and RCAS each leave other pixels at their edges.
+            VkClearAttachment bar{};
+            bar.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+            bar.clearValue.color = {{0.25f, 0.0f, 0.0f, 1.0f}};
+            for (std::uint32_t x = frame->extent.width / 4; x < frame->extent.width * 2 / 5; x += 7) {
+                const VkClearRect rect{{{static_cast<std::int32_t>(x), 0}, {2, frame->extent.height}}, 0, 1};
+                vkCmdClearAttachments(frame->cmd, 1, &bar, 1, &rect);
+            }
             if (number == 2) REQUIRE(vk.request_screenshot(path));
             REQUIRE(vk.end_frame(*frame).submitted);
             REQUIRE_FALSE(vk.device_lost());
@@ -574,19 +582,24 @@ TEST_CASE("Vulkan renderer: fast upscale renders below 100% and switches without
                 else CHECK(value <= 35u);
             }
         }
+        return pixels;
     };
     options.fast_upscale = false;
     options.sharpness = 0.5f;
-    render("fsr1.png");
+    const auto fsr1 = render("fsr1.png");
     options.fast_upscale = true;
     options.sharpness = 0.5f;
-    render("fast-sharp.png");
+    const auto fast_sharp = render("fast-sharp.png");
     options.fast_upscale = true;
     options.sharpness = 0.0f;
-    render("fast-soft.png");
+    const auto fast_soft = render("fast-soft.png");
     options.fast_upscale = false;
     options.sharpness = 0.5f;
-    render("fsr1-again.png");
+    const auto fsr1_again = render("fsr1-again.png");
+    CHECK(fsr1 == fsr1_again);
+    CHECK(fast_sharp != fsr1);
+    CHECK(fast_soft != fsr1);
+    CHECK(fast_soft != fast_sharp);
 }
 
 TEST_CASE("Vulkan renderer: swapchain replacement, screenshot retirement and surface loss"
