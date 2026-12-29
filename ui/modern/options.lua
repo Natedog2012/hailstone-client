@@ -2199,6 +2199,9 @@ local function accessVision()
     for _, cue in ipairs(vision.cues) do check(cue.key, cue.label, cue.tip) end
   end)
 end
+-- The page's helpers have a block of their own: Lua allows a file 200 locals at its top level.
+local accessSpeech
+do
 -- Only the choice of editor and the unsaved preset name live here. The client owns the rules, including
 -- each channel's filters, so changing a preset never turns on automatic speech.
 local speechRules = {
@@ -2359,7 +2362,7 @@ local function speechSwitch()
   check("speech_enabled", "Read chat aloud", "Enable automatic text-to-speech (TTS) for incoming chat. Off by default.")
   speechPresets()
 end
-local function accessSpeech()
+function accessSpeech()
   if search ~= "" then
     section("Chat text-to-speech", function()
       speechSwitch()
@@ -2391,6 +2394,7 @@ local function accessSpeech()
     section("Reading rules", speechChannels)
   end
   section("Channel filters", speechFilters)
+end
 end
 local drawCursorHotkey = dofile("lib/cursor_hotkey.lua")
 local function cursorHotkey() drawCursorHotkey(setOption) end
