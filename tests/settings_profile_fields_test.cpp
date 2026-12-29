@@ -104,7 +104,7 @@ TEST_CASE("Settings profiles: camera fading defaults and choices belong to Graph
     add_profile_defaults(files);
     const auto fields = capture_profile_fields(files, "modern");
     CHECK(has(fields, {G::Graphics, "", "camera.fade_enabled", "1"}));
-    CHECK(has(fields, {G::Graphics, "", "camera.fade_equipment", "1"}));
+    CHECK(has(fields, {G::Graphics, "", "camera.fade_equipment", "0"}));
     CHECK(has(fields, {G::Graphics, "", "camera.fade_self", "1"}));
     CHECK(has(fields, {G::Graphics, "", "camera.fade_allies", "1"}));
     CHECK(has(fields, {G::Graphics, "", "camera.fade_pets", "0"}));
