@@ -502,6 +502,7 @@ struct UiApi::Impl {
             .nameplate_manager = host.trusted_ui && replaces("NameplateManagerWindow"),
             .key_diagnostics = host.trusted_ui && replaces("KeyDiagnosticsWindow"),
             .recent_teammates = replaces("FriendsWindow"),
+            .click_casting = host.actions && !host.box_call && replaces("ClickCastingWindow"),
         };
         cascade.load(*host.game, expansions, host.conn ? host.conn->pvp_rules() : 0, offered, menu_windows);
     }
@@ -1279,7 +1280,7 @@ bool may_replace(std::string_view name, const UiHost& host) {
         "PluginConsent", "AddonPolicy", "ServerManagement", "ConfirmationDialogBox", "TradeWnd", "GiveWnd", "QuantityWnd",
         "BazaarConfirmationWnd", "GroupInvite", "RespawnWnd", "LargeDialogWindow", "TaskSelectWnd", "LayoutProfilesWindow",
         "HotbarManagerWindow", "BuffSongBarManagerWindow", "UnitFrameManagerWindow", "ChatWindowManagerWindow",
-        "NameplateManagerWindow", "KeyDiagnosticsWindow"};
+        "NameplateManagerWindow", "KeyDiagnosticsWindow", "ClickCastingWindow"};
     if (!host.trusted_ui && (name == "PluginConsent" || name == "AddonPolicy" || name == "ServerManagement")) return false;
     if (ui::lua::LuaUi::caller_tag().empty()) return true;
     return std::find(std::begin(kPackOnly), std::end(kPackOnly), name) == std::end(kPackOnly);
@@ -3454,6 +3455,8 @@ int CascadeClick(lua_State* L) {
         if (m.host.trusted_ui) open("NameplateManagerWindow");
     } else if (cmd && *cmd == kMenuKeyDiagnostics) {
         if (m.host.trusted_ui) open("KeyDiagnosticsWindow");
+    } else if (cmd && *cmd == kMenuClickCasting) {
+        open("ClickCastingWindow");
     } else if (cmd && *cmd >= kMenuPluginFirst) { // a plugin's entry: its command line, as the plugin
         run_plugin_menu(m.host, static_cast<std::size_t>(*cmd - kMenuPluginFirst));
     } else if (cmd && m.host.run_command) m.host.run_command(*cmd);
@@ -3884,7 +3887,10 @@ void UiApi::begin_frame(bool has_ui_frame) {
             core::ui_revision::bump(core::ui_revision::Source::Game);
     }
     ++m.frame;
-    if (has_ui_frame) ++m.ui_frame;
+    if (has_ui_frame) {
+        ++m.ui_frame;
+        if (m.host.actions && !m.host.box_call) m.host.actions->click_casting.begin_frame();
+    }
     m.host.hot_range_check = false;
     m.host.nameplate_settings.poll();
     // An add-on can activate, unload or lose permission without a packet. Only an open editor
@@ -4019,6 +4025,7 @@ void UiApi::clear_layout_profile_undo() {
     show("ChatWindowManagerWindow", false);
     show("NameplateManagerWindow", false);
     show("KeyDiagnosticsWindow", false);
+    show("ClickCastingWindow", false);
 }
 
 const std::filesystem::path& UiApi::layout_file() const { return impl_->layout_file; }
@@ -4396,6 +4403,7 @@ std::optional<ui::lua::paint::Classes> hs_read_classes(std::string_view binding)
     // Find. Map, Minimap and Server Management read these before checking that they are shown.
     static constexpr std::string_view kOtherReads[] = {
         "MapPolicy", "ServerManagementView", "ZoneName", "MapZoneShown", "FindOpen", "CascadeOpen",
+        "ClickCasting", "ClickCastMember", "ClickCastFrame",
         // The vanilla maps' switch (/mapfilter, the server's [map]); the game clock in its minutes, 3 s apart, which asks
         // for the next one's redraw itself (GameTime).
         "MapVanilla", "GameTime",
@@ -4488,7 +4496,7 @@ std::optional<ui::lua::paint::Classes> hs_read_classes(std::string_view binding)
     // These actions are registered outside fns, so they need the same invalidation as a local action explicitly.
     // Capabilities alone are insufficient: some actions have their own checks, and some gated calls only read.
     static constexpr std::string_view kActions[] = {
-        "KeyDiagnosticAction",
+        "KeyDiagnosticAction", "BindClickCast", "SetClickCasting",
         "AbilityBookAutoskill", "AbilityBookAutoskillEnable", "AbilityBookAutoskillMove",
         "AbilityBookAutoskillRule", "AbilityBookFavorite", "AbilityBookUse", "AchievementClearCompare",
         "AchievementCompare", "AchievementLink", "AchievementOpen", "AchievementRefresh", "AchievementReward",
@@ -4519,6 +4527,7 @@ std::optional<ui::lua::paint::Classes> hs_read_classes(std::string_view binding)
     // Per-refresh input, drawing and reads without a complete revision. The Keep and Sell setters notify
     // independently at the shared mutation site, only when something changed (GameConnection).
     static constexpr std::string_view kLive[] = {
+        "CaptureClickCast",
         "AbilityBook", "AbilityBookState", "AllItems", "AtlasIndex", "AtlasPageData", "AtlasTexture", "BankItem",
         "BankSeen", "BoxSets", "CharacterCreateHelp", "CharacterStats", "CompareBagSlotItem", "CompareItem",
         "CompareSlotItem", "CompassMarkers", "CompassStrips", "CurrentSocial", "Disciplines", "DisplayItemData",

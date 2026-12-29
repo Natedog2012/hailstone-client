@@ -25,6 +25,7 @@
 #include <glm/glm.hpp>
 
 #include "core/ini_file.h"
+#include "app/click_casting.h"
 #include "game/compass.h"
 #include "game/hot_button_press.h"
 #include "game/hot_button_sets.h"
@@ -78,6 +79,8 @@ public:
     game::KeyMap& keymap() { return keymap_; }
     // The key bindings read again (a character's settings took over, Config::attach_character).
     void reload_keymap();
+    ClickCasting click_casting;
+    void save_click_casting();
     // Copy Layout's Key Bindings box: apply another character's saved keyboard bindings and movement defaults.
     void copy_key_bindings(const std::filesystem::path& from_file);
     // The options window's Keys page (COptionsWnd::KeyboardPageWndNotification / sub_0070abc0): the next key pressed
@@ -197,7 +200,8 @@ public:
     // The key events of a frame through the key map (HandleKeyDown / HandleKeyUp). With keyboard_free false (chat
     // input has the keyboard) held commands are released and only the UI visibility toggle can start. A key
     // binding being captured in the key window takes the next key instead, including the visibility shortcut.
-    std::vector<game::KeyMap::Event> process_keys(const platform::InputState& in, bool keyboard_free);
+    std::vector<game::KeyMap::Event> process_keys(const platform::InputState& in, bool keyboard_free,
+                                                bool mouse_over_ui = false);
 
     // Loads the character's hotbuttons.ini (CharacterFiles::hot_buttons(); once per character) and resets the skill
     // state for a new zone.

@@ -2255,6 +2255,32 @@ Modern to select the pet directly. If the client has no living spawn for the mem
 key fall back to the nearest player corpse with that member's name in the current zone. A member who has already
 returned to the zone is targeted even if their corpse is still there.
 
+## Click casting
+
+Open **EQ → Character → Click Casting** or type `/clickcast` to show or hide the editor. On Gamepad,
+use **All Windows → Character → Click Casting**. Both packs also offer **Options → Controls → Click Casting**.
+It starts off for each character. Enable it for the group, the raid or both.
+Add-on windows that [support click casting](ui-api.md#add-on-group-and-raid-frames) share these settings.
+Pick a memorized beneficial single-target spell and record a mouse shortcut.
+The binding follows that spell to another gem. If you forget it, the binding waits for the same spell to
+be memorized again. Another spell in its old gem will never fire in its place.
+
+Use Shift, Ctrl or both with left or right click. Middle and the two side buttons also work on their own
+or with any combination of Shift, Ctrl and Alt. Plain left and right clicks and Alt with left or right
+stay available to the frame.
+
+The editor rejects a shortcut already assigned to another spell or to a command in either key column,
+including hotbar buttons and pings. The modifiers must match exactly. If you later give a shortcut to
+a command, the command takes priority. The spell stays listed with **Key conflict** and works again
+when you clear that command's assignment. Click casting adds no default keyboard shortcut.
+
+Hover over the member and hold the modifiers to see a preview. Press and release on the same player
+without dragging or changing modifiers. The client checks the roster, the living player in this zone,
+the spell, its range including focus, and gem recovery. A failed check consumes the click. A valid click
+selects the player and uses the normal gem cast. The player stays targeted even if the spell then fails.
+There is no automatic retry or target restoration. Pets, mercenaries, corpses, group spells and self-only
+spells are outside this shortcut. The server still decides whether the cast succeeds.
+
 ## Group roles
 
 The group leader assigns Main Tank (1), Main Assist (2) and Puller (3) in either UI pack by right-clicking a member's

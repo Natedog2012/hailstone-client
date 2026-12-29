@@ -197,6 +197,7 @@ number is a name.
 | `/filter name [on\|off\|add <text>\|remove <text>\|remove all]` | MacroQuest's text filters: a game chat line that starts with a text (case ignored), or contains one that starts with `*` (the rest, case kept: `*beams a smile at`), is hidden from the chat windows. A `*` alone is refused, since it would hide every line (MacroQuest takes it). With nothing after `name`, the list. Plugins, scripts and the chat log still get the line, and lines plugins and scripts write are never hidden. The texts are shared by every character (`chatfilter.*` in hailstone.ini) and are also under **Chat Window Manager → Chat-wide settings** in Modern. Gamepad presents the list under **Options → Interface**. MacroQuest's other `/filter` words (`skills`, `target`, `money` ...) are not here. |
 | `/hotbutton <name> [colour] <text>` | Make a hot button from a line and put it on the cursor. |
 | `/keydiagnostics` | Show or hide [Keybinding Diagnostics](#keys) for this character. |
+| `/clickcast` | Show or hide [Click Casting](mechanics.md#click-casting) for this character, also available under **EQ → Character**. |
 | `/loadskin <name> [keep]` | Load a UI skin. |
 | `/copylayout` | Open Copy Layout. Select another character's layout and choose any additional settings to copy, including keyboard bindings and saved nameplates. |
 | `/copylayout <mode> [source]` | Copy the window layout for a mode such as `Windowed` or `1920x1080`. Use a character name or a bare file name beside the current layout file. |

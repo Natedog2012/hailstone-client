@@ -202,6 +202,12 @@ bool run_window_command(WindowCommandContext& ctx, std::string_view h, const std
         else c.show_chat("The current interface does not draw the Chat Window Manager.", 15);
         return true;
     }
+    if (h == "Hailstone_clickcast") {
+        if (!args.empty()) c.show_chat("Usage: /clickcast", 15);
+        else if (ui && ui->replaces("ClickCastingWindow")) ui->toggle("ClickCastingWindow");
+        else c.show_chat("The current interface does not draw Click Casting.", 15);
+        return true;
+    }
     if (h == "Hailstone_keydiagnostics") {
         if (!args.empty()) c.show_chat("Usage: /keydiagnostics", 15);
         else if (ui && ui->replaces("KeyDiagnosticsWindow")) ui->toggle("KeyDiagnosticsWindow");

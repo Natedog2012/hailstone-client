@@ -791,6 +791,11 @@ end
 -- to another command too shows red. The rows' texts are read for the rows in view only, as they are drawn.
 local KEYS_LIST, KEYS_FILTER = "OKP_KeyboardAssignmentList", "OKP_KeyboardFilterCombobox"
 local keyRows, pingKeys = {}, {}
+local castingRow = { "Click Casting", "Press A", key = "click-casting",
+  press = function()
+    API.windows.Show("ClickCastingWindow", true)
+    API.windows.Show(OW, false)
+  end }
 local diagnosticsRow = { "", "Press A", key = "keys-diagnostics",
   press = function()
     API.windows.Show("KeyDiagnosticsWindow", true)
@@ -851,6 +856,7 @@ local function controlRows()
   )
   -- table.pack counts the nil rows (options this client lacks) too, so none past them is dropped.
   for i = 1, list.n do if list[i] then rows[#rows + 1] = list[i] end end
+  if API.spells and API.spells.ClickCasting then rows[#rows + 1] = castingRow end
   local choices, selected = API.windows.ComboInfo(OW, KEYS_FILTER)
   if choices and #choices > 0 then
     rows[#rows + 1] = { "Keys shown", choices[(selected or 0) + 1] or "", function(dir)

@@ -26,6 +26,7 @@ constexpr ExtendedCommand kExtended[] = {
     {"/chatmanager", "Open the Chat Window Manager."},
     {"/chattabs", "Manage tabs and windows in chat."},
     {"/click", "Left- or right-click your target as the mouse would."},
+    {"/clickcast", "Show or hide the Click Casting editor."},
     {"/ctrlkey", "Run a command with Ctrl held for its clicks.", kHelpers},
     {"/debug_animinfo", "Inspect model and animation state."},
     {"/debug_anipack", "Switch the animation packs off or on, or read their files again."},

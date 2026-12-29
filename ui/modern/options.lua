@@ -1906,6 +1906,15 @@ local function controlsTab()
     check("mouse_turn_zoom", "Turn Zoom Camera", "Toggle this to enable or disable zoom camera turning.")
     check("mouse_right_handed", "Right-handed Mouse", "Off: the mouse's left and right buttons are swapped.")
     slider("mouse_sensitivity", "Mouse Sensitivity", 0, 20, nil, "How far the view turns for a mouse movement.")
+    if API.spells and API.spells.ClickCasting then
+      row("Click Casting", "Bind a memorized spell to a mouse button and modifiers over group and raid members.",
+        function()
+          if ui.Button("Click Casting...", FILL_WIDTH, AUTO_SIZE) then
+            API.windows.Show("ClickCastingWindow", true)
+            openedManager = true
+          end
+        end)
+    end
   end)
   keyBindings()
 end

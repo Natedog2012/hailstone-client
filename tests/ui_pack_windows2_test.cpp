@@ -3651,7 +3651,7 @@ local rows = {
   "Actions", "Actions Window", "Combat Abilities", "Ability Book", "Target", "Extended Target", "Hotkeys",
   "Hotkeys 1", "Hotkeys 10", "Bandolier", "Alarm", "Alarm Window", "Aggro Meter",
   "Quests", "Expeditions", "Instance Information", "Quest Journal", "NPC Journal", "Storyline",
-  "Character", "Player Information", "Player Info Window", "Pet", "Spell Gems", "Spell Book",
+  "Character", "Player Information", "Player Info Window", "Pet", "Spell Gems", "Spell Book", "Click Casting",
   "Alternate Advancement", "Buffs", "Short Duration Buffs", "Buffs (Short Duration)", "Leadership", "Skills",
   "Blocked Buffs", "Blocked Pet Buffs", "Auras",
   "Miscellaneous", "Bazaar Search", "Barter Search", "Tribute", "PvP Stats", "Mail", "Mercenaries",

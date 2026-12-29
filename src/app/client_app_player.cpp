@@ -598,9 +598,9 @@ void ClientApp::update_player(float dt) {
     if (consume_escape) {
         auto input = in;
         std::erase_if(input.key_events, [](const auto& event) { return event.down && event.code == 0x01; });
-        key_events_ = actions_ui_->process_keys(input, keys);
+        key_events_ = actions_ui_->process_keys(input, keys, ui_.wants_mouse());
     } else {
-        key_events_ = actions_ui_->process_keys(in, keys);
+        key_events_ = actions_ui_->process_keys(in, keys, ui_.wants_mouse());
     }
     const std::size_t player_keys = key_events_.size(); // the player's own, before the scripts' and the gamepad's
     // /keypress from scripts and plugins: this frame's presses, then a tap's release on the next.

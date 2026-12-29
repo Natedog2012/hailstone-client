@@ -278,6 +278,9 @@ void CascadeMenu::load_text(std::string_view file, std::uint32_t expansions, std
             if (current > 0) add_row(menus_[static_cast<std::size_t>(current)].items);
             break;
         case 5:
+            // Offer the editor even if this pack draws no other Character windows.
+            if (current > 0 && text == "Character" && windows.click_casting)
+                menus_[static_cast<std::size_t>(current)].items.push_back({1, -1, "Click Casting", kMenuClickCasting, -1});
             // Hailstone: a submenu left with no rows goes
             if (current > 0 && menus_[static_cast<std::size_t>(current)].items.empty()) left_out.push_back(text);
             else menus_[0].items.push_back({5, icon, text, -1, current});

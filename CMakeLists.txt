@@ -710,6 +710,7 @@ add_library(hailstone_engine STATIC
   src/app/view_tour.cpp
   src/app/stats_ui.cpp
   src/app/actions_ui.cpp
+  src/app/click_casting.cpp
   src/app/character_keys.cpp
   src/app/character_look_model.cpp
   src/app/actions_ui_hotbar_bindings.cpp

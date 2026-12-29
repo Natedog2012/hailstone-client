@@ -2496,6 +2496,10 @@ Lua scripts (`mq`, `hs`) have no WebSocket calls.
 
 ### Plugin windows (ABI 2)
 
+Custom group and raid buttons in an add-on's Lua window can opt into
+[native click casting](ui-api.md#add-on-group-and-raid-frames) with `hs.UI.spells.ClickCastFrame`.
+Pass the roster name, spawn ID and matching incarnation before handling targeting or the context menu.
+
 A plugin's windows are Lua files in its folder, one set per UI pack:
 
 ```
