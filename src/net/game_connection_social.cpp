@@ -77,28 +77,6 @@ std::string base_name(std::string n) {
     return n;
 }
 
-std::uint32_t nearest_raid_assist_target(const game::WorldState& world,
-                                         const std::array<std::uint32_t, 4>& assist_targets) {
-    const auto* player = world.player();
-    if (!player) return 0;
-    std::uint32_t nearest = 0;
-    float best_distance = 1'000'000.0f;
-    // RoF2 @0x55e8b0 checks raid slots in order and uses horizontal Manhattan distance, keeping the first tie.
-    for (std::size_t slot = 1; slot < assist_targets.size(); ++slot) {
-        const auto id = assist_targets[slot];
-        if (!id) continue;
-        const auto target = world.spawns.find(id);
-        if (target == world.spawns.end()) continue;
-        const auto delta = target->second.position - player->position;
-        const float distance = std::abs(delta.x) + std::abs(delta.y);
-        if (distance < best_distance) {
-            best_distance = distance;
-            nearest = id;
-        }
-    }
-    return nearest;
-}
-
 // "short.Name" (UCS senders and ignore entries) -> "Name".
 std::string after_last_dot(const std::string& s) {
     auto dot = s.rfind('.');
@@ -1492,7 +1470,7 @@ void GameConnection::assist_command(const std::string& args) {
             const auto id = leadership_.assist_targets[0];
             if (world_.spawns.contains(id)) target = id;
         } else if (iequals(args, files_->strings.has(8787) ? fmt_eq(files_->strings, 8787) : "raid")) {
-            target = nearest_raid_assist_target(world_, leadership_.assist_targets);
+            target = game::nearest_raid_assist_target(world_, leadership_.assist_targets);
         }
         // Both modes send the assist's target to the zone for validation, then the normal OP_Assist reply selects it.
         // Keep the player-name fallback when the slot is empty or the cached spawn has not loaded.

@@ -278,7 +278,8 @@ Always on, with no focus:
   (`hs.UI.character.PulsingSong`). No mouse input, except in a group its name row: a click targets the player, a
   right click opens the group role menu;
 - the target with its con colour and distance (`hs.UI.session.TargetDistance`, the distance the client's range
-  checks use);
+  checks use). When you are off assist, the strip above it names the [main assist target](mechanics.md#assist-shortcuts).
+  Any raid MA target counts as a match. Without one, the HUD checks the group MA.
 - the group, the pet, the casting bar, short buff rows, the zone and the compass, with the compass marks
   (expedition, adventure, the `/find` path's end and the task NPC, `hs.UI.compass.Markers`) as small triangles;
 - the extended target slots that hold a spawn, with their role, aggro and health and, while the slot menu shows them,

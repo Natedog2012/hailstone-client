@@ -1456,6 +1456,7 @@ plus `cooldown` (0..1 of the recast left) on the slot readers while a recast run
 | ClassNamesRevision | () → int | Changes whenever ClassName's answers may have | — |
 | Money | () → pp, gp, sp, cp | Carried coin | — |
 | Label | (eqType) → text [, r, g, b] | Text a game label with that EQType shows | — |
+| AssistMismatch | ([source [, previousName]]) → name \| nil | Main assist target to show when off assist. Sources are auto, raid, raid1, raid2, raid3 and group. See [Assist mismatch](ui-api.md#assist-mismatch). | — |
 | Gauge | (eqType) → fraction\|nil, text, value [, r, g, b] | EQType gauge: fraction 0..1, raw value (0..1000 or special negatives), tint for special values | — |
 | AltCurrencies | ([showMissing]) → {{name, count, icon, maxStack}} | Alternate currencies in the InventoryWindow list's order | — |
 | UiTexture | (file) → tex, w, h \| nil | Texture from uifiles/default | — |

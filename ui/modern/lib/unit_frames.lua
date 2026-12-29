@@ -213,6 +213,9 @@ local function show(frame)
   elseif frame == "Target" then
     fields[#fields + 1] = toggle("hideNoTarget", "Hide without a target", true)
     fields[#fields + 1] = toggle("showCorpse", "Show corpse targets", true)
+    fields[#fields + 1] = toggle("showAssistMismatch", "Assist mismatch", true)
+    fields[#fields + 1] = choice("assistSource", "Assist Source", "auto",
+      { "auto", "raid", "raid1", "raid2", "raid3", "group" })
   elseif frame == "Pet" then
     fields[#fields + 1] = toggle("hideNoPet", "Hide without a pet", false)
   end
@@ -608,6 +611,8 @@ local function presetValues(frame, name)
 end
 
 local castVisibility = { castMode = true, showPulsingSongs = true }
+-- Changing the assist to follow works with the stock Target and survives a change of appearance.
+local targetAssist = { showAssistMismatch = true, assistSource = true }
 local legacyPlayerCast = {
   castMode = "castMode", showPulsingSongs = "showPulsingSongs", showCastName = "showCastName",
   castHeight = "cast.height", castWidth = "cast.width", castColor = "cast.color",
@@ -617,7 +622,8 @@ local function stock(frame, record)
   if not record then return true end
   if record.preset ~= F.presets[1] or record.edits.match then return false end
   for key in pairs(record.edits) do
-    if not positionKeys[key] and not fadeKeys[key] and not (frame == "Cast" and castVisibility[key]) then return false end
+    if not positionKeys[key] and not fadeKeys[key] and not (frame == "Cast" and castVisibility[key])
+        and not (frame == "Target" and targetAssist[key]) then return false end
   end
   return true
 end
@@ -1005,6 +1011,9 @@ local function stage(values, frame, name, scope)
       local record, old = { preset = name, edits = {} }, values[unit]
       if old then
         for key in pairs(positionKeys) do record.edits[key] = old.edits[key] end
+        if unit == "Target" then
+          for key in pairs(targetAssist) do record.edits[key] = old.edits[key] end
+        end
         if name ~= F.presets[1] then record.edits.dockMode = old.edits.dockMode end
       end
       values[unit] = (name ~= F.presets[1] or next(record.edits)) and record or nil

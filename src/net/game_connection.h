@@ -1931,6 +1931,9 @@ public:
         // GroupAssistNPC / RaidAssistNPC).
         std::array<std::uint32_t, 32> active_ranks{};
         std::uint32_t group_marker = 0, group_assist = 0;
+        // The target owner can be confirmed by a roster, role or delegation. Only DelegateAbility
+        // grants the permissions checked against group_assist above.
+        std::string group_assist_name;
         std::array<std::uint32_t, 3> raid_assists{}, raid_markers{}, raid_waypointers{}, group_marks{}, raid_marks{};
         std::array<std::string, 3> raid_assist_names;
         std::array<std::string, 3> raid_marker_names;

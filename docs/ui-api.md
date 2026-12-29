@@ -581,6 +581,21 @@ Some queries have deliberate effects: `windows.Shown` keeps `hs.WindowShown`'s c
 zero-capability call as a pure getter. `requiredCaps = 0` means no outer gate; functions may still check caller or
 screen state.
 
+### Assist mismatch
+
+UI API 1.36 adds `hs.UI.character.AssistMismatch([source [, previousName]])` (flat `hs.AssistMismatch`).
+It returns the [main assist target](mechanics.md#assist-shortcuts)'s display name when your target differs.
+It compares spawn IDs, so two actors with the same name can still produce a warning. The optional previous
+result lets the host reuse the Lua string when the name stays the same.
+
+`"auto"` (default) accepts any available raid MA target, falling back to the group MA only when none
+is available. `"raid"` accepts any raid MA without that fallback. Both show the nearest valid raid
+target on a mismatch. `"raid1"`, `"raid2"`, `"raid3"` and `"group"` check only the requested slot.
+The result is nil on a match, an unknown source, a missing or unusable target, or while zoning.
+The player's own MA slot counts as a match immediately. If a raid resend identifies the player as an MA
+without a slot number, only explicitly assigned slots belonging to other players can warn in raid mode.
+This read sends no requests and changes neither selection nor auto-attack.
+
 ### Checked reads and actions in UI API 1.27
 
 - `windows.PeekShown(name)` reads visibility without claiming a replacement.

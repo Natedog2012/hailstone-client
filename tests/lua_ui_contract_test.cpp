@@ -14,10 +14,13 @@
 #include "app/lua_ui_caps.h"
 #include "app/lua_ui_api.h"
 #include "mock_server/harness.h"
+#include "net/group_packets.h"
+#include "net/social_packets.h"
 #include "net/spell_packets.h"
 #include "plugin/policy.h"
 #include "ui/dev_screens.h"
 #include "ui/lua/lua_host.h"
+#include "ui/lua/paint_tracking.h"
 
 using namespace hailstone;
 
@@ -274,7 +277,9 @@ TEST_CASE("Keybinding diagnostics: clearing one of two matching keys doesn't hid
 
 TEST_CASE("UI contract: discovery reports client structure independently of game and permission state") {
     ContractUi ui;
-    CHECK(ui.run("return hs.UI.version.major .. '.' .. hs.UI.version.minor") == "1.35");
+    CHECK(ui.run("return hs.UI.version.major .. '.' .. hs.UI.version.minor") == "1.36");
+    CHECK(ui.run("return hs.UI.Supports('character', 'AssistMismatch') and hs.UI.character.AssistMismatch == "
+                 "hs.AssistMismatch and hs.AssistMismatch() == nil") == "true");
     CHECK(ui.run("return hs.UI.session.InGame()") == "false");
     CHECK(ui.run("return hs.UI.Supports('session', 'InGame') and hs.UI.Supports('chat')") == "true");
     CHECK(ui.run("return hs.UI.Supports('missing') or hs.UI.Supports('chat', 'Missing')") == "false");
@@ -295,6 +300,126 @@ TEST_CASE("UI contract: discovery reports client structure independently of game
     CHECK(ui.run("local d = hs.UI.Describe() d.modules[1].name='changed' d.version.major=999 "
                  "return hs.UI.Describe().version.major == 1 and hs.UI.Describe().modules[1].name ~= 'changed'") == "true");
     CHECK(ui.run("return hs.UI.Supports()").starts_with("error:"));
+}
+
+TEST_CASE("UI contract: assist mismatch compares identities and prefers any confirmed raid target") {
+    using namespace ui::lua::paint;
+    test::Rig rig;
+    REQUIRE(rig.to_zone());
+    auto& conn = rig.conn;
+    ContractUi view;
+    view.host.conn = &conn;
+    view.host.in_game = true;
+    auto& world = conn.world_for_test();
+    REQUIRE(world.player());
+    const auto spawn = [&](std::uint32_t id, const char* name, float distance) {
+        auto& s = world.spawns[id];
+        s.id = id;
+        s.name = name;
+        s.is_npc = true;
+        s.position = world.player()->position + glm::vec3(distance, 0, 0);
+    };
+    spawn(201, "a_guard01", 10);
+    spawn(202, "a_guard02", 15);
+    spawn(203, "#a_shaman03", 20);
+    spawn(204, "a_knight04", 25);
+    const auto target = [&](std::uint32_t slot, std::uint32_t id) {
+        conn.receive_zone_packet_for_test(net::encode_mark_npc(net::Op::SetGroupTarget, {id, slot, ""}));
+    };
+    net::GroupUpdateB group;
+    group.leader = "Gennro";
+    group.members.resize(2);
+    group.members[0].name = "Gennro";
+    group.members[1].slot = 1;
+    group.members[1].name = "Caller";
+    group.members[1].main_assist = 1;
+    conn.receive_zone_packet_for_test(net::encode(group));
+    conn.set_target(201);
+    CHECK(view.run("return hs.AssistMismatch()") == "nil");
+    target(0, 202);
+    CHECK(view.run("return hs.UI.character.AssistMismatch()") == "a guard"); // same text, distinct IDs
+    CHECK(view.run("return hs.AssistMismatch('raid')") == "nil");
+    CHECK(view.run("return hs.AssistMismatch('unknown')") == "nil");
+    conn.receive_zone_packet_for_test(net::encode_group_role({"Caller", "Gennro", 2, 0}));
+    target(0, 202); // stock removal echoes the former assist's target
+    CHECK(view.run("return hs.AssistMismatch()") == "nil");
+    conn.receive_zone_packet_for_test(net::encode_group_role({"Gennro", "Gennro", 2, 1}));
+    target(0, 201);
+    conn.set_target(203); // the local MA has switched but the server still reports 201
+    CHECK(view.run("return hs.AssistMismatch()") == "nil");
+    CHECK(view.run("return hs.AssistMismatch('group')") == "nil");
+    conn.receive_zone_packet_for_test(net::encode(group));
+    target(0, 202);
+    conn.set_target(201);
+    CHECK(view.run("return hs.AssistMismatch()") == "a guard");
+    net::RaidUpdate add;
+    add.general.action = net::kRaidAddMember;
+    add.general.leader_name = "Gennro";
+    for (auto name : {"Gennro", "Caller"}) {
+        add.general.player_name = name;
+        conn.receive_zone_packet_for_test(net::encode_raid_update(add));
+    }
+    REQUIRE(conn.raid().active);
+    target(1, 204);
+    target(2, 203);
+    target(3, 203);
+    {
+        Recording read;
+        CHECK(view.run("return hs.AssistMismatch('auto', 'unrelated')") == "a shaman");
+        CHECK(base_classes(read.classes()) == (kGame | kMotion | kSpawnMotion));
+    }
+    CHECK(view.run("return hs.AssistMismatch('group')") == "a guard");
+    CHECK(view.run("return hs.AssistMismatch('raid1')") == "a knight");
+    CHECK(view.run("return hs.AssistMismatch('raid2')") == "a shaman");
+    CHECK(view.run("return hs.AssistMismatch('raid3')") == "a shaman");
+    conn.set_target(204);
+    CHECK(view.run("return hs.AssistMismatch()") == "nil"); // a farther raid target still matches
+    CHECK(view.run("return hs.AssistMismatch('raid')") == "nil");
+    CHECK(view.run("return hs.AssistMismatch('raid2')") == "a shaman");
+    conn.set_target(202);
+    CHECK(view.run("return hs.AssistMismatch()") == "a shaman"); // group match alone is insufficient
+    target(1, 0);
+    CHECK(view.run("return hs.AssistMismatch('raid1')") == "nil");
+    {
+        Recording read;
+        CHECK(view.run("return hs.AssistMismatch('raid', 'a shaman')") == "a shaman");
+        CHECK(base_classes(read.classes()) == kGame); // repeated raid target needs no motion reads
+    }
+    conn.set_target(201);
+    world.spawns.at(203).is_corpse = true;
+    target(2, 999999);
+    CHECK(view.run("return hs.AssistMismatch('raid')") == "nil");
+    CHECK(view.run("return hs.AssistMismatch()") == "a guard");
+    const auto delegate = [&](std::uint32_t slot, std::uint32_t id, const char* name, bool remove = false) {
+        conn.receive_zone_packet_for_test(net::encode(net::DelegateAbility{3, slot, remove ? 1u : 0u, id, name},
+                                                     net::Op::RaidDelegateAbility));
+    };
+    delegate(2, world.player_id, "Gennro");
+    target(2, 204);
+    conn.set_target(204);
+    conn.set_target(201);
+    CHECK(view.run("return hs.AssistMismatch()") == "nil"); // do not fall back to group during the echo
+    CHECK(view.run("return hs.AssistMismatch('raid2')") == "nil");
+    CHECK(view.run("return hs.AssistMismatch('group')") == "a guard");
+    delegate(1, 300, "Caller");
+    target(1, 204);
+    CHECK(view.run("return hs.AssistMismatch('raid')") == "nil");
+    CHECK(view.run("return hs.AssistMismatch('raid1')") == "a knight");
+    delegate(2, world.player_id, "Gennro", true);
+    CHECK(view.run("return hs.AssistMismatch()") == "a knight");
+    delegate(0, 0, "Gennro"); // zone-in resend without an identified slot
+    target(3, 204);
+    CHECK(view.run("return hs.AssistMismatch()") == "nil");
+    CHECK(view.run("return hs.AssistMismatch('raid3')") == "nil");
+    CHECK(view.run("return hs.AssistMismatch('raid1')") == "a knight");
+    delegate(0, 0, "Gennro", true);
+    CHECK(view.run("return hs.AssistMismatch()") == "a guard");
+    world.spawns.at(201).is_corpse = true;
+    CHECK(view.run("return hs.AssistMismatch()") == "nil");
+    conn.set_target(world.player_id);
+    CHECK(view.run("return hs.AssistMismatch()") == "nil");
+    conn.set_target(0);
+    CHECK(view.run("return hs.AssistMismatch()") == "nil");
 }
 
 TEST_CASE("UI contract: the network HUD returns seven scalar slots with independent availability") {

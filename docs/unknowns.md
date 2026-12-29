@@ -779,6 +779,14 @@ The experimental texture broker (docs/graphics.md "Shared GPU textures", docs/re
     PcClient constructor's memsets and unnamed functions were not checked.
   - Settle: whether the original clears +0x31bc in the constructor or the zone-in path, or a capture of zoning while in
     combat against stock EQEmu.
+- **Group assist target after removing the main assist.** `player`
+  - Unknown: whether RoF2 keeps the old target for `/assist group` or the NPC assist brackets when EQEmu
+    sends `OP_GroupRoles` off followed by `OP_SetGroupTarget` with the previous target ID.
+  - Now: Hailstone clears the target on removal or replacement and ignores group targets without an assigned
+    main assist. A repeat confirmation of the same assignment keeps the target.
+  - Settle: replay the removal and target resend on RoF2, inspect the brackets and capture the next
+    `/assist group` request, then repeat with a new main assist.
+
 - **Leadership purchase costs.** `player`
   - Now: RoF2's native progression (constructor `0x55d8e0`, next-cost getter `0x561750`): group Mark NPC costs 3/4/5,
     raid Delegate Main Assist (index 19) costs 6/7/8. Legacy EQEmu `zone/aa.h` charges 1/2/3 at index 0 and 6/6/6 at index 19.
