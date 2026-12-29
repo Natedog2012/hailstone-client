@@ -638,6 +638,69 @@ state. Tracking, Bazaar search, Auras, both point merchants and the barter sale 
 subject identity too. Other lists can contain identical-looking replacements. Use a service's
 identity-checked action when the underlying object matters.
 
+## Click casting
+
+Since API 1.36, `hs.UI.spells` provides the following methods for the active character in the world.
+Buttons 0 through 4 are left, right, middle and the two side buttons. Add 1 for Shift, 2 for Ctrl and
+4 for Alt to form the modifier mask. See [Click casting](mechanics.md#click-casting) for reserved clicks.
+
+- `ClickCasting([into])` returns a table with `owner`, `enabled`, `group`, `raid`, `bindings`,
+  `gems` and `conflicts`, or nil outside play. A changed owner invalidates drafts. For shortcuts taken
+  by the key map, `conflicts[mods * 5 + button]` is the command label. Both arrays reuse their row tables
+  when passed back in `into`. Rows contain `button`, `mods`, `id`, `name`, `icon`, `cast` (ms),
+  `mana`, `range` and the one-based `gem` (0 if forgotten). The eligible gem rows have button -1.
+- `SetClickCasting(enabled, group, raid)` saves the switches and returns success.
+- `BindClickCast(oldButton, oldMods, button, mods, spellID)` saves a binding. Pass -1 for
+  `oldButton` to add one or 0 for `spellID` to remove an existing one. A conflict returns false
+  and an explanation. A successful change returns true.
+- Call `CaptureClickCast()` every time you draw the recording field, immediately after the item,
+  even when the pointer is elsewhere. It returns the button and mask on a click over the field.
+  Recording and both settings methods require the commands capability.
+- UI packs only. Call `ClickCastMember(raid, name [, into])` on the hovered player row before normal clicks.
+  Pass true for a raid row. Use an empty name on a non-player part of the row to cancel a held click.
+  A true first result consumes the gesture. The optional second result is a binding row with `member`,
+  `distance`, `range` and `reason` (empty when ready). Each preview sets `range` to the effective
+  range or 0 if the check stopped before measuring it. This method requires actions and target.
+
+### Add-on group and raid frames
+
+An add-on's Lua window can use the same saved shortcuts and checks. Call
+`hs.UI.spells.ClickCastFrame(raid, name, spawnID, incarnation [, into])` immediately after the player's
+button on each draw. It checks the last item's hover and active state. Pass true for a raid member
+or false for a group member. Use the player's full roster name, current spawn ID and the matching
+`HailstoneSpawn.incarnation` from the same observation. The incarnation can be an integer or its
+decimal text. This call needs `read`, `ui`, `target` and `actions`.
+
+Use a stable, unique button ID. Only offer the gesture on interactive player rows. Skip pets, empty
+slots, layout editing, click-through mode and any gestures your add-on reserves for management.
+The following example uses an add-on's existing row, target and menu functions.
+
+```lua
+local api = hs.UI
+local cast = api.Supports("spells", "ClickCastFrame") and api.spells.ClickCastFrame
+local preview = {}
+local function drawMember(row, width, height)
+  local hit = ui.InvisibleButton(row.buttonID, width, height)
+  local used, info
+  if cast and row.interactive and row.livePlayer then
+    used, info = cast(true, row.name, row.spawnID, row.incarnation, preview)
+  end
+  if not used and row.interactive then
+    if hit then targetMember(row) end
+    memberMenu(row)
+  end
+  if info then
+    local reason = info.reason ~= "" and ("\n" .. info.reason) or ""
+    ui.SetTooltip(info.name .. " → " .. info.member .. reason)
+  end
+end
+```
+
+The first result is true when the native gesture owns the click, including a rejected cast. Honor it
+on press and release. The optional preview has the same fields as `ClickCastMember`. The caller, control,
+member, spawn and incarnation must match through release. Otherwise the client cancels the cast.
+The helper never infers a player from drawn text or takes over another window's clicks.
+
 ## Server add-ons warning
 
 API 1.6 adds `addons.Policy()` and `addons.PolicyAction(action, serial)` (flat `hs.AddonPolicy`,

@@ -10,7 +10,7 @@ does not bypass a function's own caller, screen or server-state checks.
 `API.version`, `API.Supports(module[, member])` and `API.Describe([module[, member]])`
 provide contract version and structural discovery. They confer no permissions.
 
-Coverage: **442/442 method implementation links**, **442/442 adjacent binding comment excerpts**, and **6/6 constant implementation links**. Excerpts below are verbatim binding comments; they preserve any documented signatures and results, and do not invent omitted arguments or results. **See binding** marks an author documentation gap.
+Coverage: **448/448 method implementation links**, **448/448 adjacent binding comment excerpts**, and **6/6 constant implementation links**. Excerpts below are verbatim binding comments; they preserve any documented signatures and results, and do not invent omitted arguments or results. **See binding** marks an author documentation gap.
 
 Unresolved method implementations: none.
 Unresolved constant implementations: none.
@@ -574,12 +574,17 @@ called it, by priority and registration order.
 
 | Member | Documented signature / binding comment | Existing binding | Required capabilities | Hook policy |
 | --- | --- | --- | --- | --- |
+| `API.spells.BindClickCast` | `hs.BindClickCast(oldButton, oldMods, button, mods, spell) adds (oldButton -1), edits or removes (spell 0).` | `hs.BindClickCast` · [source](../src/app/lua_ui_spellbook.cpp) | commands | closed |
 | `API.spells.Book` | `hs.SpellBook() returns an array of scribed spell records with zero-based slot and optional zero-based gem.` | `hs.SpellBook` · [source](../src/app/lua_ui_spellbook.cpp) | none (outer gate) | closed |
 | `API.spells.BookClick` | `hs.SpellBookClick(slot) returns true if the click on a zero-based slot requested scribing or picked up a spell.` | `hs.SpellBookClick` · [source](../src/app/lua_ui_spellbook.cpp) | actions | closed |
 | `API.spells.BookMemorize` | `hs.SpellBookMemorize(slot, gem) requests memorization from the book. Both indices start at zero. Returns nothing.` | `hs.SpellBookMemorize` · [source](../src/app/lua_ui_spellbook.cpp) | actions | closed |
 | `API.spells.BookState` | `hs.SpellBookState() returns a table with book, posture, memorization and cursor state and a one-based gems array.`<br>`It returns an empty table while disconnected.` | `hs.SpellBookState` · [source](../src/app/lua_ui_spellbook.cpp) | none (outer gate) | closed |
 | `API.spells.BookSwap` | `hs.SpellBookSwap(slot) clicks a zero-based book slot for a swap and returns nothing.` | `hs.SpellBookSwap` · [source](../src/app/lua_ui_spellbook.cpp) | actions | closed |
 | `API.spells.ButtonCoolDown` | `top, r, g, b, a, remainingMs, reuseMs = hs.ButtonCoolDown(name, child, y0, y1) -- a button's cool-down rectangle:`<br>`from y0 + ftol(fraction * (y1 - y0)) down to y1, the button's width, in`<br>`user colour 0x15f at alpha 0x40; nil while idle. The window may also supply remaining/reuse milliseconds`<br>`(combat ability buttons); both are 0 while idle or when the window has no timing detail.` | `hs.ButtonCoolDown` · [source](../src/app/lua_ui.cpp) | none (outer gate) | closed |
+| `API.spells.CaptureClickCast` | `hs.CaptureClickCast() returns the clicked button and modifier mask over the editor's recording field.` | `hs.CaptureClickCast` · [source](../src/app/lua_ui_spellbook.cpp) | commands | closed |
+| `API.spells.ClickCastFrame` | `hs.ClickCastFrame(raid, member, spawnID, incarnation [, into]) handles the last player button in a UI window.` | `hs.ClickCastFrame` · [source](../src/app/lua_ui_spellbook.cpp) | read, ui, actions, target | closed |
+| `API.spells.ClickCastMember` | `hs.ClickCastMember(raid, member [, into]) returns whether the gesture was taken, plus a preview if bound.` | `hs.ClickCastMember` · [source](../src/app/lua_ui_spellbook.cpp) | actions, target | closed |
+| `API.spells.ClickCasting` | `hs.ClickCasting([into]) returns character settings, bindings, keyboard conflicts and eligible gems, or nil outside play.` | `hs.ClickCasting` · [source](../src/app/lua_ui_spellbook.cpp) | none (outer gate) | closed |
 | `API.spells.CoolDownColor` | `r, g, b, a = hs.CoolDownColor()   -- the cool-down rectangle's colour (GetUserColor(0x15f) at alpha 0x40), for an`<br>``item's `cooldown` (hs.Item, hs.BagSlotItem, hs.SlotItem)`` | `hs.CoolDownColor` · [source](../src/app/lua_ui.cpp) | none (outer gate) | closed |
 | `API.spells.DeleteSet` | `hs.DeleteSpellSet(index) deletes the set at the one-based index and returns nothing.` | `hs.DeleteSpellSet` · [source](../src/app/lua_ui_spellbook.cpp) | commands | closed |
 | `API.spells.Details` | `hs.SpellDetails(spellId) returns title, description or nil for an unknown spell.` | `hs.SpellDetails` · [source](../src/app/lua_ui_spellbook.cpp) | none (outer gate) | closed |
@@ -592,6 +597,7 @@ called it, by priority and registration order.
 | `API.spells.Icon` | `hs.SpellIcon(icon) returns texture, u0, v0, u1, v1 or nil if the texture is unavailable.` | `hs.SpellIcon` · [source](../src/app/lua_ui_spellbook.cpp) | none (outer gate) | closed |
 | `API.spells.MemorizeSet` | `hs.MemorizeSpellSet(index) returns whether the client accepted the one-based set index for memorization.` | `hs.MemorizeSpellSet` · [source](../src/app/lua_ui_spellbook.cpp) | actions | closed |
 | `API.spells.SaveSet` | `hs.SaveSpellSet(name) saves the current gems and returns nothing. hs.SaveSpellSet(name, spells) takes a one-based`<br>`array of spell ids (-1 for empty) and returns the one-based set index or nil on failure.` | `hs.SaveSpellSet` · [source](../src/app/lua_ui_spellbook.cpp) | commands | closed |
+| `API.spells.SetClickCasting` | `hs.SetClickCasting(enabled, group, raid) changes only the three switches and returns success.` | `hs.SetClickCasting` · [source](../src/app/lua_ui_spellbook.cpp) | commands | closed |
 | `API.spells.Sets` | `hs.SpellSets() returns a one-based array of {name, inUse, spells} records, including unused slots.` | `hs.SpellSets` · [source](../src/app/lua_ui_spellbook.cpp) | none (outer gate) | closed |
 | `API.spells.Show` | `hs.ShowSpell(spellId [, temporary]) opens the spell display and returns nothing.` | `hs.ShowSpell` · [source](../src/app/lua_ui_spellbook.cpp) | commands | closed |
 | `API.spells.SlotLines` | `hs.SpellSlotLines(spellId [, knownRevision]) returns revision, text or just revision when unchanged.`<br>`It returns nil when the spell is unknown or slot details are disabled.` | `hs.SpellSlotLines` · [source](../src/app/lua_ui_spellbook.cpp) | none (outer gate) | closed |

@@ -1065,6 +1065,7 @@ The lists below name only what is still missing (checked against the registered 
   Quick Play, keep focus and selection together, and fill in creation options when they arrive.
 - [x] **The character creation screen drawn by the modern and gamepad packs** (`hs.CharacterCreate`, `ui/<pack>/charcreate.lua`): name with a random one, gender, race, class, deity, start city, stats, the game's descriptions, Appearance. Open: played through live in both packs.
 - [x] The spell book: memorize only into an empty gem; Mem. This Page does nothing in RoF2 either.
+- [x] Native click casting on group and raid members, with per-character spell and mouse bindings in Modern and Gamepad.
 - [x] The compass's heading error below Sense Heading 200, reset by a successful Sense Heading (checked live); sense heading's raw heading and the South band match the original.
 - [x] The item display's placeable, collectible, No Destroy, No Storage and trophy lines (stock EQEmu sends none of this data).
 - [x] **Context tips** for experience, invites, consent, red-con target, world containers and more. Tip table ids fixed (two missing entries had shifted every tip from 0x38); OP_ConsentResponse / OP_DenyResponse handled. Open: the tips listed in unknowns.md.

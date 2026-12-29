@@ -319,6 +319,8 @@ ui.window("HUD Target", function()
 end)
 
 -- ---------------------------------------------------------------- group
+local clicks = dofile("lib/click_casting.lua")
+local preview = {}
 local MEMBER_IDS = {} -- each row's button and the group window's gauge for it
 for i = 1, 5 do
   MEMBER_IDS[i] = { button = "##member" .. i, gauge = "Gauge" .. i, pet = "PetGauge" .. i,
@@ -381,9 +383,6 @@ ui.window("HUD Group", function()
       ui.SetCursorPos(0, y - y0)
       local clicked = ui.InvisibleButton(ids.button, x1 - x0, T.px(m.rowH))
       local hovered = ui.IsItemHovered()
-      if hovered and not ui.GetIO().alt and ui.IsMouseClicked(ui.Mouse.Right) then
-        API.windows.ClickChild("GroupWindow", ids.gauge, "right")
-      end
       T.panel(x0, y, x1, ry1, hovered and 1 or 0.85, T.px(12))
       local p = T.px(12)
       T.font(18)
@@ -394,7 +393,8 @@ ui.window("HUD Group", function()
         readoutW = readoutW + iconGap + iconSize
         roles.Pin(x1 - p - readoutW, y + T.px(6) + (th - iconSize) / 2, iconSize, true, C.accent)
       end
-      local name = T.fit(m.name:gsub("\n.*", ""), x1 - x0 - 2 * p - readoutW - T.px(8)
+      local member = m.name:gsub("\n.*", "")
+      local name = T.fit(member, x1 - x0 - 2 * p - readoutW - T.px(8)
         - (iconW > 0 and iconW + T.px(6) or 0))
       local nameW = ui.CalcTextSize(name)
       T.draw(x0 + p, y + T.px(6), name)
@@ -425,11 +425,21 @@ ui.window("HUD Group", function()
         if m.pet then
           local bottom = by + T.px(19)
           T.bar(x0 + p, by, x1 - p, bottom, m.pet, C.good, "Pet HP", m.petText)
-          if clicked and ui.IsMouseHoveringRect(x0 + p, by, x1 - p, bottom) then child = ids.pet end
+          if (hovered or clicked) and ui.IsMouseHoveringRect(x0 + p, by, x1 - p, bottom) then child = ids.pet end
         end
         T.unfont()
       end
-      if clicked then API.windows.ClickChild("GroupWindow", child, "left") end
+      local used, info
+      if hovered then
+        used, info = API.spells.ClickCastMember(false, child == ids.pet and "" or member, preview)
+      end
+      if not used then
+        if hovered and not ui.GetIO().alt and ui.IsMouseClicked(ui.Mouse.Right) then
+          API.windows.ClickChild("GroupWindow", ids.gauge, "right")
+        end
+        if clicked then API.windows.ClickChild("GroupWindow", child, "left") end
+      end
+      if info then clicks.Preview(info) end
       y = ry1 + T.px(6)
     end
   end)

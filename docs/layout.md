@@ -353,6 +353,11 @@ and hash counts (mapped bytes are address space, not resident memory). Design an
 From entering the world until leaving it (camp, logout, a lost connection), a character plays with its own
 `servers/<profile>/characters/<world>/<character>/hailstone.ini` (`Config::attach_character`).
 
+Click casting saves `click_cast.enabled` (off by default), `click_cast.group` and `click_cast.raid`
+(both on by default) in that file. `click_cast.bindings` lists comma-separated `button:modifiers:spellID`
+entries. The numbers match the [spell UI API](ui-api.md#click-casting). Empty or malformed entries and
+reserved shortcuts are ignored. The first binding for a shortcut wins.
+
 - Its first entry makes that file from `hailstone.ini`'s keys as they are then.
 - After that it is the character's: changes to `hailstone.ini` do not reach it. The exception is a key the file
   does not have yet (one added to `hailstone.ini` since, such as `display.animation_packs`). It is copied in at the

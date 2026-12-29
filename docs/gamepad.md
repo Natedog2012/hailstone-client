@@ -334,6 +334,13 @@ minimum or farther than its maximum range is tinted red (`outOfRange` with `hs.U
 "Tint button" cue), on the extra hot bars too; Options > Hot Bars > Out-of-range cue turns it off
 (`hotbar.rangeCue` in `ui/settings/gamepad.txt`).
 
+### Click casting
+
+Open **All Windows → Character → Click Casting**, use **Options → Controls** or type `/clickcast`.
+Use **A** to edit a binding and **LB** or **RB** to change the spell. The shortcuts work with the mouse
+on group and raid members. The controller's own targeting and menu buttons keep their usual actions.
+See [Click casting](mechanics.md#click-casting) for the shortcut and conflict rules.
+
 ### Group roles
 
 group.lua, lib/role_icons.lua. The Group window (main menu, Group) lists the player, then the members, with icons

@@ -461,6 +461,8 @@ void GameConnection::send_command(const std::string& typed, CommandSource source
         if (word == "/camera" && client_commands_ && client_commands_("Hailstone_camera", std::string(rest))) return;
         if (word == "/chatmanager" && client_commands_ && client_commands_("Hailstone_chatmanager", std::string(rest)))
             return;
+        if (word == "/clickcast" && client_commands_ && client_commands_("Hailstone_clickcast", std::string(rest)))
+            return;
         if (word == "/recent" && client_commands_ && client_commands_("Hailstone_recent", std::string(rest)))
             return;
         if (word == "/chattabs" && client_commands_ && client_commands_("Hailstone_chattabs", std::string(rest)))

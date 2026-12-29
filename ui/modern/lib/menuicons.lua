@@ -219,6 +219,10 @@ local ICONS = {
     book()
     star(0.15, 0.02, 0.38)
   end,
+  mouse = function()
+    rect(-0.62, -0.92, 0.62, 0.92, 0.62)
+    line(0, -0.55, 0, -0.12)
+  end,
   aa = function() star(0, 0.05, 0.9) end,
   buffs = function()
     circle(0, 0, 0.85)
@@ -436,6 +440,7 @@ local BY_TEXT = {
   ["Alarm"] = "alarm",
   ["Expeditions"] = "expedition", ["Quest Journal"] = "journal", ["Quests"] = "quests",
   ["Player Information"] = "card", ["Pet"] = "pet", ["Spell Gems"] = "gem", ["Spell Book"] = "spellbook",
+  ["Click Casting"] = "mouse",
   ["Change Appearance"] = "person",
   ["Alternate Advancement"] = "aa", ["Buffs"] = "buffs", ["Short Duration Buffs"] = "shortbuffs",
   ["Leadership"] = "leadership", ["Skills"] = "skills", ["Blocked Buffs"] = "blocked",

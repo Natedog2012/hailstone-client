@@ -1041,6 +1041,25 @@ Slots act as classic's (`lib/items.lua`): the same button phases, and drags to h
 - Holding the left button half a second, or dragging off, puts a hotbutton for it on the cursor (`hs.ClickSlot(slot, bag, "leftheld")`, `hs.BagSlotClick(window, i, "leftheld")`; CInvSlotWnd::HandleLButtonHeld, `game::inventory_hot_button`).
 - That hotbutton is an item link (type 12) that follows the item, found by serial, else item id (`game::hot_button_item_slot`). A link found by its id takes that item's serial and the hotbuttons are saved (on the file thread), as CHotButtonWnd_UpdateButtonStates @0x5516c0 does (FindItemByGUID, then FindItemByID; on the id match the record takes the item's GUID and SaveHotButtonsToIni runs; with neither the button shows eqstr 0x1952). Hailstone looks at every bar's current page (`ActionsUi::rebind_item_links`), the original at the open bar windows' pages. With Alt (the original's keyboard flags & 0xc), or on an empty slot, it is the slot itself (type 5, top-level slots only).
 
+#### Click casting
+
+**EQ → Character → Click Casting**, `/clickcast` and **Options → Controls** all use the same
+`ClickCastingWindow` in both packs. The editor in `click_casting.lua` and
+its helper in `lib/click_casting.lua` reuse the [spell view](ui-api.md#click-casting). The view's owner
+changes when the character settings reload so an unfinished edit cannot transfer to the next character.
+The group and raid windows ask for a preview only on the hovered row. A consumed gesture suppresses the
+frame's regular action. The preview can change with distance or recovery and marks the hovered window
+volatile while click casting is active.
+
+The C++ binding model lives in `app/click_casting.cpp`. The editor, save and cast check the same
+primary and alternate keyboard assignments. The field registers every time it draws, including when
+the pointer is elsewhere. The key map waits for the paint that receives a middle or side button
+over the UI, including when ImGui queues a modifier and the pointer move for separate paints.
+Unclaimed buttons reach the key map on the next update. Each UI frame checks the modifiers of a
+held cast even when the pointer has left the member row.
+`GameConnection::click_cast_member` resolves the member and checks the spawn identity again at release
+and before sending. See [Click casting](mechanics.md#click-casting) for the player rules.
+
 #### Group roles
 
 In a group, right-click a member's name in the Group window, or your own in the Player window, for Main Tank, Main Assist and Puller toggles, in both packs (`hs.ClickChild("GroupWindow", "Gauge<n>", "right")` / `hs.ClickChild("PlayerWindow", "PlayerHP", "right")`, true when it took the click).

@@ -196,6 +196,51 @@ TEST_CASE("UI interfaces: installed records and actual loading status are indepe
     CHECK(app::ui_call_caps("InterfaceStatus") == 0);
 }
 
+TEST_CASE("Click casting: Lua keeps forgotten spells, trims reused rows and rejects stale edits") {
+    test::Rig rig;
+    REQUIRE(rig.to_zone());
+    test::ScratchDir scratch{"click_cast_view"};
+    Config config;
+    config.set("click_cast.bindings", "0:1:1518,2:0:203");
+    auto actions = std::make_unique<app::ActionsUi>(config, scratch.path() / "hailstone.ini");
+    ContractUi ui;
+    ui.host.conn = &rig.conn;
+    ui.host.actions = actions.get();
+    CHECK(ui.run("return hs.UI.spells.ClickCasting()") == "nil");
+    CHECK(ui.run("return hs.UI.spells.SetClickCasting(true,true,true)") == "false");
+    ui.host.in_game = ui.host.ui_ready = true;
+    CHECK(ui.run(R"lua(
+        local api = hs.UI.spells
+        local v = api.ClickCasting()
+        assert(not v.enabled and v.group and v.raid)
+        local rows, first = v.bindings, v.bindings[1]
+        assert(#rows == 2 and first.id == 1518 and first.gem == 0)
+        assert(not api.BindClickCast(-1, 0, 0, 0, 1518))
+        assert(not api.BindClickCast(-1, 0, 0, 1, 1518))
+        assert(api.SetClickCasting(true, false, true))
+        assert(api.BindClickCast(2, 0, 2, 0, 0))
+        assert(not api.BindClickCast(2, 0, 2, 0, 0))
+        assert(api.ClickCasting(v) == v and v.bindings == rows and rows[1] == first)
+        return #rows == 1 and v.enabled and not v.group and v.raid
+    )lua") == "true");
+    CHECK(config.get_string("click_cast.bindings") == "0:1:1518");
+    const int hot = static_cast<int>(game::KeyCommand::HOT1_1);
+    REQUIRE(actions->keymap().bind(hot, 1, {0xf1, false, true}));
+    CHECK(ui.run(R"lua(
+        local api = hs.UI.spells
+        saved = api.ClickCasting()
+        local label = saved.conflicts[2 * 5 + 3]
+        assert(label and label ~= "" and not saved.conflicts[3])
+        local ok, why = api.BindClickCast(0, 1, 3, 2, 1518)
+        return not ok and why:find("Controls") ~= nil
+    )lua") == "true");
+    CHECK(config.get_string("click_cast.bindings") == "0:1:1518");
+    REQUIRE(actions->keymap().bind(hot, 1, {}));
+    CHECK(ui.run("return hs.UI.spells.ClickCasting(saved).conflicts[2 * 5 + 3]") == "nil");
+    CHECK(app::ui_call_caps("ClickCastMember") == (plugin::kCapActions | plugin::kCapTarget));
+    CHECK(app::ui_call_caps("BindClickCast") == plugin::kCapCommands);
+}
+
 TEST_CASE("Keybinding diagnostics: retained UI view, trusted actions and native choice validation") {
     test::ScratchDir scratch{"key_review_ui"};
     Config config;
@@ -274,7 +319,7 @@ TEST_CASE("Keybinding diagnostics: clearing one of two matching keys doesn't hid
 
 TEST_CASE("UI contract: discovery reports client structure independently of game and permission state") {
     ContractUi ui;
-    CHECK(ui.run("return hs.UI.version.major .. '.' .. hs.UI.version.minor") == "1.35");
+    CHECK(ui.run("return hs.UI.version.major .. '.' .. hs.UI.version.minor") == "1.36");
     CHECK(ui.run("return hs.UI.session.InGame()") == "false");
     CHECK(ui.run("return hs.UI.Supports('session', 'InGame') and hs.UI.Supports('chat')") == "true");
     CHECK(ui.run("return hs.UI.Supports('missing') or hs.UI.Supports('chat', 'Missing')") == "false");

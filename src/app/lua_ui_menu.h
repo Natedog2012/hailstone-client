@@ -73,6 +73,7 @@ inline constexpr int kMenuChatWindowManager = 0x10008;
 inline constexpr int kMenuNameplateManager = 0x10009;
 inline constexpr int kMenuKeyDiagnostics = 0x1000a;
 inline constexpr int kMenuRecentTeammates = 0x1000b;
+inline constexpr int kMenuClickCasting = 0x1000c;
 // Hailstone: the plugins' menu entries (plugin/ui_bridge.h) in a "Plugins" submenu; entry i's row returns
 // kMenuPluginFirst + i.
 inline constexpr int kMenuPluginFirst = 0x20000;
@@ -86,6 +87,7 @@ struct CascadeWindowAvailability {
     bool nameplate_manager = false;
     bool key_diagnostics = false;
     bool recent_teammates = false;
+    bool click_casting = false;
 
     bool operator==(const CascadeWindowAvailability&) const = default;
 };
@@ -98,8 +100,8 @@ public:
     // (menu_command_offered; every row when it is empty); a command name the key map does not know (a later
     // client's) drops its row. A submenu left empty goes, and so do the separators that no longer part two rows.
     // Hailstone adds "Lua Scripts", "Web Browser" and "Report a Bug" (kMenuScripts, kMenuWebBrowser, kMenuReportBug)
-    // to the top menu before Help, else before Camp & Quit. Layout Profiles, the UI Managers submenu and
-    // Help's Keybinding Diagnostics are offered when the interface draws their windows.
+    // to the top menu before Help, else before Camp & Quit. Layout Profiles, the UI Managers submenu,
+    // Help's Keybinding Diagnostics and Character's Click Casting are offered when the interface draws their windows.
     //
     // Hailstone: the rows come from hailstone_layout(), the same whatever game folder the player uses (a live
     // client's CascadeMenu.txt differs from RoF2's), unless the server's files bring a CascadeMenu.txt: that one

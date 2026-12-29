@@ -56,6 +56,7 @@
 #include "net/social_packets.h"
 #include "net/spell_packets.h"
 #include "net/zone_packets.h"
+#include "platform/window.h"
 #include "plugin/hooks.h"
 #include "plugin/policy.h"
 #include "manual_clock.h"
@@ -1112,15 +1113,15 @@ struct RolePackRig {
         });
     }
     ~RolePackRig() { lua.reset(); }
-    // `before` runs between ImGui's NewFrame and the scripts (a pad focus put on an item, say).
+    // The player handles input after ImGui's NewFrame and before the UI host and scripts.
     void frames(int count, const std::function<void()>& before = {}) {
         for (int i = 0; i < count; ++i) {
             ImGui::GetIO().DeltaTime = 1.0f / 60.0f;
-            t.api->begin_frame();
             // This fixture intentionally replaces legacy bindings after registration (including the whole pad table).
             hailstone::test::sync_ui_api_aliases(lua->state());
             ImGui::NewFrame();
             if (before) before();
+            t.api->begin_frame();
             lua->frame();
             ImGui::Render();
             const bool errors_visible = ImGui::FindWindowByName("UI errors") != nullptr;
@@ -1293,6 +1294,311 @@ TEST_CASE("Minimap: idle fading follows movement, zone and map choices, ignoring
     check(2, visible);
     REQUIRE(r.lua->set_setting("hud.minimap", "0"));
     check(2, "return minimapAlpha == nil");
+}
+
+TEST_CASE("Click casting: both packs edit bindings and protect reserved shortcuts") {
+    constexpr auto window = "ClickCastingWindow";
+    for (const std::string pack : {"modern", "gamepad"}) {
+        CAPTURE(pack);
+        const bool modern = pack == "modern";
+        RolePackRig r(pack, {"click_casting.lua"});
+        Config config;
+        app::ActionsUi actions(config, r.scratch.path() / "hailstone.ini");
+        r.t.host.actions = &actions;
+        auto& model = actions.click_casting;
+        auto& conn = r.t.conn;
+        net::GameConnectionTestAccess::state(conn) = net::ConnectionState::InZone;
+        auto table = std::make_shared<game::SpellTable>();
+        REQUIRE(table->parse(mq_test::spell_line({{0, "6101"}, {1, "Fixture Ward"}, {83, "1"}, {98, "5"}})) == 1);
+        conn.set_spell_table_for_test(table);
+        net::GameConnectionTestAccess::spells(conn).gems[1].spell = 6101;
+        r.frames(2);
+        REQUIRE(r.t.api->replaces(window)); // Required for the EQ menu even when the editor is closed.
+        CHECK_FALSE(r.t.api->shown(window));
+        r.t.api->show(window, true);
+        r.frames(3);
+        REQUIRE(r.t.api->shown(window));
+
+        // Observe widget bounds, then send real mouse events through ImGui and the pack's editor.
+        REQUIRE(r.run(R"lua(
+          for _, field in ipairs({"Button", "InvisibleButton", "Checkbox"}) do
+            local original = ui[field]
+            ui[field] = function(id, ...)
+              local value, changed = original(id, ...)
+              if id == wanted then roleTextRect = {ui.GetItemRect()} end
+              return value, changed
+            end
+          end
+          return true
+        )lua") == "true");
+        const auto click = [&](const char* id, int button = ImGuiMouseButton_Left) {
+            CAPTURE(std::string(id));
+            REQUIRE(r.run(std::format("wanted = '{}'; roleTextRect = nil; return true", id)) == "true");
+            r.frames(2);
+            const auto rect = drawn_text_rect(r);
+            REQUIRE(rect.size() == 4);
+            auto& io = ImGui::GetIO();
+            io.AddMousePosEvent((rect[0] + rect[2]) / 2, (rect[1] + rect[3]) / 2);
+            r.frames(2);
+            io.AddMouseButtonEvent(button, true);
+            r.frames(1);
+            io.AddMouseButtonEvent(button, false);
+            r.frames(2);
+        };
+        CHECK_FALSE(model.enabled);
+        // Closing from outside the editor (for example /clickcast) discards only the unsaved draft.
+        click(modern ? "+ Add binding" : "##add");
+        // The first frame over the field can already contain Mouse 4. Deliver the key
+        // before the pack draws, just as the player update does on a fresh HUD frame.
+        constexpr int hot = static_cast<int>(game::KeyCommand::HOT1_1);
+        REQUIRE(r.run(std::format("wanted = '{}'; roleTextRect = nil; return true",
+                                  modern ? "Shift + Left" : "##capture")) == "true");
+        auto& io = ImGui::GetIO();
+        io.AddMousePosEvent(1, 1);
+        r.frames(2);
+        const auto field = drawn_text_rect(r);
+        REQUIRE(field.size() == 4);
+        platform::InputState input;
+        input.focused = true;
+        const auto keys = [&] {
+            CHECK(actions.process_keys(input, true, io.WantCaptureMouse).empty());
+            input.key_events.clear();
+        };
+        for (const bool shift : {false, true}) {
+            CAPTURE(shift);
+            REQUIRE(actions.keymap().bind(hot, 1, game::KeyCombo{0xf1, shift}));
+            io.AddMousePosEvent(1, 1);
+            r.frames(2);
+            r.t.api->begin_frame(false); // an idle update reusing the last paint
+            CHECK(actions.process_keys(input, true).empty());
+            if (shift) {
+                // ImGui splits this modifier and the following pointer move over two paints.
+                io.AddKeyEvent(ImGuiMod_Shift, true);
+                input.key_down[0x2a] = true;
+                input.key_events.push_back({0x2a, true, false});
+            }
+            io.AddMousePosEvent((field[0] + field[2]) / 2, (field[1] + field[3]) / 2);
+            io.AddMouseButtonEvent(3, true);
+            input.key_events.push_back({0xf1, true, false});
+            r.frames(2, keys);
+            CHECK(r.run(std::format("local d = {}_click_casting.draft; return d.button == 3 and d.mods == {} "
+                                    "and d.conflict ~= nil", pack, shift ? 1 : 0)) == "true");
+            io.AddMouseButtonEvent(3, false);
+            input.key_events.push_back({0xf1, false, false});
+            if (shift) {
+                io.AddKeyEvent(ImGuiMod_Shift, false);
+                input.key_down[0x2a] = false;
+                input.key_events.push_back({0x2a, false, false});
+            }
+            r.frames(2, keys);
+            CHECK_FALSE(actions.keymap().held(hot));
+        }
+        r.t.api->show(window, false);
+        CHECK_FALSE(model.recording);
+        REQUIRE(actions.keymap().bind(hot, 1, game::KeyCombo{0xf1}));
+        input.key_events = {{0xf1, true, false}, {0xf1, false, false}};
+        CHECK(actions.process_keys(input, true, true).size() == 2);
+        REQUIRE(actions.keymap().bind(hot, 1, {}));
+        r.frames(2);
+        CHECK_FALSE(r.t.api->shown(window));
+        r.t.api->show(window, true);
+        r.frames(2);
+        click(modern ? "Enable click casting" : "##enabled");
+        click(modern ? "Raid frames" : "##raid");
+        CHECK(model.enabled);
+        CHECK(model.group);
+        CHECK_FALSE(model.raid);
+        click(modern ? "+ Add binding" : "##add");
+        click("Shift"); // The suggested Shift + Left becomes the reserved plain left click.
+        click(modern ? "Save" : "##save");
+        CHECK(model.bindings.empty());
+        click("Ctrl");
+        click(modern ? "Save" : "##save");
+        REQUIRE(model.bindings.size() == 1);
+        REQUIRE(model.find(ImGuiMouseButton_Left, 2));
+        CHECK(model.find(ImGuiMouseButton_Left, 2)->spell == 6101);
+
+        // Warm the populated list, without the probe allocating a rectangle on each draw.
+        REQUIRE(r.run("wanted = nil; return true") == "true");
+        r.frames(30);
+        auto& bytes = core::frame_sections::current_bytes();
+        auto& times = core::frame_sections::current();
+        bytes.clear();
+        times.clear();
+        constexpr int frames = 120;
+        r.frames(frames);
+        const auto editor = [](const auto& row) { return row.first == std::string_view("Lua window Click Casting"); };
+        const auto allocation = std::find_if(bytes.begin(), bytes.end(), editor);
+        const auto time = std::find_if(times.begin(), times.end(), editor);
+        REQUIRE(allocation != bytes.end());
+        REQUIRE(time != times.end());
+        MESSAGE(pack, " Click Casting - ", static_cast<double>(allocation->second) / frames, " B/frame, ",
+                time->second / frames, " ms/frame");
+        CHECK(allocation->second < 512 * frames);
+        bytes.clear();
+        times.clear();
+
+        click(modern ? "+ Add binding" : "##add");
+        click("Shift");
+        click("Ctrl"); // Already assigned. Leave the saved shortcut and this draft intact.
+        click(modern ? "Save" : "##save");
+        CHECK(model.bindings.size() == 1);
+        click(modern ? "Cancel" : "##cancel");
+        click(modern ? "##edit" : "##row");
+        click(modern ? "Ctrl + Left" : "##capture", ImGuiMouseButton_Middle);
+        click(modern ? "Save" : "##save");
+        REQUIRE(model.bindings.size() == 1);
+        REQUIRE(model.find(ImGuiMouseButton_Middle, 0));
+        CHECK(model.find(ImGuiMouseButton_Middle, 0)->spell == 6101);
+        click(modern ? "##edit" : "##row");
+        click(modern ? "Remove" : "##remove");
+        CHECK(model.bindings.empty());
+        if (modern) {
+            r.t.host.close_top_window = true;
+            r.frames(2);
+            CHECK_FALSE(r.t.host.close_top_window);
+        } else {
+            click("##close");
+        }
+        r.frames(3);
+        CHECK_FALSE(r.t.api->shown(window));
+        CHECK(r.t.api->replaces(window));
+    }
+}
+
+TEST_CASE("Click casting: group and raid rows own a bound press through cancellation in both packs") {
+    using Access = net::GameConnectionTestAccess;
+    for (const std::string pack : {"modern", "gamepad"}) {
+        for (const std::string script : {"group.lua", "raid.lua", "hud.lua"}) {
+            const bool modern = pack == "modern";
+            if (modern && script == "hud.lua") continue;
+            CAPTURE(pack);
+            CAPTURE(script);
+            const bool raid = script == "raid.lua";
+            RolePackRig r(pack, {script});
+            Config config;
+            app::ActionsUi actions(config, r.scratch.path() / "hailstone.ini");
+            r.t.host.actions = &actions;
+            auto& model = actions.click_casting;
+            model.enabled = true;
+            model.bindings = {{ImGuiMouseButton_Left, 1, 6101}, {ImGuiMouseButton_Right, 1, 6101},
+                              {ImGuiMouseButton_Middle, 4, 6101}};
+            auto& conn = r.t.conn;
+            Access::state(conn) = net::ConnectionState::InZone;
+            r.group("Leader");
+            if (raid) {
+                game::RaidMember row;
+                row.name = "Willow";
+                row.group = 0;
+                REQUIRE(Access::raid(conn).add(row));
+                Access::raid(conn).active = true;
+            } else {
+                REQUIRE(Access::group(conn).add("Willow", 50, false, ""));
+            }
+            r.t.api->show(raid ? "RaidWindow" : "GroupWindow", true);
+            net::Spawn member;
+            member.name = "Willow";
+            member.spawn_id = 20;
+            member.race = 1;
+            member.hp_percent = 100;
+            member.targetable = member.targetable_with_hotkey = true;
+            conn.receive_zone_packet_for_test(net::encode(member));
+            auto table = std::make_shared<game::SpellTable>();
+            REQUIRE(table->parse(mq_test::spell_line({{0, "6101"}, {1, "Fixture Ward"}, {9, "100"},
+                                                      {83, "1"}, {98, "5"}})) == 1);
+            conn.set_spell_table_for_test(table);
+            auto& gem = Access::spells(conn).gems[0];
+            gem.spell = 6101;
+            REQUIRE(r.run(kTextRectHook) == "true");
+            r.frames(1);
+            if (!modern && script == "group.lua") REQUIRE(r.run("GPSTATE.groupOpen = true; return true") == "true");
+            REQUIRE(r.run("roleTextPrefix = 'Willow'; return true") == "true");
+            r.frames(3);
+            const auto rect = drawn_text_rect(r);
+            REQUIRE(rect.size() == 4);
+            auto& io = ImGui::GetIO();
+            io.AddMousePosEvent(rect[0] + rect[2] / 2, rect[1] + rect[3] / 2);
+            io.AddKeyEvent(ImGuiMod_Shift, true);
+            r.frames(2);
+            io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+            r.frames(1);
+            REQUIRE(model.press);
+            CHECK(model.press->raid == raid);
+            CHECK(model.press->name == member.name);
+            CHECK(model.press->spawn == member.spawn_id);
+            if (!modern) {
+                // Leave the row without crossing the drag threshold. No row gets
+                // a chance to see Shift go up and back down during this excursion.
+                const auto threshold = io.MouseDragThreshold;
+                io.MouseDragThreshold = io.DisplaySize.x + io.DisplaySize.y;
+                io.AddMousePosEvent(1, 1);
+                r.frames(1);
+                io.AddKeyEvent(ImGuiMod_Shift, false);
+                r.frames(1);
+                io.AddKeyEvent(ImGuiMod_Shift, true);
+                io.AddMousePosEvent(rect[0] + rect[2] / 2, rect[1] + rect[3] / 2);
+                r.frames(2);
+                REQUIRE(model.press);
+                CHECK(model.press->spawn == 0);
+                io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+                r.frames(2);
+                CHECK_FALSE(model.press);
+                CHECK(conn.world().target_id == 0);
+                io.MouseDragThreshold = threshold;
+                io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+                r.frames(1);
+                REQUIRE(model.press);
+                CHECK(model.press->spawn == member.spawn_id);
+            }
+            io.AddKeyEvent(ImGuiMod_Shift, false); // cancel before release, don't fall back to targeting
+            r.frames(1);
+            io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+            r.frames(2);
+            CHECK_FALSE(model.press);
+            CHECK(conn.world().target_id == 0);
+
+            // Let the modern HUD's Alt-drag handle settle over the row before pressing Middle.
+            io.AddKeyEvent(ImGuiMod_Alt, true);
+            r.frames(3);
+            // A later assignment in the alternate hotbar bank suspends the saved shortcut.
+            constexpr int hot = static_cast<int>(game::KeyCommand::HOT1_1);
+            constexpr game::KeyCombo alt_middle{0xf0, false, false, true};
+            REQUIRE(actions.keymap().bind(hot, 1, alt_middle));
+            io.AddMouseButtonEvent(ImGuiMouseButton_Middle, true);
+            r.frames(1);
+            CHECK_FALSE(model.press);
+            io.AddMouseButtonEvent(ImGuiMouseButton_Middle, false);
+            r.frames(2);
+            CHECK(conn.world().target_id == 0);
+
+            REQUIRE(actions.keymap().bind(hot, 1, {}));
+            io.AddMouseButtonEvent(ImGuiMouseButton_Middle, true);
+            r.frames(1);
+            REQUIRE(model.press);
+            CHECK(model.press->binding.button == ImGuiMouseButton_Middle);
+            CHECK(model.press->binding.mods == 4);
+            CHECK(model.press->spawn == member.spawn_id);
+            io.AddKeyEvent(ImGuiMod_Alt, false);
+            r.frames(1);
+            io.AddMouseButtonEvent(ImGuiMouseButton_Middle, false);
+            r.frames(2);
+            CHECK_FALSE(model.press);
+            CHECK(conn.world().target_id == 0);
+
+            gem.spell = game::kNoSpell; // a failed bound right click still owns the menu gesture
+            io.AddKeyEvent(ImGuiMod_Shift, true);
+            r.frames(1);
+            io.AddMouseButtonEvent(ImGuiMouseButton_Right, true);
+            r.frames(1);
+            REQUIRE(model.press);
+            CHECK(model.press->spawn == 0);
+            io.AddMouseButtonEvent(ImGuiMouseButton_Right, false);
+            r.frames(2);
+            CHECK_FALSE(model.press);
+            CHECK(r.t.host.menus.empty());
+            CHECK(conn.world().target_id == 0);
+        }
+    }
 }
 
 TEST_CASE("Group indicator pins: Modern stock and custom card pin clicks do not target the member") {

@@ -103,6 +103,13 @@ void ActionsUi::reload_keymap() {
     discard_hotbar_bindings();
     keymap_.reset_defaults(config_.get_bool("UseWASDDefault", true));
     keymap_.load(config_);
+    click_casting.load(config_);
+}
+
+void ActionsUi::save_click_casting() {
+    click_casting.press.reset();
+    click_casting.save(config_);
+    config_.save(config_path_);
 }
 
 void ActionsUi::copy_key_bindings(const std::filesystem::path& from_file) {
@@ -141,9 +148,41 @@ void ActionsUi::press_social(std::int32_t social) {
     social_queue_.current = social; // (the line and pause counters stay, as a hot button's press leaves them)
 }
 
-std::vector<game::KeyMap::Event> ActionsUi::process_keys(const platform::InputState& in, bool keyboard_free) {
+std::vector<game::KeyMap::Event> ActionsUi::process_keys(const platform::InputState& in, bool keyboard_free,
+                                                       bool mouse_over_ui) {
     auto out = std::exchange(pending_key_releases_, {});
-    if (process_binding_keys(in, out)) return out;
+    // Cancel on the transition. The held gesture must still eat its release so it cannot
+    // fall through to the frame's normal action when the window regains focus.
+    const bool lost_focus = std::exchange(click_casting.was_focused, in.focused) && !in.focused;
+    if (lost_focus && click_casting.press) click_casting.press->spawn = 0;
+    const bool capturing = process_binding_keys(in, out);
+    // The assigning key can finish capture before the same frame draws the member row.
+    click_casting.capturing_keys = capturing || capture_.command >= 0;
+    if (click_casting.capturing_keys) {
+        if (click_casting.press) click_casting.press->spawn = 0;
+        click_casting.recording = false;
+    }
+    const auto send = [&](const game::KeyCombo& key, bool pressed, bool allowed) {
+        if (allowed && keyboard_free) {
+            if (pressed) keymap_.key_down(key, out);
+            else keymap_.key_up(key.code, out);
+        } else if (pressed) {
+            // The remappable UI visibility key also works while an edit box or modal owns the keyboard.
+            const int toggle = static_cast<int>(game::KeyCommand::FULLSCREEN);
+            if (key.bound() && (keymap_.binding(toggle, 0) == key || keymap_.binding(toggle, 1) == key))
+                out.push_back({toggle, true});
+        }
+    };
+    for (auto& p : click_casting.pending) {
+        if (!p.key.bound()) continue;
+        if (!click_casting.capturing_keys && in.focused) {
+            if (click_casting.waiting(p)) continue;
+            send(p.key, true, p.keyboard_free);
+            if (p.released) send(p.key, false, p.keyboard_free);
+        }
+        p = {};
+    }
+    if (capturing) return out;
     // InputState represents the end of the frame. Reconstruct modifier transitions to carry a quick chord's
     // state all the way to hotbar dispatch, even if the modifier was released again in this frame. Each key then
     // goes with the modifiers held when it went down, not those held when the frame ended: a fast Shift+1 tapped
@@ -170,20 +209,8 @@ std::vector<game::KeyMap::Event> ActionsUi::process_keys(const platform::InputSt
             continue;
         }
         if (ev.repeat) continue;
-        if (!keyboard_free) {
-            // The remappable UI visibility key also works while an edit box or modal owns the keyboard.
-            // Capturing a new binding takes priority above; every other game command stays blocked.
-            const auto key = combo(ev.code);
-            const int toggle = static_cast<int>(game::KeyCommand::FULLSCREEN);
-            const auto matches = [&](int bank) {
-                const auto& binding = keymap_.binding(toggle, bank);
-                return binding.bound() && binding == key;
-            };
-            if (ev.down && (matches(0) || matches(1))) out.push_back({toggle, true});
-            continue;
-        }
-        if (ev.down) keymap_.key_down(combo(ev.code), out);
-        else keymap_.key_up(ev.code, out);
+        const auto key = combo(ev.code);
+        if (!click_casting.defer(key, ev.down, mouse_over_ui, keyboard_free)) send(key, ev.down, true);
     }
     if (!keyboard_free) keymap_.release_all(out);
     // Keys released while the chat had the keyboard still end their commands.
@@ -194,6 +221,10 @@ std::vector<game::KeyMap::Event> ActionsUi::process_keys(const platform::InputSt
 }
 
 void ActionsUi::enter_zone(const std::filesystem::path& hot_buttons_ini) {
+    click_casting.press.reset();
+    click_casting.pending = {};
+    click_casting.recording = false;
+    click_casting.capturing_keys = false;
     cancel_diagnostic_capture();
     discard_hotbar_bindings();
     store_.set_paging_context({});
