@@ -295,6 +295,15 @@ void open_own_console() {
 #endif
 }
 
+void attach_parent_console() {
+#if defined(_WIN32)
+    if (!GetConsoleWindow()) {
+        if (!AttachConsole(ATTACH_PARENT_PROCESS)) return;
+    }
+    use_own_console_for_output();
+#endif
+}
+
 void set_console_title(std::string_view title) {
 #if defined(_WIN32)
     if (!GetConsoleWindow()) return;

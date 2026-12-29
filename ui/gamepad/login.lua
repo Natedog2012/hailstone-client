@@ -1398,6 +1398,12 @@ local function boxPage(v, x0, y, x1, w)
     API.pregame.LoginDo("boxSetOption", "relaunch", not set.relaunch)
   end
   y = y + rh + gap
+  P.at(x0, y)
+  if P.toggle(F, "##boxconsole", "Show a console window for each headless box", set.showConsole == true, w, rh,
+        { disabled = busy }) then
+    API.pregame.LoginDo("boxSetOption", "showConsole", not set.showConsole)
+  end
+  y = y + rh + gap
   y = boxPasswords(v, x0, y, x1, w)
   if st.boxNote then y = lines(st.boxNote, x0, y, x1) + gap end
   if v.boxStatus.text ~= "" then y = lines(v.boxStatus.text, x0, y, x1) + gap end
