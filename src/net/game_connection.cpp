@@ -1766,8 +1766,7 @@ void GameConnection::apply_own_possessions(const box::Possessions& possessions) 
     // others), and the box changes its model's look itself after each move (refresh_worn_slot, do_item_slot), so the
     // copy does the same from the possessions. What it would send goes nowhere (an observer's).
     for (int slot = 0; slot < kEquipmentSlots; ++slot) refresh_worn_slot(slot);
-    // Keep the profile's dyed armor tints on initial possessions catch-up (later armor swaps go through
-    // refresh_worn_slot directly and take the new item's color).
+    // Keep the profile's dyed armor tints for each worn slot on every inventory update from the box (matching EQEmu).
     if (profile_) {
         if (auto it = world_.spawns.find(world_.player_id); it != world_.spawns.end()) {
             const std::size_t n = std::min(profile_->equipment_tint.size(), it->second.appearance.tint.size());

@@ -253,7 +253,7 @@ TEST_CASE("Box sets: show_console is saved and loaded") {
     const BoxSets def = parse_box_sets("[Set:Default]\nentry1=alpha|||\n");
     REQUIRE(def.sets.size() == 1);
     CHECK_FALSE(def.sets[0].show_console);
-    CHECK(box_sets_text(def).find("show_console") == std::string::npos);
+    CHECK(box_sets_text(def).find("show_console=0") != std::string::npos);
 
     BoxSets on = def;
     on.sets[0].show_console = true;

@@ -2708,7 +2708,9 @@ TEST_CASE("box: the display draws the shown box's windows: its UI told, frames a
         ImGui::NewFrame();
         ImDrawList& list = *ImGui::GetBackgroundDrawList();
         const int vertices_before = list.VtxBuffer.Size;
-        draw.draw(list, remote, nullptr);
+        ui::TextureNames names;
+        ui::UiTextures pictures(rig.game, names);
+        draw.draw(list, remote, &pictures);
         // Without game files the font's texture is all there is; the pack's own pictures named by their content
         // (the inventory's plate and class banner) are now sent as "u:" so the display resolves them through
         // interface_file() rather than leaving them out.
