@@ -1427,9 +1427,7 @@ void ActorRenderer::draw_layer(const FrameInfo& frame, std::uint32_t cascade, co
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout_, 0, 2, sets, 0, nullptr);
     // The parts without an alpha test need no pixel shader; the mirror's colours every part.
     const VkPipeline cutout = mirror ? mirror_pipeline_ : shadow_pipeline_;
-    const VkPipeline solid = !mirror && shadow_solid_pipeline_ && vk_.draws_tile_part(tile_part::kSolidShaders)
-                                 ? shadow_solid_pipeline_
-                                 : cutout;
+    const VkPipeline solid = !mirror && shadow_solid_pipeline_ ? shadow_solid_pipeline_ : cutout;
     VkPipeline bound_pipeline = VK_NULL_HANDLE;
     ActorView view;
     if (mirror) {
@@ -1601,9 +1599,8 @@ void ActorRenderer::record(const FrameInfo& frame, const glm::mat4& view_proj, c
     int bound_pipeline = -1;
     // Character Lamp Light, Fast: its pipelines in a frame whose records upload_lighting wrote.
     const bool lamp_sum = lamp_records_frame_ == vk_.frames_begun() && lamp_pipelines_[0] != VK_NULL_HANDLE;
-    // The opaque parts without an alpha test, where they have a pipeline of their own.
-    const VkPipeline solid =
-        vk_.draws_tile_part(tile_part::kSolidShaders) ? solid_pipelines_[lamp_sum ? 1 : 0] : VK_NULL_HANDLE;
+    // The opaque parts without an alpha test, where they have a pipeline of their own (the scene's renderer only).
+    const VkPipeline solid = scene_ ? solid_pipelines_[lamp_sum ? 1 : 0] : VK_NULL_HANDLE;
     constexpr int kSolidPass = 3; // bound_pipeline for it
     // Only what can show in this view (posed for a shadow is not seen), tested once for the passes.
     if (!seen_view_ || *seen_view_ != view_proj) {
@@ -2344,7 +2341,7 @@ void ActorRenderer::create_pipelines(const std::filesystem::path& shader_dir) {
         VkPipeline* pipeline = lamp_sum ? &lamp_pipelines_[pass] : &pipelines_[pass];
         vk_check(make_pipeline(d, vk_.pipeline_cache(), info, pipeline, lamp_sum ? "actor lamp sum" : "actor"),
                  "vkCreateGraphicsPipelines (actors)");
-        if (pass != 0 || !scene_ || !vk_.caps().tile_memory) continue;
+        if (pass != 0 || !scene_) continue;
         PipelineShader solid_fs(d, scene_shader(vk_, shader_dir, "actor_solid.frag.spv"));
         stages[1].module = solid_fs;
         vk_check(make_pipeline(d, vk_.pipeline_cache(), info, &solid_pipelines_[lamp_sum ? 1 : 0], "actor (solid)"),
@@ -2440,12 +2437,11 @@ void ActorRenderer::create_pipelines(const std::filesystem::path& shader_dir) {
     sinfo.layout = layout_;
     vk_check(make_pipeline(d, vk_.pipeline_cache(), sinfo, &shadow_pipeline_, "actor shadow"),
              "vkCreateGraphicsPipelines (actor shadows)");
-    if (vk_.caps().tile_memory) {
-        sinfo.stageCount = 1;
-        vk_check(make_pipeline(d, vk_.pipeline_cache(), sinfo, &shadow_solid_pipeline_, "actor shadow (solid)"),
-                 "vkCreateGraphicsPipelines (solid actor shadows)");
-        sinfo.stageCount = 2;
-    }
+    // Without a pixel shader: for the parts without an alpha test.
+    sinfo.stageCount = 1;
+    vk_check(make_pipeline(d, vk_.pipeline_cache(), sinfo, &shadow_solid_pipeline_, "actor shadow (solid)"),
+             "vkCreateGraphicsPipelines (solid actor shadows)");
+    sinfo.stageCount = 2;
 
     // The lights' shadow cubes (draw_point_shadow): the same, writing the distance, with no bias.
     PipelineShader pvs(d, shader_dir / "actor_point_shadow.vert.spv");

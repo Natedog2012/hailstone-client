@@ -135,8 +135,8 @@ vec3 armor_blurred(ACTOR_MAP map, vec2 uv) {
     return textureLod(ACTOR_SAMPLED(map), uv, max(ACTOR_LEVELS(map) - 3.0, 0.0)).rgb;
 }
 
-// HAILSTONE_SOLID (actor_solid.frag, DeviceCaps::tile_memory): the opaque parts without an alpha test, on a GPU that finds
-// the nearest solid surface before it shades. A discard or a sample mask would turn that off, so it has neither.
+// HAILSTONE_SOLID (actor_solid.frag): the opaque parts without an alpha test. Without a discard or a sample mask, a
+// GPU with tile memory finds the nearest solid surface before it shades.
 
 void main() {
     uint material = uint(pc.material.z);
