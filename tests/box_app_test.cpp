@@ -2702,10 +2702,17 @@ TEST_CASE("box: the display draws the shown box's windows: its UI told, frames a
         ImDrawList& list = *ImGui::GetBackgroundDrawList();
         const int vertices_before = list.VtxBuffer.Size;
         draw.draw(list, remote, nullptr);
-        std::size_t indices = 0;
+        // Without game files the font's texture is all there is, but for the pack's own pictures named by their
+        // content (the inventory's plate and class banner): the display never loads those for a box
+        // (ui::UiTextures::resolve, "c:"), so they alone are left out.
+        std::size_t indices = 0, content_pictures = 0;
         for (const auto& g : remote.last()->groups)
-            for (const auto& d : g.draws) indices += d.index_count;
-        CHECK(draw.draws_left_out() == 0); // (no picture without game files: the font's alone)
+            for (const auto& d : g.draws) {
+                const std::string* name = remote.name(d.texture);
+                if (d.index_count && name && name->starts_with("c:")) ++content_pictures;
+                else indices += d.index_count;
+            }
+        CHECK(draw.draws_left_out() == content_pictures);
         CHECK(list.VtxBuffer.Size > vertices_before);
         CHECK(static_cast<std::size_t>(list.IdxBuffer.Size) >= indices);
         ImGui::Render();
