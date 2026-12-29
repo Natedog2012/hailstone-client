@@ -10,7 +10,7 @@ namespace hailstone::render {
 
 struct CameraFadeSettings {
     bool enabled = true;
-    bool equipment = true;
+    bool equipment = false;
     bool self = true;
     bool allies = false;
     bool pets = false;

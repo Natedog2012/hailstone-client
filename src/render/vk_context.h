@@ -173,7 +173,8 @@ struct FrameInfo {
     // water reads the opaque colour. Keep the MSAA samples until then.
     bool depth_only_snapshot = false;
     // Set before begin_translucent when nothing drawn after it reads the copies: no water, flame, particle or spell in
-    // view. A GPU with tile memory then goes on without the split (tile_part::kMergedPasses).
+    // view. A GPU with tile memory then goes on without the split (tile_part::kMergedPasses); at one sample the split
+    // is skipped, or the depth read in place (depth_snapshot).
     bool snapshot_unread = false;
     SceneSplits* split_stats = nullptr; // timed Metal frames only, written on the recording thread
 };
@@ -190,8 +191,8 @@ struct FrameInfo {
 // for the UI; end_frame presents. begin_frame is begin_frame_commands and
 // begin_scene together; end_frame calls begin_overlay itself when nothing did. Between begin_scene and
 // begin_overlay, begin_translucent may split the scene: the colour and depth drawn so far are copied, or multisampled
-// resolved in place, for the modern water to read (shadow_set() bindings 1 and 2) and drawing goes on into the same
-// target.
+// resolved in place (at one sample the depth read in place, or the split skipped where nothing reads it), for the
+// modern water to read (shadow_set() bindings 1 and 2) and drawing goes on into the same target.
 class VkContext {
 public:
     static constexpr std::uint32_t kFramesInFlight = 2;
@@ -237,9 +238,9 @@ public:
     virtual bool begin_hud_cache(const FrameInfo& frame);
     virtual void end_hud_cache(const FrameInfo& frame);
     virtual void composite_hud_cache(const FrameInfo& frame);
-    // Snapshots opaque depth for translucent effects (resolving it in place when multisampled, copied at one
-    // sample), plus colour when visible water needs it, then resumes rendering. At most once per frame, inside the
-    // scene.
+    // Snapshots opaque depth for translucent effects (resolving it in place when multisampled, copied or read in place
+    // at one sample, or skipped where nothing reads it), plus colour when visible water needs it, then resumes
+    // rendering. At most once per frame, inside the scene.
     virtual void begin_translucent(const FrameInfo& frame, bool copy_color = true);
     // Whether what is drawn after the next begin_translucent writes depth (the grass; everything else there only
     // tests). Default true; used up by each begin_translucent, then true again.
@@ -487,10 +488,13 @@ public:
     std::optional<PointShadowTexels> take_point_shadow_read();
     // The shadow map as the scene shaders sample it: binding 0, a sampler2DArrayShadow (fragment stage); binding 1
     // the scene's colour and binding 2 its depth as begin_translucent copied them (sampler2D, read in this frame
-    // only after begin_translucent); binding 3 the shadow map's depths themselves (sampler2DArray, nearest: the water
-    // map's); binding 4 the point shadow map's faces (sampler2DArrayShadow).
+    // only after begin_translucent; depth_ itself in place where that is taken); binding 3 the shadow map's depths
+    // themselves (sampler2DArray, nearest: the water map's); binding 4 the point shadow map's faces
+    // (sampler2DArrayShadow).
     VkDescriptorSetLayout shadow_set_layout() const { return shadow_set_layout_; }
-    VkDescriptorSet shadow_set() const { return shadow_sets_[temporal_slot()]; }
+    VkDescriptorSet shadow_set() const {
+        return depth_in_place_ && shadow_in_place_set_ ? shadow_in_place_set_ : shadow_sets_[temporal_slot()];
+    }
     VkDescriptorSetLayout zone_scene_layout() const { return zone_scene_layout_; }
     VkDescriptorSet lamp_grid(const FrameInfo& frame) const { return frame.lamp_grid ? frame.lamp_grid : empty_grid_; }
     virtual FrameOutcome end_frame(const FrameInfo& frame);
@@ -830,7 +834,7 @@ private:
     void create_far_depth();
     bool resolve_far_depth(VkCommandBuffer cmd);
     bool copy_opaque_scene(const FrameInfo& frame, bool copy_color, const char* timing_section, bool last,
-                           const DepthPass& pass = {});
+                           const DepthPass& pass = {}, bool depth_in_place = false);
     bool scene_last_ = false; // the open scene rendering is the last (begin_scene_rendering's `last`)
     bool scene_secondary_ = false; // set_scene_secondary
     bool scene_color_resolved_ = false; // the open or just ended scene rendering's colour is in scene_resolved_
@@ -838,6 +842,7 @@ private:
     bool late_depth_ = true;       // expect_late_depth's, for the next begin_translucent
     bool scene_split_ = false;     // this frame split the scene (begin_translucent)
     bool scene_late_depth_ = true; // whether that split expects depth writes after it
+    bool depth_in_place_ = false;  // this frame split the scene with depth_ read in place (begin_translucent)
 
     platform::VulkanWindowView window_;
     VkContextIO io_;
@@ -1278,6 +1283,8 @@ private:
     VkDescriptorSetLayout shadow_set_layout_ = VK_NULL_HANDLE;
     VkDescriptorPool shadow_pool_ = VK_NULL_HANDLE;
     std::array<VkDescriptorSet, kFramesInFlight> shadow_sets_{};
+    // Samples depth_ in place where depth_in_place_ holds; made only without tile memory, at one sample's layout.
+    VkDescriptorSet shadow_in_place_set_ = VK_NULL_HANDLE;
     void write_shadow_images(std::span<VkWriteDescriptorSet> writes);
     VkDescriptorSetLayout zone_scene_layout_ = VK_NULL_HANDLE;
     VkDescriptorSet empty_grid_ = VK_NULL_HANDLE;

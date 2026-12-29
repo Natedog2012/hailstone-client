@@ -26,7 +26,9 @@ namespace hailstone::render {
 // Which of the zone's draws a draw() call makes. The modern lighting splits the scene around the copies of the opaque
 // scene (VkContext::begin_translucent): Opaque before them (without the water), Translucent after (the water first,
 // reading the copies, then the blended and additive draws). All draws everything in one go, the water without them.
-enum class ZonePhase : std::uint8_t { All, Opaque, Translucent };
+// In the classic lighting ClassicSolid draws the Opaque pass's parts, ClassicRest the rest: the background is drawn
+// between them where it shows, under the details that blend over it.
+enum class ZonePhase : std::uint8_t { All, Opaque, Translucent, ClassicSolid, ClassicRest };
 
 // zone.frag's flags (ZonePush::tex2.z) that the frame sets; the build's surface bits are render/zone_surface.h's.
 namespace zone_flags {

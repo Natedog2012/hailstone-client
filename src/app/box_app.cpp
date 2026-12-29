@@ -57,6 +57,7 @@
 #include "core/log.h"
 #include "core/profile.h"
 #include "core/path_utf8.h"
+#include "core/shared_file_cache.h"
 #include "core/server_profile.h"
 #include "core/wipe.h"
 #include "game/client_options.h"
@@ -231,8 +232,31 @@ void BoxBody::load(const std::string& short_name) {
     if (nav_)
         nav_->zone_loaded(*collision_, regions_.empty() ? nullptr : &regions_,
                           navmesh_dir_ / nav::ZoneNav::cache_name(short_name));
+    // Share the collision mesh across boxes via SharedFileCache (always on for boxes, independent of
+    // assets.shared_memory, with per-item locks and a 10 s wait). Falls back to the private mesh on any failure.
+    if (!colmesh_cache_) {
+        SharedFileCache::Options opts;
+        opts.directory = platform::cache_dir() / "box_colmesh";
+        opts.budget_bytes = std::uint64_t{1} << 30; // 1 GiB
+        opts.wait_timeout = std::chrono::seconds(10);
+        opts.item_locks = true;
+        colmesh_cache_ = std::make_shared<SharedFileCache>(std::move(opts));
+    }
+    if (colmesh_cache_) {
+        auto flat = collision_->serialize_flat();
+        if (!flat.empty()) {
+            auto stored = colmesh_cache_->store(std::move(flat));
+            if (stored.mapped()) {
+                if (auto mapped = game::CollisionMesh::from_flat(std::move(stored))) {
+                    collision_ = std::move(*mapped);
+                    step_.zone_line.set_buried(game::find_buried_zone_lines(regions_, *collision_));
+                }
+            }
+        }
+    }
     const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
-    log::info("box: zone {} collision loaded in {} ms ({} triangles)", short_name, ms, collision_->triangles().size());
+    log::info("box: zone {} collision loaded in {} ms ({} triangles{})", short_name, ms, collision_->triangle_count(),
+              collision_->mapped() ? ", mapped" : "");
 }
 
 void BoxBody::update(net::GameConnection& conn, std::span<const core::StepClock::Step> steps, double origin_s) {
