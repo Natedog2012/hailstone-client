@@ -37,6 +37,8 @@ struct GroupState {
     std::array<GroupMember, kGroupSlots> slots{};
     std::string leader;
     bool active = false; // PcClient::Group != 0
+    // A zone change also clears the roster. Only a confirmed departure ends the group session.
+    std::uint64_t disband_serial = 0;
 
     // A pending invitation (__Inviter, PlayerClient::SetInvited).
     std::string inviter;

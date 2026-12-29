@@ -51,8 +51,9 @@ std::optional<GroupIndicator> project(const game::Spawn& s, const glm::mat4& vp,
 
 GroupIndicators group_indicators(const UiHost& host, const glm::mat4& view_proj, glm::vec3 feet,
                                  std::uint32_t hidden, const std::unordered_set<std::uint32_t>& invisible,
-                                 bool all_members) {
+                                 const GroupIndicatorOptions& options, game::Spawn& snapshot) {
     const auto& pins = host.group_indicator_pins;
+    const bool all_members = options.all;
     const auto vanilla = [&] { return host.map_filters && host.map_filters->vanilla_mode(); };
     if (!host.in_game || !host.conn || (!all_members && pins.empty()) || vanilla()) return {};
     const auto& c = *host.conn;
@@ -84,18 +85,28 @@ GroupIndicators group_indicators(const UiHost& host, const glm::mat4& view_proj,
                 const auto life = current() ? c.server_ext().lifecycle_revision(c) : 0;
                 return std::tuple{policy.revision, policy.flags, life};
             };
-            const auto before = source();
-            if (!current()) return {};
+            std::optional<decltype(source())> before;
             for (std::size_t i = 0; i < allowed.size(); ++i) {
                 const auto* s = visible_member(c.group().slots[i]);
                 if (!s) continue;
+                // Don't copy an actor or run provider policy for a mark we cannot draw.
+                const auto candidate = project(*s, view_proj, feet, {}, 0);
+                if (!candidate || options.alpha(candidate->range) <= 0) continue;
+                if (!before) {
+                    before = source();
+                    if (!current()) return {};
+                    s = visible_member(c.group().slots[i]); // policy callbacks may have changed the world
+                    if (!s) continue;
+                }
                 const auto actor = c.captureActorRef(s->id);
                 if (!actor) continue;
-                const game::Spawn copy = *s;
-                if (c.server_ext().map_visible(c, copy, 0)) allowed[i] = actor;
+                // A provider may erase the actor before the next provider reads it. Keep a fresh
+                // snapshot, reusing its strings and vectors, and never cache a visibility decision.
+                snapshot = *s;
+                if (c.server_ext().map_visible(c, snapshot, 0)) allowed[i] = actor;
                 if (!current()) return {};
             }
-            if (source() != before || !current() || vanilla()) return {};
+            if (!before || source() != *before || !current() || vanilla()) return {};
         }
     } catch (const std::exception&) {
         return {}; // A failed provider must never reveal the marker.

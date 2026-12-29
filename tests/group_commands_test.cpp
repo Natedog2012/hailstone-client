@@ -377,6 +377,56 @@ TEST_CASE("mock server: OP_GroupRename renames the member it names") {
     CHECK(conn.group().count() == 3);
 }
 
+TEST_CASE("Group indicator pins: a late roster after zoning preserves pins until a confirmed departure") {
+    Rig rig;
+    REQUIRE(rig.to_zone());
+    auto& c = rig.conn;
+    auto& server = rig.server;
+    group_up(server, "Leader", {"Leader", "Friend"});
+    REQUIRE(rig.until([&] { return c.group().count() == 3; }));
+    app::UiHost host;
+    host.in_game = host.ui_ready = true;
+    host.conn = &c;
+    host.get_option = [](std::string_view key) { return key == "group_indicators" ? 1 : 0; };
+    app::UiApi api(host);
+    auto& pins = host.group_indicator_pins;
+    REQUIRE(api.click_child("GroupWindow", "Hailstone_GroupPin1"));
+    REQUIRE(api.click_child("GroupWindow", "Hailstone_GroupPin2"));
+    REQUIRE(pins.pinned("Friend"));
+    REQUIRE(pins.pinned("Leader"));
+
+    const auto entries = server.zone_entries;
+    server.request_zone_change(1, 20.0f, 10.0f, 3.0f);
+    REQUIRE(rig.until([&] { return server.zone_entries == entries + 1 && c.state() == ConnectionState::InZone; }));
+    REQUIRE_FALSE(c.group().active);
+    // The loading screen is gone. The new zone has not sent GroupUpdateB yet.
+    for (int frame = 0; frame < 120; ++frame) pins.retain(c.group());
+    REQUIRE(pins.pinned("Friend"));
+    REQUIRE(pins.pinned("Leader"));
+
+    group_up(server, "Leader", {"Friend", "Leader"});
+    REQUIRE(rig.until([&] { return c.group().count() == 3; }));
+    pins.retain(c.group());
+    CHECK(api.child_checked("GroupWindow", "Hailstone_GroupPin1").value_or(false));
+    CHECK(api.child_checked("GroupWindow", "Hailstone_GroupPin2").value_or(false));
+    c.receive_zone_packet_for_test(encode_group_generic(Op::GroupDisbandOther, {"Gennro", "Friend"}));
+    pins.retain(c.group());
+    CHECK_FALSE(pins.pinned("Friend"));
+    REQUIRE(pins.pinned("Leader"));
+
+    // The old group can end and a new one arrive between two HUD frames.
+    for (const auto op : {Op::GroupDisbandYou, Op::GroupDelete}) {
+        c.receive_zone_packet_for_test(encode_group_generic(op, {"Gennro", ""}));
+        REQUIRE_FALSE(c.group().active);
+        group_up(server, "Leader", {"Leader"});
+        REQUIRE(rig.until([&] { return c.group().count() == 2; }));
+        pins.retain(c.group());
+        CHECK(pins.empty());
+        REQUIRE(api.click_child("GroupWindow", "Hailstone_GroupPin1"));
+        REQUIRE(pins.pinned("Leader"));
+    }
+}
+
 TEST_CASE("mock server: the group Disband button works until camp sends Logout") {
     Rig rig;
     auto& conn = rig.conn;

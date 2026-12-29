@@ -7,12 +7,14 @@
 #include <functional>
 #include <limits>
 #include <memory>
+#include <unordered_set>
 
 #include <imgui_internal.h>
 
 #include "app/group_indicator_options.h"
 #include "app/group_indicators.h"
 #include "app/lua_ui.h"
+#include "fuzz_support.h"
 #include "game/server_ext.h"
 #include "mq/map_filter.h"
 #include "mq_test_world.h"
@@ -39,6 +41,9 @@ struct IndicatorScene {
     mq_test::World world;
     app::UiHost host;
     mq::MapFilters filters;
+    app::GroupIndicatorOptions settings;
+    game::Spawn snapshot;
+    std::unordered_set<std::uint32_t> invisible;
     glm::mat4 vp{0.0f};
     IndicatorScene() : world("group_indicators", options()) {
         host.conn = world.conn.get();
@@ -59,7 +64,9 @@ struct IndicatorScene {
         return opts;
     }
     game::Spawn& actor() { return Access::world(*world.conn).spawns.at(12); }
-    app::GroupIndicators collect() const { return app::group_indicators(host, vp, {0, 0, 5}, 0, {}); }
+    app::GroupIndicators collect(std::uint32_t hidden = 0, glm::vec3 feet = {0, 0, 5}) {
+        return app::group_indicators(host, vp, feet, hidden, invisible, settings, snapshot);
+    }
 };
 
 TEST_CASE("Group indicators: camera bearing, member feet, frame edges and reordering") {
@@ -116,8 +123,10 @@ TEST_CASE("Group indicators: membership, visibility, zoning and map permission g
     scene.filters.set_vanilla_enabled(true);
     CHECK(scene.collect().count == 0);
     scene.filters.set_vanilla_enabled(false);
-    CHECK(app::group_indicators(scene.host, scene.vp, {}, 12, {}).count == 0);
-    CHECK(app::group_indicators(scene.host, scene.vp, {}, 0, {12}).count == 0);
+    CHECK(scene.collect(12).count == 0);
+    scene.invisible.insert(12);
+    CHECK(scene.collect().count == 0);
+    scene.invisible.clear();
     auto& member = Access::group(*scene.world.conn).slots[0];
     member.offline = true;
     CHECK(scene.collect().count == 0);
@@ -151,7 +160,12 @@ TEST_CASE("Group indicators: all members respects permissions and uses known HP 
     scene.actor().position = {-2, 9, 22}; // 3, 4, 12 units from the player
     scene.actor().hp_percent = 83;
     scene.actor().hp_known = false;
-    const auto all = [&] { return app::group_indicators(scene.host, scene.vp, {1, 5, 6}, 0, {}, true); };
+    const auto all = [&] {
+        scene.settings.all = true;
+        auto result = scene.collect(0, {1, 5, 6});
+        scene.settings.all = false;
+        return result;
+    };
     const auto marks = all();
     REQUIRE(marks.count == 1);
     CHECK(marks.members[0].range == doctest::Approx(13));
@@ -182,6 +196,42 @@ TEST_CASE("Group indicators: fade is optional and relative to the selected opaci
     CHECK(o.alpha(300) == doctest::Approx(0.2));
     o.fade_min = 0;
     CHECK(o.alpha(250) == 0);
+}
+
+TEST_CASE("Group indicators: only offscreen candidates need a fresh visibility check") {
+    IndicatorScene scene;
+    auto& s = scene.actor();
+    s.title.assign(50, 'T');
+    s.properties.assign(16, 1);
+    constexpr int frames = 120;
+    for (const bool offscreen : {false, true}) {
+        s.position = {50, offscreen ? 90 : 0, 5};
+        for (int i = 0; i < 30; ++i) scene.collect();
+        scene.filter->calls = 0;
+        std::size_t shown = 0;
+        fuzz::start_allocation_count();
+        const auto start = std::chrono::steady_clock::now();
+        for (int i = 0; i < frames; ++i) shown += scene.collect().count;
+        const auto elapsed = std::chrono::steady_clock::now() - start;
+        const auto allocations = fuzz::stop_allocation_count();
+        MESSAGE(std::format("Collect {}: {} queries, {} new calls, {} bytes over {} frames, {:.3f} us/frame",
+                            offscreen ? "offscreen" : "in view", scene.filter->calls, allocations.calls,
+                            allocations.bytes, frames, std::chrono::duration<double, std::micro>(elapsed).count() / frames));
+        CHECK(shown == (offscreen ? frames : 0));
+        CHECK(scene.filter->calls == (offscreen ? frames : 0));
+    }
+    scene.settings.fade = 10;
+    scene.settings.fade_span = 20;
+    scene.settings.fade_min = 0;
+    CHECK(scene.collect().count == 0);
+    CHECK(scene.filter->calls == frames);
+    scene.settings.fade = 0;
+    scene.filter->deny = true;
+    CHECK(scene.collect().count == 0);
+    scene.filter->deny = false;
+    scene.filter->on_marker = [&] { s.position = {50, 0, 5}; };
+    CHECK(scene.collect().count == 0);
+    CHECK(scene.filter->calls == frames + 2);
 }
 
 TEST_CASE("Group indicators: a visibility callback cannot authorize a replacement actor or roster") {

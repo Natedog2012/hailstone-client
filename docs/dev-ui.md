@@ -1012,7 +1012,9 @@ integers in the file, shown here in hexadecimal.
 | `display.group_indicator_color_text` | `#F1F7FF` | Name, Behind, HP and distance |
 | `display.group_indicator_color_panel` | `#0E121B` | Label background |
 
-Pins last for the current group, follow names across row changes and are cleared when leaving the character.
+Pins follow names across row changes and zoning. While the new zone's roster is pending, pins stay
+selected and arrows stay hidden. A refreshed roster drops pins for missing members. Leaving the group,
+disbanding or switching characters clears the pins.
 A missing, dead, offline, invisible or out-of-zone member has no arrow. The map's marker permission and vanilla
 mode apply. A member inside the camera frame has no arrow even if a wall hides the nameplate. The overlay
 moves labels around windows and other arrows, uses an F-key when a name is too wide, and skips a label if
@@ -1021,7 +1023,9 @@ there is no room. A headless box drawing its Group window remotely has no local 
 The group window exposes `Hailstone_GroupPin1` through `Hailstone_GroupPin5`. Read the checked value with
 `hs.UI.windows.ChildState` and toggle with `hs.UI.windows.ClickChild` using the left button. The native
 overlay (`app/group_indicators.cpp`) uses the current unjittered view on each rendered frame, independently
-of the cached Lua windows.
+of the cached Lua windows. It skips marker permission queries for members in view or fully faded out.
+For offscreen candidates it reuses an owned spawn snapshot, checks permission on every frame and
+rechecks the actor and bearing after callbacks.
 
 #### Group invite, Auto-Inventory and unit frame children
 
