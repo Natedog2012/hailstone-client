@@ -1288,8 +1288,10 @@ void ClientApp::box_launch_action(ui::BoxLaunchAction action, int index) {
     const bool row = index >= 0 && index < static_cast<int>(box_view_.size());
     const BoxViewRow* const w = row ? &box_view_[static_cast<std::size_t>(index)] : nullptr;
     const auto quit = [this](const BoxViewRow& r) {
-        if (!box_management(r.entry.username, {net::box::CommandKind::Quit, {}}))
-            send_box_command_later(box_dir_, r.entry.username, "quit");
+        (void)box_management(r.entry.username, {net::box::CommandKind::Quit, {}});
+        // Always write the command-file quit too: if the box's .status holds a stale stream_port/epoch (e.g. a
+        // previous run whose status could not be replaced), box_management() alone never reaches the live process.
+        send_box_command_later(box_dir_, r.entry.username, "quit");
         if (r.launch) box_launcher_.note_quit(*r.launch);
     };
     switch (action) {

@@ -76,6 +76,7 @@ std::optional<BoxStatus> parse_box_status(std::string_view text);
 bool write_box_status(const std::filesystem::path& dir, std::string_view username, const BoxStatus& status);
 std::optional<BoxStatus> read_box_status(const std::filesystem::path& dir, std::string_view username);
 void remove_box_status(const std::filesystem::path& dir, std::string_view username);
+std::filesystem::path box_status_file(const std::filesystem::path& dir, std::string_view username);
 
 // The account's lock file, and whether a running window holds it.
 std::filesystem::path box_lock_file(const std::filesystem::path& dir, std::string_view username);

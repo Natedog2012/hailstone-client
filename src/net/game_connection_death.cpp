@@ -560,6 +560,7 @@ void GameConnection::request_camp(std::uint32_t kind, bool check_warning) {
 
 void GameConnection::cancel_camp(std::uint32_t eqstr) {
     if (state_ != ConnectionState::Camping || zone_exit_ != ZoneExit::None) return; // OP_Logout has gone
+    log::info("camp: cancelled (eqstr={}, stand_state={}, mount={})", eqstr, pstatus_.stand_state, mount_id());
     state_ = ConnectionState::InZone;
     camp_started_ = {};
     camp_kind_ = 0;

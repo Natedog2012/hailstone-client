@@ -4731,7 +4731,10 @@ void GameConnection::report_hit(const game::HitLine& line, std::uint32_t source,
 bool GameConnection::set_stand_state(std::uint32_t state, bool room_to_stand) {
     if (server_frozen_) return false;
     // PlayerZoneClient::ChangePosition while camping: the camp is abandoned (12290).
-    if (state_ == ConnectionState::Camping && static_cast<std::uint8_t>(state) != pstatus_.stand_state) cancel_camp(12290);
+    if (state_ == ConnectionState::Camping && static_cast<std::uint8_t>(state) != pstatus_.stand_state) {
+        log::info("camp: stand_state {} -> {} cancels camp", pstatus_.stand_state, state);
+        cancel_camp(12290);
+    }
     if (state_ != ConnectionState::InZone || pstatus_.dead || world_.player_id == 0) return false;
     auto want = static_cast<std::uint8_t>(state);
     std::uint8_t current = pstatus_.stand_state;

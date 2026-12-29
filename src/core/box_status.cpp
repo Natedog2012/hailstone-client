@@ -7,6 +7,8 @@
 #include "core/atomic_file.h"
 #include "core/file_writer.h"
 #include "core/ini_file.h"
+#include "core/log.h"
+#include "core/path_utf8.h"
 #include "core/server_profile.h"
 #include "platform/paths.h"
 #include "platform/process.h"
@@ -132,9 +134,15 @@ std::optional<BoxStatus> read_box_status(const std::filesystem::path& dir, std::
     return parse_box_status(*text);
 }
 
+std::filesystem::path box_status_file(const std::filesystem::path& dir, std::string_view username) {
+    return file_for(dir, username, ".status");
+}
+
 void remove_box_status(const std::filesystem::path& dir, std::string_view username) {
+    const auto path = box_status_file(dir, username);
     std::error_code ec;
-    std::filesystem::remove(file_for(dir, username, ".status"), ec);
+    std::filesystem::remove(path, ec);
+    if (ec) log::warn("box: could not remove stale status {}: {}", path_utf8(path), ec.message());
 }
 
 std::filesystem::path box_lock_file(const std::filesystem::path& dir, std::string_view username) {

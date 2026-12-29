@@ -185,7 +185,9 @@ public:
     // A running script holds the Ability Book's autoskill off (hailstone.hold_autoskill); a stopped one's hold goes.
     bool autoskill_held();
     // Once a frame after the connection's update: the server's rules, OnPulse, the scripts.
-    void frame();
+    // With `display_only` (showing a headless box on the display), only map filter rules and target path update;
+    // plugins and scripts stay in the box.
+    void frame(bool display_only = false);
     // Inside the ImGui frame: the scripts' and plugins' windows, the server plugins' question when no UI pack window
     // stands in for it ("PluginConsent", hs.ReplaceWindow), and with `dev` the "Plugins & Lua" window.
     void imgui(bool dev);

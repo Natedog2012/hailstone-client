@@ -443,6 +443,7 @@ local function characterList(view, s, wide, rows, m)
   arrowPick = false
 end
 
+local box -- (defined below, with the box set card)
 local function charactersCard(view, s, bh)
   local wide = cardWide
   P.Title("Welcome back", serverName(view), s)
@@ -457,11 +458,12 @@ local function charactersCard(view, s, bh)
     if not below then
       -- First wide frame: an estimate from the password label and field, the button, the status and the link.
       local fieldH = m.lh + 10 * s
-      below = 2 * s + m.lh + fieldH + 4 * s + bh * 1.2 + m.lh + bh + 2 * s + m.lh + 42 * s
+      local boxH = (view.boxSets and #view.boxSets > 0) and (bh + 6 * s) or 0
+      below = 2 * s + m.lh + fieldH + 4 * s + bh * 1.2 + boxH + m.lh + bh + 2 * s + m.lh + 42 * s
     end
     rows = LS.ListRows(#view.characters, math.max(0, contentBottom - listTop - below), m.step)
   else
-    rows = math.min(#view.characters, 6)
+    rows = math.min(#view.characters, (view.boxSets and #view.boxSets > 0) and 5 or 6)
   end
   characterList(view, s, wide, rows, m)
   local listEnd = listTop + rows * m.step
@@ -516,6 +518,45 @@ local function charactersCard(view, s, bh)
   end
   if submit and canPlay then
     if boxI then API.pregame.BoxLaunchDo("focus", boxI) else API.pregame.LoginDo("play") end
+  end
+  if view.boxSets and #view.boxSets > 0 then
+    local bset = view.boxSets[view.boxSet] or view.boxSets[1]
+    ui.Dummy(0, 4 * s)
+    local bLabel = view.boxLaunching and "Playing..." or ("Play " .. (bset and bset.name or "Box Set"))
+    local playW = math.max(120 * s, ui.CalcTextSize(bLabel) + 28 * s)
+    local availW = ui.GetContentRegionAvail()
+    ui.SetNextItemWidth(math.max(100 * s, availW - playW - 8 * s))
+    if ui.BeginCombo("##quickboxsets", bset and bset.name or "Box set", ui.ComboFlags.HeightLarge) then
+      for i, bs in ipairs(view.boxSets) do
+        ui.PushID(i)
+        local on = 0
+        for _, e in ipairs(bs.entries) do if e.on then on = on + 1 end end
+        if ui.Selectable(string.format("%s  (%d)", bs.name, on), i == view.boxSet) then
+          API.pregame.LoginDo("boxSetPick", i)
+          box.sel = {}
+        end
+        ui.PopID()
+      end
+      ui.EndCombo()
+    end
+    P.Tip("Pick a saved box set to launch")
+    ui.SameLine()
+    local canBox = view.boxReady and not view.busy and not view.boxLaunching
+    ui.BeginDisabled(not canBox)
+    if ui.Button(bLabel .. "###quickboxplay", playW, 0) and bset then
+      API.pregame.LoginDo("boxPlay")
+      local plays = false
+      if not bset.launcher then
+        for _, e in ipairs(bset.entries) do
+          if e.on and not e.headless then plays = true break end
+        end
+      end
+      if plays then st.panel = nil else st.panel = "boxset"; box.tab = "launch" end
+    end
+    ui.EndDisabled()
+    if not canBox and view.boxLaunching then P.Tip("A box set is already playing")
+    elseif not canBox and bset then P.Tip("Open Box sets to finish setup (saved passwords or ticked characters)")
+    elseif bset then P.Tip("Play " .. bset.name) end
   end
   ui.EndDisabled()
   statusLine(view, s)
@@ -1239,7 +1280,7 @@ local function characterLabel(c)
   local who = c.level > 0 and string.format("  \194\183  %d %s", c.level, c.classes) or ""
   return c.name .. who .. "  \194\183  " .. c.world .. (c.checked == false and "  \194\183  not checked yet" or "")
 end
-local box = {
+box = {
   tab = nil,        -- the tab to select next frame
   filter = "",      -- the Characters tab's search
   tag = "",         -- its tag filter ("" all)

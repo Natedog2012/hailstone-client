@@ -357,6 +357,21 @@ void BoxBody::update(net::GameConnection& conn, std::span<const core::StepClock:
     // so the display shows it.
     for (auto& [text, color] : actions_->take_messages()) conn.show_chat(text, color);
     for (const auto& st : steps) run_step(conn, st, origin_s);
+    // Step remote spawns' dead-reckoned positions (no floor/collision probes on the headless box).
+    // Without this, NPC spawn.position only updates when a server position packet arrives (1-2 s jumps).
+    if (!steps.empty()) {
+        std::vector<float> step_ms;
+        step_ms.reserve(steps.size());
+        float dt = 0.0f;
+        for (const auto& st : steps) {
+            const float ms = static_cast<float>(st.elapsed_ms);
+            step_ms.push_back(ms);
+            dt += ms / 1000.0f;
+        }
+        conn.set_physics_steps(std::move(step_ms));
+        conn.smooth(dt);
+        conn.set_physics_steps(std::nullopt);
+    }
 }
 
 void BoxBody::movement_key(int command, bool down, bool tap) {
@@ -2722,14 +2737,21 @@ int run_box(const BoxOptions& options) {
             s.build = build_version();
             if (box.connection()) s.world = box.connection()->ticket().server_name;
         }
-        if (!status_written || s.state != written.state || s.character != written.character || s.note != written.note ||
-            s.world != written.world) {
+        const auto status_save = status_written
+                                     ? core::file_writer().save_state(box_status_file(box_dir, account->username))
+                                     : core::FileWriter::SaveState::Done;
+        const bool status_lost =
+            status_save == core::FileWriter::SaveState::Lost || status_save == core::FileWriter::SaveState::Overtaken;
+        if (!status_written || status_lost || s.state != written.state || s.character != written.character ||
+            s.note != written.note || s.world != written.world) {
             const bool first = !status_written;
             status_written = true;
             save_box_status_later(box_dir, account->username, s);
-            // The console (and the run's log) says what the launcher's panel shows from the status file.
-            log::info("box: {}{}{}", box_state_name(s.state), s.character.empty() ? "" : " as " + s.character,
-                      s.note.empty() ? "" : ": " + s.note);
+            if (!status_lost) {
+                // The console (and the run's log) says what the launcher's panel shows from the status file.
+                log::info("box: {}{}{}", box_state_name(s.state), s.character.empty() ? "" : " as " + s.character,
+                          s.note.empty() ? "" : ": " + s.note);
+            }
             // The console's title names the character, so a row of box consoles tells them apart.
             if (first || s.character != written.character)
                 platform::set_console_title(s.character.empty() ? "Hailstone box: " + account->username
