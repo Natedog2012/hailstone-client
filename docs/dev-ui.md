@@ -880,7 +880,7 @@ visibility, hotbar paging and nameplate combat sizes still use the server flag a
 | Chat Window | Select a window in Filters | A new message or a tab switch reveals the window. **Ignore background tabs** restricts message triggers to the selected tab. Typing and selecting text keep the window visible. |
 | Nameplate | Standard Names → Idle fading or Design → Shared defaults → Visibility | Standard names respond to caption, guild or owner line, color and target changes. Custom plates and Personal Resources track health, resources, target, marks and casts. Movement and elapsed cast time do not count. |
 | Network Bar (F11) | Right-click → Idle fading | The connection enters or leaves **No reply**. Ordinary ping, packet loss, FPS, history and countdown updates do not count. |
-| Minimap | Alt+right-click → Idle fading | Entering a zone, changing zoom or rotation mode, selecting a Find result or toggling Find marks. Moving, turning, moving markers and the game clock do not count. |
+| Minimap | Alt+right-click → Idle fading | Moving, entering a zone, changing zoom or rotation mode, selecting a Find result or toggling Find marks. The countdown restarts with each step, so the minimap stays visible until you stop. Turning in place, other moving markers and the game clock do not count. |
 
 By default, messages in any tab reveal its chat window and restart **Stay visible**. To limit that to the
 selected tab, open **Chat Window Manager → Filters**, select the window name and check **Ignore background tabs**

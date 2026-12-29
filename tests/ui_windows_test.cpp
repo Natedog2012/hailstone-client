@@ -1235,7 +1235,7 @@ constexpr const char* kTextRectHook = R"lua(
 
 } // namespace
 
-TEST_CASE("Minimap: idle fading follows zone and map choices, ignoring motion, heading and game time") {
+TEST_CASE("Minimap: idle fading follows movement, zone and map choices, ignoring heading and game time") {
     RolePackRig r("modern", {"minimap.lua"});
     auto& host = r.t.host;
     host.zone_long_name = "Fixture";
@@ -1262,10 +1262,16 @@ TEST_CASE("Minimap: idle fading follows zone and map choices, ignoring motion, h
     constexpr auto idle = "return minimapAlpha == 0.25";
     check(2, visible);
     check(10, idle);
-    host.feet[0] += 10.0f;
     host.heading += 64.0f;
     host.game_hour += 0.5f;
     check(2, idle);
+    for (int axis : {0, 1}) { // Each step restarts the countdown, which runs once the player stops.
+        for (int step = 0; step < 10; ++step) {
+            host.feet[axis] += 1.0f;
+            check(2, visible);
+        }
+        check(10, idle);
+    }
     ++host.zone_entry; // Re-entering even the same zone is a new view.
     check(2, visible);
     check(10, idle);
@@ -1281,6 +1287,7 @@ TEST_CASE("Minimap: idle fading follows zone and map choices, ignoring motion, h
     REQUIRE(r.lua->set_setting("hud.fadeDelay.Minimap", "0"));
     REQUIRE(r.lua->set_setting("hud.fadeChange.Minimap", "0"));
     ++host.zone_entry;
+    host.feet[0] += 10.0f;
     check(2, "return minimapAlpha == 0.5");
     REQUIRE(r.lua->set_setting("hud.idleFade.Minimap", "Off"));
     check(2, visible);

@@ -30,7 +30,7 @@ local function rig(pack)
   ShowZone=function(...)return act("ShowZone",...)end,FindPathShown=function()return s.pathShown==true end,
   AutoZ=function(...)if select("#",...)>0 then return act("AutoZ",...)end;return true end,
   DrawZone=function()draw();s.geometry=s.geometry+1;return 1,0,0,0,0 end,
-  DrawMinimap=function()draw();s.geometry=s.geometry+1;return 0,1,0,0,1 end}
+  DrawMinimap=function()draw();s.geometry=s.geometry+1;return 0,1,s.playerX or 0,s.playerY or 0,1 end}
  local find={Categories=function()return{{"merchant","Merchants"},{"banker","Bankers"}}end,
   Npcs=function(search)s.npcReads=s.npcReads+1;s.lastSearch=search;return s.rows end,
   Open=function(value)if value~=nil then s.findOpen=value;return act("FindOpen",value)end;return s.findOpen end,
@@ -222,6 +222,12 @@ do
  equal(changes,2,"A moving Find mark woke the minimap")
  FIND_STATE.sel=nil;s.frame("Minimap")
  equal(changes,3,"Clearing the selected mark did not wake the minimap")
+ s.playerX=5;s.frame("Minimap")
+ equal(changes,4,"Moving did not wake the minimap")
+ s.frame("Minimap")
+ equal(changes,4,"Standing still woke the minimap")
+ s.playerY=5;s.frame("Minimap")
+ equal(changes,5,"Moving along the other axis did not wake the minimap")
  s.restore()
 end
 

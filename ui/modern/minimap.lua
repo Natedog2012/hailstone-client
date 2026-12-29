@@ -16,6 +16,7 @@ local RANGES = { 40, 60, 80, 100, 150, 225, 300, 600, 1200, 2400 }
 local DEFAULT_RANGE = 600
 local OLD_RANGES = { 150, 300, 600, 1200, 2400 } -- minimap.zoom, a place in this list, before minimap.range
 local NO_ROWS = {}
+local MOVE_STEP = 0.01 -- map units: a position still settling is not a move
 
 -- The saved range (minimap.range) as a place in RANGES: the nearest. Without one, the old minimap.zoom's range.
 local function zoom()
@@ -67,6 +68,7 @@ local WINDOW_OPTS = {
   end,
 }
 local lastZone, lastEntry, lastRange, lastRotate, lastMarks, lastSelection, lastToken
+local lastX, lastY
 local function drawWindow(x, y, w, h, s)
   local cx = x + w / 2
   local r = 86 * s
@@ -99,16 +101,18 @@ local function drawWindow(x, y, w, h, s)
   local F, all = FL.state, FL.marks()
   -- Retire retained actor state promptly, without asking the host for NPCs when this minimap uses none.
   local rows = (all or F.sel or F.hover or F.menu or F.why) and FL.rows() or NO_ROWS
-  -- A new zone or a changed map choice matters. Movement, turning, moving marks and the clock do not.
+  -- The player's own movement, a new zone or a changed map choice matters. Turning, moving marks and the clock do not.
   if watch then
-    if lastRange and (lastZone ~= zone or lastEntry ~= entry or lastRange ~= range or lastRotate ~= rotate
+    local moved = pmx and lastX and (math.abs(pmx - lastX) > MOVE_STEP or math.abs(pmy - lastY) > MOVE_STEP)
+    if moved or not (pmx and lastX) then lastX, lastY = pmx, pmy end
+    if lastRange and (moved or lastZone ~= zone or lastEntry ~= entry or lastRange ~= range or lastRotate ~= rotate
         or lastMarks ~= all or lastSelection ~= F.sel or lastToken ~= F.selToken) then
       hud.FadeChanged("Minimap")
     end
     lastZone, lastEntry, lastRange, lastRotate = zone, entry, range, rotate
     lastMarks, lastSelection, lastToken = all, F.sel, F.selToken
   else
-    lastRange = nil
+    lastRange, lastX = nil, nil
   end
   -- the Find window's NPCs (lib/find.lua): as the map marks them, inside the ring; not on vanilla maps
   local vanillaQuery = API.map.Vanilla -- (API 1.11)
