@@ -5,8 +5,10 @@
 #include <array>
 #include <cmath>
 #include <cstring>
+#include <span>
 #include <string>
 #include <utility>
+#include <vector>
 #include <doctest/doctest.h>
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -16,7 +18,10 @@
 #include "assets/ground_refine.h"
 #include "assets/zone.h"
 #include "core/byte_io.h"
+#include "game/iso_camera.h"
+#include "render/camera.h"
 #include "render/cloth_room.h"
+#include "render/culling.h"
 #include "render/zone_build.h"
 #include "render/zone_geometry.h"
 #include "render/zone_surface.h"
@@ -1456,4 +1461,236 @@ TEST_CASE("EQG woodland: keep the swaying tree nearby and fade to two distant ca
             CHECK(pixels.front() > pixels[pixels.size() / 2]);
         }
     }
+}
+
+namespace {
+
+// A flat 1200 x 1200 zone with one kind of tall masked plant placed four times: enough level ground and placements
+// for build_zone to grow the land's trees on the horizon past the zone's edge.
+assets::Zone land_tree_zone() {
+    assets::Zone zone;
+    zone.name = "testland";
+    zone.bounds_min = {-600.0f, -600.0f, 0.0f};
+    zone.bounds_max = {600.0f, 600.0f, 40.0f};
+    assets::Mesh ground;
+    assets::Material grass;
+    grass.name = "grass";
+    grass.frames = {"grass.bmp"};
+    ground.materials.push_back(grass);
+    constexpr int kCells = 12;
+    constexpr float kSide = 1200.0f;
+    constexpr float kStep = kSide / kCells;
+    constexpr float kHalf = kSide * 0.5f;
+    const auto n = static_cast<std::uint32_t>(kCells + 1);
+    for (int y = 0; y <= kCells; ++y)
+        for (int x = 0; x <= kCells; ++x) {
+            assets::Vertex v;
+            v.position = {-kHalf + kStep * static_cast<float>(x), -kHalf + kStep * static_cast<float>(y), 0.0f};
+            v.normal = {0.0f, 0.0f, 1.0f};
+            v.uv = {v.position.x / 128.0f, v.position.y / 128.0f};
+            ground.vertices.push_back(v);
+        }
+    for (int y = 0; y < kCells; ++y)
+        for (int x = 0; x < kCells; ++x) {
+            const auto at = static_cast<std::uint32_t>(y) * n + static_cast<std::uint32_t>(x);
+            ground.indices.insert(ground.indices.end(), {at, at + 1, at + n + 1, at, at + n + 1, at + n});
+        }
+    assets::MeshPart part;
+    part.index_count = static_cast<std::uint32_t>(ground.indices.size());
+    ground.parts.push_back(part);
+    zone.terrain.push_back(std::move(ground));
+
+    assets::Mesh tree;
+    assets::Material leaves;
+    leaves.name = "tree";
+    leaves.frames = {"leaves.tga"};
+    leaves.blend = assets::BlendMode::Masked;
+    tree.materials.push_back(leaves);
+    for (int k = 0; k < 8; ++k) {
+        assets::Vertex v;
+        v.position = {(k & 1) ? 4.0f : -4.0f, (k & 2) ? 4.0f : -4.0f, (k & 4) ? 40.0f : 0.0f};
+        v.normal = glm::normalize(v.position - glm::vec3(0.0f, 0.0f, 20.0f));
+        v.uv = {(k & 1) ? 1.0f : 0.0f, (k & 4) ? 1.0f : 0.0f};
+        tree.vertices.push_back(v);
+    }
+    tree.indices = {0, 1, 3, 0, 3, 2, 4, 6, 7, 4, 7, 5, 0, 4, 5, 0, 5, 1,
+                    2, 3, 7, 2, 7, 6, 0, 2, 6, 0, 6, 4, 1, 5, 7, 1, 7, 3};
+    assets::MeshPart tree_part;
+    tree_part.index_count = static_cast<std::uint32_t>(tree.indices.size());
+    tree.parts.push_back(tree_part);
+    zone.objects["TREE_ACTORDEF"] = std::move(tree);
+    for (int i = 0; i < 4; ++i) {
+        assets::Placement p;
+        p.actor = "TREE_ACTORDEF";
+        p.transform = glm::translate(glm::mat4(1.0f),
+                                     glm::vec3(i % 2 ? 100.0f : -100.0f, i < 2 ? -100.0f : 100.0f, 0.0f));
+        zone.placements.push_back(std::move(p));
+    }
+    // A 2 x 2 opaque TGA the impostor reads for the tree's leaves.
+    ByteWriter image;
+    image.zeros(2);
+    image.le<std::uint8_t>(2);
+    image.zeros(9);
+    image.le<std::uint16_t>(2);
+    image.le<std::uint16_t>(2);
+    image.le<std::uint8_t>(24);
+    image.le<std::uint8_t>(0);
+    for (int i = 0; i < 12; ++i) image.le<std::uint8_t>(200);
+    zone.generated_files["leaves.tga"] = image.take();
+    return zone;
+}
+
+bool same_run(const render::ZoneRun& a, const render::ZoneRun& b) {
+    return a.first_index == b.first_index && a.index_count == b.index_count && a.instance == b.instance &&
+           a.instance_count == b.instance_count;
+}
+
+bool same_runs(const std::vector<render::ZoneRun>& a, const std::vector<render::ZoneRun>& b) {
+    if (a.size() != b.size()) return false;
+    for (std::size_t i = 0; i < a.size(); ++i)
+        if (!same_run(a[i], b[i])) return false;
+    return true;
+}
+
+std::vector<render::ZoneRun> test_draw_runs(const render::ZoneDraw& d, std::span<const render::ZoneChunk> chunks,
+                                            const render::Frustum& frustum, const render::ZoneLod& lod) {
+    std::vector<render::ZoneRun> out;
+    const auto keep = [&](const render::ZoneChunk& c) {
+        return render::box_in_frustum(frustum, render::Box{c.box_min, c.box_max});
+    };
+    render::zone_draw_runs(d, chunks, lod, render::kSceneLod, keep, [&](const render::ZoneRun& r) { out.push_back(r); });
+    return out;
+}
+
+render::ZoneBandRuns test_draw_band_runs(const render::ZoneDraw& d, std::span<const render::ZoneChunk> chunks,
+                                         const render::Frustum& frustum, const render::ZoneLod& lod,
+                                         const glm::vec3& eye) {
+    render::ZoneBandRuns out;
+    const auto keep = [&](const render::ZoneChunk& c) {
+        return render::box_in_frustum(frustum, render::Box{c.box_min, c.box_max});
+    };
+    render::zone_band_runs(d, chunks, lod, render::kSceneLod, eye, keep, out);
+    return out;
+}
+
+bool same_band_runs(const render::ZoneBandRuns& a, const render::ZoneBandRuns& b) {
+    if (a.size() != b.size()) return false;
+    for (std::size_t band = 0; band < a.size(); ++band) {
+        if (a[band].size() != b[band].size()) return false;
+        for (std::size_t i = 0; i < a[band].size(); ++i)
+            if (!same_run(a[band][i].run, b[band][i].run)) return false;
+    }
+    return true;
+}
+
+} // namespace
+
+TEST_CASE("Land trees are culled in groves whose boxes hold their trees, and tighter boxes drop some") {
+    const auto zone = land_tree_zone();
+    render::ZoneRenderOptions options;
+    options.threads = 1;
+    render::ZoneBuild built;
+    REQUIRE(render::build_zone(built, zone, options, 64));
+
+    std::vector<std::size_t> tree_draws;
+    for (std::size_t i = 0; i < built.draws.size(); ++i)
+        if (built.draws[i].land_trees) tree_draws.push_back(i);
+    REQUIRE_FALSE(tree_draws.empty());
+
+    std::vector<glm::vec3> tree_centres;
+    for (const std::size_t di : tree_draws) {
+        const render::ZoneDraw& d = built.draws[di];
+        REQUIRE(d.chunk_count > 0);
+        REQUIRE_FALSE(d.groves.empty());
+        CHECK(d.groves.back().end == d.chunk_count);
+        std::uint32_t begin = 0;
+        for (const auto& group : d.groves) {
+            CHECK(group.end > begin);
+            CHECK(group.end <= d.chunk_count);
+            for (std::uint32_t k = begin; k < group.end; ++k) {
+                const render::ZoneChunk& c = built.chunks[d.first_chunk + k];
+                CHECK(glm::all(glm::greaterThanEqual(c.box_min, group.low)));
+                CHECK(glm::all(glm::lessThanEqual(c.box_max, group.high)));
+            }
+            begin = group.end;
+        }
+        for (std::uint32_t k = 0; k < d.chunk_count; ++k) {
+            const render::ZoneChunk& c = built.chunks[d.first_chunk + k];
+            tree_centres.push_back(0.5f * (c.box_min + c.box_max));
+        }
+    }
+    REQUIRE_FALSE(tree_centres.empty());
+
+    std::vector<render::ZoneDraw> empty_draws, tight_draws;
+    for (const std::size_t di : tree_draws) {
+        const render::ZoneDraw& d = built.draws[di];
+        render::ZoneDraw empty = d;
+        empty.groves.clear();
+        empty_draws.push_back(std::move(empty));
+        render::ZoneDraw tight = d;
+        for (auto& group : tight.groves) {
+            const glm::vec3 middle = 0.5f * (group.low + group.high);
+            group.low = group.high = middle;
+        }
+        tight_draws.push_back(std::move(tight));
+    }
+
+    struct TestCamera {
+        glm::mat4 view_proj;
+        glm::vec3 eye;
+    };
+    constexpr int kCentres = 30;
+    constexpr float kDegrees[] = {63.0f, 119.0f};
+    std::vector<TestCamera> cameras;
+    for (const float degrees : kDegrees) {
+        for (int ci = 0; ci < kCentres; ++ci) {
+            const glm::vec3 centre = tree_centres[static_cast<std::size_t>(ci) * tree_centres.size() /
+                                                  static_cast<std::size_t>(kCentres)];
+            for (int kind = 0; kind < 4; ++kind) {
+                const float angle =
+                    2.0f * 3.14159265358979323846f * (static_cast<float>(ci) + 0.25f * static_cast<float>(kind)) /
+                    static_cast<float>(kCentres);
+                const glm::vec3 side(std::cos(angle), std::sin(angle), 0.0f);
+                render::FlyCamera camera;
+                camera.fov_units = game::iso_fov_units(degrees);
+                camera.near_plane = 1.0f;
+                if (kind == 0)
+                    camera.position = centre + side * 40.0f; // in the trees
+                else if (kind == 1)
+                    camera.position = centre + side * 300.0f + glm::vec3(0.0f, 0.0f, 20.0f); // round them
+                else if (kind == 2)
+                    camera.position = centre + side * 600.0f + glm::vec3(0.0f, 0.0f, 400.0f); // above
+                else
+                    camera.position = centre - side * 150.0f + glm::vec3(0.0f, 0.0f, 700.0f); // high above
+                const glm::vec3 to = centre - camera.position;
+                camera.yaw = std::atan2(to.y, to.x);
+                camera.pitch = std::atan2(to.z, std::hypot(to.x, to.y));
+                const glm::mat4 proj = camera.projection(1280, 720, 16000.0f);
+                cameras.push_back({proj * camera.view(), camera.position});
+            }
+        }
+    }
+    REQUIRE(cameras.size() >= 200);
+
+    bool tighter_changes_any = false;
+    for (const TestCamera& camera : cameras) {
+        const render::Frustum frustum = render::frustum_from(camera.view_proj);
+        render::ZoneLod lod;
+        lod.eye = camera.eye;
+        for (std::size_t i = 0; i < tree_draws.size(); ++i) {
+            const render::ZoneDraw& d = built.draws[tree_draws[i]];
+            const auto real = test_draw_runs(d, built.chunks, frustum, lod);
+            const auto empty = test_draw_runs(empty_draws[i], built.chunks, frustum, lod);
+            CHECK(same_runs(real, empty));
+            const auto tight = test_draw_runs(tight_draws[i], built.chunks, frustum, lod);
+            if (!same_runs(tight, empty)) tighter_changes_any = true;
+
+            const auto real_bands = test_draw_band_runs(d, built.chunks, frustum, lod, camera.eye);
+            const auto empty_bands = test_draw_band_runs(empty_draws[i], built.chunks, frustum, lod, camera.eye);
+            CHECK(same_band_runs(real_bands, empty_bands));
+            const auto tight_bands = test_draw_band_runs(tight_draws[i], built.chunks, frustum, lod, camera.eye);
+            if (!same_band_runs(tight_bands, empty_bands)) tighter_changes_any = true;
+        }
+    }
+    CHECK(tighter_changes_any);
 }

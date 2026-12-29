@@ -2068,7 +2068,9 @@ Buttons above the filter pick the rows of one kind by their names' prefixes (`co
 Besides the average over every frame, the table gives "per run", the average in the frames the row had time, and "ran", how many of the 60 frames those were. A script that waits most frames has a low average, a small "ran" and its real cost in "per run". A click on a column's header sorts by it; the average, longest first, is the default.
 
 - On Vulkan with `display.parallel_record` (docs/graphics.md "Worker threads"), per-renderer laps are "... queued"
-  and time only setup and queuing. Recording is in "scene record (opaque)" and "scene record". Inline recording
+  and time only setup and queuing. Recording is in "scene record (opaque)", "scene record (zone)" (the wait when
+  queued work is flushed before the zone's and the decals' own steps) and "scene record"; the zone's depth pre-pass is "zone depth queued" (or
+  "zone depth draw" inline) and its light pass on the calling thread is "zone light record". Inline recording
   on Vulkan and Metal shows "... draw".
 - The table is rebuilt twice a second (`app::kSectionsRefresh`) and on a filter change, drawing only rows in view: rebuilding every frame cost the time it measured.
 - Sections nest: "Lua UI frame" holds every "Lua window ..." row.

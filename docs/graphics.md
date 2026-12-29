@@ -2901,6 +2901,9 @@ patch, the renderer tests its bounds against the view. The bounds allow for the 
 roots, the widest blades and their full bend in the wind or under a foot. Patches entirely outside the view use
 no draw instances.
 
+A grown tile whose lawn can draw nothing in view is skipped in one step on the CPU (`render::lawn_tile_bounds`); with
+the performance window open, every patch is still tested so its off-screen counts stay complete.
+
 A damaged mesh is bounded:
 
 - A triangle with a non-finite vertex or one over 100,000 units out neither grows plants nor covers any.
