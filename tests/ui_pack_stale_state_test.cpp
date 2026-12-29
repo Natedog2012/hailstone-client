@@ -150,8 +150,18 @@ struct PackRig {
         lua_settop(L, 0);
         return v;
     }
-    bool saw(const std::string& needle) { return truth("saw('" + needle + "')"); }
-    bool called(const std::string& needle) { return truth("called('" + needle + "')"); }
+    static std::string luaLiteral(const std::string& s) {
+        std::string out = "'";
+        for (const char c : s) {
+            if (c == '\\' || c == '\'') { out += '\\'; out += c; }
+            else if (c == '\n') out += "\\n";
+            else if (c == '\r') out += "\\r";
+            else out += c;
+        }
+        return out + "'";
+    }
+    bool saw(const std::string& needle) { return truth("saw(" + luaLiteral(needle) + ")"); }
+    bool called(const std::string& needle) { return truth("called(" + luaLiteral(needle) + ")"); }
     // The middle of the InvisibleButton `id` as last drawn.
     ImVec2 centre(const std::string& id) {
         REQUIRE(luaL_dostring(L, ("local r = rects['" + id + "'] if not r then return nil end "
@@ -969,9 +979,11 @@ TEST_CASE("UI packs (modern): the spell book's Delete asks first and deletes onc
 fake.shown.SpellBookWnd = true
 fake.book = {
   { slot = 0, id = 200, name = "Courage", icon = 1, level = 1, mana = 0, castTime = 0, recastTime = 0, range = 0,
-    beneficial = true, skillName = "", categoryName = "Buffs", subcategoryName = "", gem = 0, deletable = true },
+    endurance = 0, beneficial = true, skillName = "", categoryName = "Buffs", subcategoryName = "", gem = 0,
+    deletable = true },
   { slot = 1, id = 201, name = "Cure", icon = 2, level = 2, mana = 10, castTime = 1000, recastTime = 0, range = 100,
-    beneficial = true, skillName = "", categoryName = "Heals", subcategoryName = "", deletable = false },
+    endurance = 0, beneficial = true, skillName = "", categoryName = "Heals", subcategoryName = "",
+    deletable = false },
 }
 fake.state = { open = true, sitting = true, sittingOrMounted = true, usableGems = 8,
   gems = { 200, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1 } }
@@ -1072,6 +1084,7 @@ TEST_CASE("UI packs (modern): a spell book gem whose spell left the book still s
     lua_setglobal(r.L, "testSpellIcon");
     r.run(R"lua(
 fake.shown.SpellBookWnd = true
+fake.shown.CastSpellWnd = false -- (its own gem strip asks GemInfo too; keep the calls to the book's)
 fake.book = {}
 fake.state = { open = true, sitting = true, sittingOrMounted = true, usableGems = 8,
   gems = { 300, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1 } }
