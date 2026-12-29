@@ -1235,6 +1235,59 @@ constexpr const char* kTextRectHook = R"lua(
 
 } // namespace
 
+TEST_CASE("Minimap: idle fading follows zone and map choices, ignoring motion, heading and game time") {
+    RolePackRig r("modern", {"minimap.lua"});
+    auto& host = r.t.host;
+    host.zone_long_name = "Fixture";
+    host.feet_valid = true;
+    host.game_hour = 5.0f;
+    REQUIRE(r.lua->set_setting("hud.idleFade.fade", "1"));
+    REQUIRE(r.lua->set_setting("hud.idleFade.fadeDelay", "100"));
+    REQUIRE(r.lua->set_setting("hud.idleFade.fadeDuration", "0"));
+    REQUIRE(r.lua->set_setting("hud.idleFade.fadeOpacity", "25"));
+    REQUIRE(r.run(R"lua(
+        local draw = hs.DrawMinimap
+        hs.DrawMinimap = function(...)
+            minimapAlpha = ui.GetStyleAlpha()
+            return draw(...)
+        end
+        return true
+    )lua") == "true");
+    const auto check = [&](int frames, const char* expected) {
+        REQUIRE(r.run("minimapAlpha = nil; return true") == "true");
+        r.frames(frames);
+        CHECK(r.run(expected) == "true");
+    };
+    constexpr auto visible = "return minimapAlpha == 1";
+    constexpr auto idle = "return minimapAlpha == 0.25";
+    check(2, visible);
+    check(10, idle);
+    host.feet[0] += 10.0f;
+    host.heading += 64.0f;
+    host.game_hour += 0.5f;
+    check(2, idle);
+    ++host.zone_entry; // Re-entering even the same zone is a new view.
+    check(2, visible);
+    check(10, idle);
+    REQUIRE(r.lua->set_setting("minimap.range", "150"));
+    check(2, visible);
+    check(10, idle);
+    REQUIRE(r.lua->set_setting("minimap.rotate", "1"));
+    check(2, visible);
+    check(10, idle);
+    REQUIRE(r.lua->set_setting("hud.idleFade.Minimap", "Custom"));
+    REQUIRE(r.lua->set_setting("hud.fadeOpacity.Minimap", "50"));
+    REQUIRE(r.lua->set_setting("hud.fadeDuration.Minimap", "0"));
+    REQUIRE(r.lua->set_setting("hud.fadeDelay.Minimap", "0"));
+    REQUIRE(r.lua->set_setting("hud.fadeChange.Minimap", "0"));
+    ++host.zone_entry;
+    check(2, "return minimapAlpha == 0.5");
+    REQUIRE(r.lua->set_setting("hud.idleFade.Minimap", "Off"));
+    check(2, visible);
+    REQUIRE(r.lua->set_setting("hud.minimap", "0"));
+    check(2, "return minimapAlpha == nil");
+}
+
 TEST_CASE("Group indicator pins: Modern stock and custom card pin clicks do not target the member") {
     RolePackRig r("modern", {"group.lua"});
     r.group("Leader");

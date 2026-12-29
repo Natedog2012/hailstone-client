@@ -482,7 +482,7 @@ local function windowAlpha(key, k, layout, opts, managed)
   if opts.fadeOff then fade = false
   elseif c then fade = true end
   if fade == nil then fade = Setting(k.fades) == "1" end
-  local duration = c and c.fadeDuration / 1000 or g.duration
+  local duration = opts.fadeOff and 0 or c and c.fadeDuration / 1000 or g.duration
   local delay = c and c.fadeDelay / 1000 or (appearance and appearance.fadeDelay) or g.delay
   local idle = c and c.fadeOpacity / 100 or (appearance and appearance.fadeOpacity)
   local target = idle and opacity > 0 and g.alpha * math.min(1, idle / opacity) or g.to
@@ -513,6 +513,7 @@ end
 local function fadesMenuItem(key, opts)
   local f = fades[key]
   if f then (f.group or f).over = ui.Clock() end
+  if opts.frameFade then opts.frameFade:menu(); return end
   local on = ui.GetSetting("hud.fades." .. key) == "1"
   if opts.fadeOff or (opts.idleFade and not (opts.idleFade.uiGlobal and on)) then
     ui.TextDisabled("Fades (set in manager)")
@@ -716,6 +717,7 @@ end
 --   opts.moveGrid() -> g or nil  an alternate drag grid, in screen pixels
 --   opts.appearance               optional opacity, fade, fadeOpacity, fadeDelay (seconds), and editing (full alpha)
 --   opts.idleFade                 resolved manager settings (percent, milliseconds)
+--   opts.frameFade                per-window settings edited on the frame menu instead of a manager
 --   opts.fadeGroup                optional shared transition for bars inheriting the same settings
 --   opts.fadeOff                  explicitly override both inherited and frame-menu fades
 --   opts.fadeChanged, fadeActive  a content change this draw, or an interaction to keep visible
@@ -757,6 +759,7 @@ function hud.Window(screen, title, opts, body)
     return
   end
   if opts.hideWhen and not layout and not opened[key] and opts.hideWhen() then hud.ForgetFade(key); return end
+  if opts.frameFade then opts.frameFade:apply(opts) end
   local k = keysOf(key)
   local locked = hud.Locked(key)
   if opts.locked then locked = opts.locked() end

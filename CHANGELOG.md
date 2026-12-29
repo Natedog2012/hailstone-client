@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Modern's F11 Network Bar and minimap follow **Options → Interface → Idle fading**. Right-click the bar or Alt+right-click the minimap to change its settings. The minimap's lines and markers fade with the frame.
 - Modern Options groups the Interface controls under one heading, including in search results.
 - Modern chat windows resume their idle countdown when typing or selecting text ends, even when the HUD reuses the last drawing. Chat Window Manager shows whether messages in background tabs can reveal the window.
 - Modern's **Options → Interface → Idle fading** sets shared defaults for managed windows. Override them for all hotbars or individual elements in **UI Managers**. Hover, content changes, combat (including melee auto attack and ranged autofire), a target or a pet can bring a window back. Timers and counters can keep ticking without waking it.

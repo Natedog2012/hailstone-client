@@ -610,14 +610,14 @@ local function idleFadeOptions()
       if changed then ui.SetSetting(Fade.keys[key], v) end
     end)
   end
-  toggle("fade", "Fade while idle", "Global defaults for this character's managed HUD elements. Each fades independently.")
-  note("Override these defaults in UI Managers. Numbered bars follow Hotbar Manager → Global settings.")
+  toggle("fade", "Fade while idle", "Set the default for this character's HUD. Numbered hotbars can fade together in Hotbar Manager.")
+  note("Override these defaults in UI Managers or the frame menus for the Network Bar and minimap.")
   if not values.fade then return end
   range("fadeOpacity", "Idle opacity", 100, "%d %%", "At 0% a transparent window can still respond to hover.")
   range("fadeDelay", "Stay visible", 30000, "%d ms", "How long to stay visible after the last trigger.")
   range("fadeDuration", "Fade duration", 3000, "%d ms", "Time to fade in or out. Set to zero for an instant change.")
   toggle("fadeHover", "Show on hover", "Keep the element visible while the pointer is over it.")
-  toggle("fadeChange", "Show on change", "Reveal the element when its contents change. Timers and counters are ignored.")
+  toggle("fadeChange", "Show on change", "Reveal the element when its contents change. In chat, messages in any tab count. Timers and counters are ignored.")
   toggle("fadeCombat", "In combat", "Stay visible during server combat or while melee auto attack or ranged autofire is on.")
   toggle("fadeTarget", "Have a target", "Stay visible while you have a target.")
   toggle("fadePet", "Have a pet", "Stay visible while you have a pet.")

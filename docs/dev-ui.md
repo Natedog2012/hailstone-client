@@ -846,7 +846,10 @@ A new buff reveals its tray. Changing a hotbar page reveals only that bar.
   bars using the frame menu's **Fades** stay independent.
 - In **EQ → UI Managers**, each element starts on **Use global**. Numbered bars follow **All hotbars**.
   Everything else follows Options, including the Spell Bar, Discipline Window and Actions.
-- Choose **Custom** to set an element's own fade or **Off** to keep it visible. Choose **Use global** again
+- The **Network Bar** and **minimap** also follow Options. Right-click the Network Bar or Alt+right-click
+  the minimap and open **Idle fading** for an override. **Window Fades** keeps the original hover-only
+  behavior from **Options → Interface → Windows**. **Use global** returns to the managed defaults.
+- Choose **Custom** to set an element's own fade or **Off** to restore its usual opacity immediately. Choose **Use global** again
   to resume following the parent. Existing enabled manager fades open as **Custom**. A window that used
   the frame menu's **Fades** keeps its hover behavior while inheriting. Untick **Fades** to follow the shared settings.
 
@@ -870,6 +873,8 @@ visibility, hotbar paging and nameplate combat sizes still use the server flag a
 | Unit Frame | Design → Frame → Visibility for each built-in frame | Changes to units, displayed vitals, effects or casts. Attached casts fade with Player. A detached Cast has its own settings. |
 | Chat Window | Select a window in Filters | A message reaches any of its tabs or the selected tab changes. Typing and selecting text keep the window visible. |
 | Nameplate | Design → Shared defaults → Visibility | Custom plates and Personal Resources share settings and fade separately. Health, resources, target, marks and cast changes can reveal a plate. Movement and elapsed cast time do not. |
+| Network Bar (F11) | Right-click → Idle fading | The connection enters or leaves **No reply**. Ordinary ping, packet loss, FPS, history and countdown updates do not count. |
+| Minimap | Alt+right-click → Idle fading | Entering a zone, changing zoom or rotation mode, selecting a Find result or toggling Find marks. Moving, turning, moving markers and the game clock do not count. |
 
 In a busy chat window, every new message restarts **Stay visible**, including messages in background tabs.
 To let one window fade even while messages arrive, choose **Custom** in Chat Window Manager → Filters,

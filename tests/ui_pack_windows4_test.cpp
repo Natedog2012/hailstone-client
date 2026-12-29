@@ -54,7 +54,8 @@ TEST_CASE("UI packs: F11 shows a compact, configurable Network Bar at the charac
         auto* lua = session.lua.state();
         auto run = [lua](const char* script) {
             const auto rc = luaL_dostring(lua, script);
-            INFO((rc == LUA_OK ? "" : lua_tostring(lua, -1)));
+            INFO(std::string_view(script));
+            INFO(std::string_view(rc == LUA_OK ? "" : lua_tostring(lua, -1)));
             REQUIRE(rc == LUA_OK);
         };
         run(R"lua(
@@ -184,6 +185,7 @@ TEST_CASE("UI packs: F11 shows a compact, configurable Network Bar at the charac
             clearNetworkDraws()
             ui.DrawText = function(x, y, r, g, b, a, text, ...)
                 networkText[text] = true
+                networkAlpha = ui.GetStyleAlpha()
                 if text:find('No reply', 1, true) then warningGreen = g end
                 if checkNetworkTextFit then
                     assert(networkTextFits(x, y, text, ...), 'Large text must fit the bar: ' .. text)
@@ -284,12 +286,63 @@ TEST_CASE("UI packs: F11 shows a compact, configurable Network Bar at the charac
             assert(traceLines == 0, 'History cannot retain the old session')
             assert(ui.FlushSettings())
         )lua");
+        if (pack == "modern") {
+            REQUIRE(session.lua.set_setting("hud.idleFade.fade", "1"));
+            REQUIRE(session.lua.set_setting("hud.idleFade.fadeDelay", "0"));
+            REQUIRE(session.lua.set_setting("hud.idleFade.fadeDuration", "0"));
+            REQUIRE(session.lua.set_setting("hud.idleFade.fadeOpacity", "25"));
+            run("ping, fps, sample = 45, 90, 1");
+            silence(0);
+            run("assert(networkAlpha == .25 and networkDrawContains('45 ms'))");
+            run("ping, fps, sample = 240, 30, 2");
+            silence(0);
+            run("assert(networkAlpha == .25 and networkDrawContains('240 ms'), 'Metric churn woke the bar')");
+            silence(10000);
+            run("assert(networkAlpha == 1 and networkDrawContains('No reply 10s'))");
+            silence(11000);
+            run("assert(networkAlpha == .25 and networkDrawContains('No reply 11s'), 'Countdown woke the bar')");
+            silence(0);
+            run("assert(networkAlpha == 1 and networkDrawContains('240 ms'), 'Recovery did not wake the bar')");
+
+            // Exercise the menu shared with the minimap, including the old hover-only option.
+            run(R"lua(
+                local c = dofile('lib/idle_fade.lua').frame('NetworkBarWindow')
+                local begin, finish, item, hovered = ui.BeginMenu, ui.EndMenu, ui.MenuItem, ui.IsItemHovered
+                local slider, check, width, separator = ui.SliderInt, ui.Checkbox, ui.SetNextItemWidth, ui.Separator
+                ui.BeginMenu = function(title) return title == 'Idle fading' end
+                ui.EndMenu = function() end
+                ui.IsItemHovered = function() return false end
+                ui.SetNextItemWidth, ui.Separator = ui.EndMenu, ui.EndMenu
+                local function choose(mode)
+                    ui.MenuItem = function(label) return label == mode end
+                    c:read():menu()
+                end
+                choose('Window Fades')
+                assert(c:read().legacy)
+                choose('Use global')
+                assert(not c:read().legacy and c.fadeMode == 'Use global')
+                choose('Custom')
+                ui.SliderInt = function(label) return label == 'Idle opacity (%)' and 50 or 0, true end
+                ui.Checkbox = function(label, v) return false, label == 'Show on change' end
+                choose(nil)
+                assert(c:read().fadeMode == 'Custom' and c.fadeHover and not c.fadeChange)
+                ui.BeginMenu, ui.EndMenu, ui.MenuItem, ui.IsItemHovered = begin, finish, item, hovered
+                ui.SliderInt, ui.Checkbox, ui.SetNextItemWidth, ui.Separator = slider, check, width, separator
+            )lua");
+            silence(10000);
+            run("assert(networkAlpha == .5, 'Custom settings ignored')");
+            REQUIRE(session.lua.set_setting("hud.idleFade.NetworkBarWindow", "Off"));
+            silence(11000);
+            run("assert(networkAlpha == 1 and ui.FlushSettings())");
+        }
         session.lua.set_character_settings(dir / "other-character-ui.txt");
         CHECK(session.lua.setting("hud.networkBar.style").empty());
         CHECK(session.lua.setting("hud.scale.NetworkBarWindow").empty());
+        CHECK(session.lua.setting("hud.idleFade.NetworkBarWindow").empty());
         session.lua.set_character_settings(character);
         CHECK(session.lua.setting("hud.networkBar.style") == "history");
         CHECK(session.lua.setting("hud.scale.NetworkBarWindow") == "1.5");
+        if (pack == "modern") CHECK(session.lua.setting("hud.idleFade.NetworkBarWindow") == "Off");
 
         const auto layout_file = session.api.layout_file();
         REQUIRE(session.api.save_layout());
