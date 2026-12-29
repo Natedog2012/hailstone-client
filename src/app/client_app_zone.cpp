@@ -1094,12 +1094,12 @@ void ClientApp::update_night_life(bool shows, bool outdoor, float hour, double s
     render::NightLifeView view;
     view.strength = render::night_life_strength(render::daylight(hour, outdoor).to_sun.z, outdoor, weather_look_);
     if (view.strength <= 0.0f) return;
-    view.camera = camera_.position;
+    view.player = feet_;
     view.seconds = seconds;
     view.amount = static_cast<float>(night_life_amount_) / 100.0f;
     night_swarms_.clear();
-    if (portable_flora_) portable_flora_->night_swarms(camera_.position, render::kNightLifeReach, night_swarms_);
-    else if (flora_renderer_) flora_renderer_->night_swarms(camera_.position, render::kNightLifeReach, night_swarms_);
+    if (portable_flora_) portable_flora_->night_swarms(feet_, render::kNightLifeReach, night_swarms_);
+    else if (flora_renderer_) flora_renderer_->night_swarms(feet_, render::kNightLifeReach, night_swarms_);
     night_life_->update(night_swarms_, zone_->flora.night, view);
 }
 

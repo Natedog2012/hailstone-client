@@ -183,10 +183,10 @@ FloraSelection::Grown FloraSelection::grow_tile(const assets::ZoneFloraGrower& g
     return g;
 }
 
-void FloraSelection::night_swarms(const glm::vec3& camera, float reach, std::vector<assets::NightSwarm>& out) {
+void FloraSelection::night_swarms(const glm::vec3& at, float reach, std::vector<assets::NightSwarm>& out) {
     const auto& flora = zone_.flora;
     if (flora.night.empty()) return;
-    const glm::vec2 c(camera);
+    const glm::vec2 c(at);
     const auto near = [&](std::uint32_t t) {
         const glm::vec2 lo = flora.tiles[t].min;
         const glm::vec2 off = glm::clamp(c, lo, lo + glm::vec2(flora.tile_size)) - c;

@@ -54,8 +54,8 @@ public:
     void regrow(glm::vec2 lo, glm::vec2 hi) { selection_.regrow(lo, hi); }
     void set_pushers(std::span<const glm::vec4> pushers) { selection_.set_pushers(pushers); }
     // FloraSelection's, between builds.
-    void night_swarms(const glm::vec3& camera, float reach, std::vector<assets::NightSwarm>& out) {
-        selection_.night_swarms(camera, reach, out);
+    void night_swarms(const glm::vec3& at, float reach, std::vector<assets::NightSwarm>& out) {
+        selection_.night_swarms(at, reach, out);
     }
 
     // This frame's flora for the module, or null when none is in reach. `lighting`: the frame's, copied (the shaders'

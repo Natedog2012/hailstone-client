@@ -108,8 +108,8 @@ public:
 
     // FloraSelection's: on the client's thread, while no worker records the grass. Virtual, so it runs in the module
     // that owns the selection.
-    virtual void night_swarms(const glm::vec3& camera, float reach, std::vector<assets::NightSwarm>& out) {
-        selection_.night_swarms(camera, reach, out);
+    virtual void night_swarms(const glm::vec3& at, float reach, std::vector<assets::NightSwarm>& out) {
+        selection_.night_swarms(at, reach, out);
     }
 
     // Chooses and uploads this frame's plants, as draw does by itself otherwise, for cull. Records nothing.

@@ -30,7 +30,7 @@ public:
 
     // Outside a frame.
     void prepare();
-    // This frame's glows and lights, from the swarms near the camera (reordered).
+    // This frame's glows and lights, from the swarms near the player (reordered).
     void update(std::vector<assets::NightSwarm>& swarms, const assets::NightLifeRules& rules,
                 const render::NightLifeView& view);
     void clear();

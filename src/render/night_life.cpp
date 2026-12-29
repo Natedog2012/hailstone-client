@@ -1,6 +1,7 @@
 #include "render/night_life.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <utility>
@@ -70,8 +71,8 @@ float ground_at(const NightSwarm& s, glm::vec2 off) {
     return s.position.z + std::clamp(rise, -8.0f, 8.0f);
 }
 
-float far_fade(const NightSwarm& s, const glm::vec3& camera) {
-    const float d = glm::distance(s.position, camera);
+float far_fade(const NightSwarm& s, const glm::vec3& player) {
+    const float d = glm::distance(s.position, player);
     return s.kind == NightKind::Firefly ? 1.0f - smooth(kFireflyNear, kFireflyFar, d)
                                         : 1.0f - smooth(kWispNear, kWispFar, d);
 }
@@ -140,7 +141,7 @@ void night_glows(std::vector<NightSwarm>& swarms, const assets::NightLifeRules& 
     out.clear();
     if (view.strength <= 0.0f || view.amount <= 0.0f) return;
     const auto distance2 = [&](const NightSwarm& s) {
-        const glm::vec3 d = s.position - view.camera;
+        const glm::vec3 d = s.position - view.player;
         return glm::dot(d, d);
     };
     // By seed where two are as near, so the order does not hang on how the tiles are kept.
@@ -150,7 +151,7 @@ void night_glows(std::vector<NightSwarm>& swarms, const assets::NightLifeRules& 
     const glm::vec3 fireflies = to_linear(rules.firefly_color), wisps = to_linear(rules.wisp_color);
     for (const auto& s : swarms) {
         if (s.from >= view.amount) continue;
-        const float alpha = view.strength * far_fade(s, view.camera) * night_swarm_presence(s, view.seconds);
+        const float alpha = view.strength * far_fade(s, view.player) * night_swarm_presence(s, view.seconds);
         if (alpha < 0.004f) continue;
         if (s.kind == NightKind::Firefly) add_fireflies(s, fireflies, alpha, view, out);
         else add_wisps(s, wisps, alpha, view, out);
@@ -161,17 +162,25 @@ void night_lights(std::span<const NightSwarm> swarms, const assets::NightLifeRul
                   std::vector<game::LightSource>& out) {
     out.clear();
     if (view.strength <= 0.0f || view.amount <= 0.0f) return;
-    std::vector<std::pair<float, const NightSwarm*>> near;
-    for (const auto& s : swarms) {
-        const float d = glm::distance(s.position, view.camera);
-        if (d >= kNightLightFar || s.from >= view.amount) continue;
-        near.emplace_back((1.0f - d / kNightLightFar) * night_swarm_presence(s, view.seconds), &s);
-    }
-    std::sort(near.begin(), near.end(), [](const auto& a, const auto& b) {
+    // The strongest, and the first left out. Held here: this runs every frame.
+    std::array<std::pair<float, const NightSwarm*>, kNightLights + 1> near;
+    std::size_t count = 0;
+    const auto ahead_of = [](const auto& a, const auto& b) {
         return a.first != b.first ? a.first > b.first : a.second->seed < b.second->seed;
-    });
-    const float next = near.size() > kNightLights ? near[kNightLights].first : 0.0f;
-    for (std::size_t i = 0; i < std::min(near.size(), kNightLights); ++i) {
+    };
+    for (const auto& s : swarms) {
+        const float d = glm::distance(s.position, view.player);
+        if (d >= kNightLightFar || s.from >= view.amount) continue;
+        const std::pair<float, const NightSwarm*> one((1.0f - d / kNightLightFar) * night_swarm_presence(s, view.seconds), &s);
+        std::size_t at = count;
+        while (at > 0 && ahead_of(one, near[at - 1])) --at;
+        if (at == near.size()) continue;
+        if (count < near.size()) ++count;
+        for (std::size_t i = count - 1; i > at; --i) near[i] = near[i - 1];
+        near[at] = one;
+    }
+    const float next = count > kNightLights ? near[kNightLights].first : 0.0f;
+    for (std::size_t i = 0; i < std::min(count, kNightLights); ++i) {
         const auto& s = *near[i].second;
         const float ahead = std::min((near[i].first - next) * 3.0f, 1.0f) * view.strength * std::min(view.amount, 1.0f);
         if (ahead <= 0.01f) continue;

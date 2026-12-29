@@ -933,8 +933,10 @@ void VkContext::create_device(bool ray_light) {
         VkPhysicalDeviceFeatures have{};
         vkGetPhysicalDeviceFeatures(physical_, &have);
         f2.features.pipelineStatisticsQuery = have.pipelineStatisticsQuery; // VulkanFrameDump, PassCounters
-        if (core::profile::kEnabled && !have.pipelineStatisticsQuery)
-            log::warn("Profiler: no pixels a pass, the device cannot count them");
+        if constexpr (core::profile::kEnabled) {
+            if (!have.pipelineStatisticsQuery)
+                log::warn("Profiler: no pixels a pass, the device cannot count them");
+        }
     }
 
     // An upscaler provider's extensions and features: one the GPU lacks keeps the provider out, not the client.

@@ -163,9 +163,9 @@ public:
     LawnLod lawn_draw_of(std::size_t step, bool same_eye) const;
     static glm::vec4 lawn_push_lod(const LawnLod& lod, float blade_width = 1.0f);
     float blade_width() const { return tuning_.blade_width; }
-    // The fireflies' and wisps' swarms over the grown tiles within `reach` of `camera` (in the plane), appended to
+    // The fireflies' and wisps' swarms over the grown tiles within `reach` of `at` (in the plane), appended to
     // `out` in no set order (assets/night_swarms.h). On the thread that calls select, and not during it.
-    void night_swarms(const glm::vec3& camera, float reach, std::vector<assets::NightSwarm>& out);
+    void night_swarms(const glm::vec3& at, float reach, std::vector<assets::NightSwarm>& out);
     void wait_idle() { growth_.wait_idle(); } // tests and still captures: the tiles growing now
     std::size_t growing() const { return growth_.growing_count(); }
 

@@ -2913,7 +2913,8 @@ minutes, about three fifths of the time there (`night_swarm_presence`).
 simulated or kept.
 
 - Fireflies: 10 to 24 a swarm within some 9 units, most among the tips of the blades. Each flashes on its own turn of 2.4
-  to 5 seconds, dark for half of it. They show whole to 90 units from the camera and are gone at 150.
+  to 5 seconds, dark for half of it. They show whole to 90 units from the player and are gone at 150, so
+  zooming out or the isometric view leaves those round the character.
 - Wisps: 3 to 6, larger and pale blue, a core in a faint halo, drifting together. They pulse and never go dark. Whole
   to 170 units, gone at 260.
 
@@ -2924,7 +2925,7 @@ OpenGL draw the same ones. The blades hide them by depth. Their layer is apart f
 `rhi::kDrawsParticles` draws none. A glow is never drawn narrower than `kNightGlowPixels` (4), and is dimmed by as much as
 it was widened: narrower, it would flicker between pixels.
 
-**Their light** (`render::night_lights`). The four nearest swarms within 90 units light the ground, the grass and the
+**Their light** (`render::night_lights`). The four nearest swarms within 90 units of the player light the ground, the grass and the
 characters faintly, 18 units round (a wisps' group 24), without shadows. Each is as strong as it is ahead of the
 fifth, so none jumps as another takes its place. They take four of the scene's dynamic lights, and Dynamic Lights off at the
 zone-in leaves them out.

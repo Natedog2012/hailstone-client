@@ -26,7 +26,7 @@ struct NightGlow {
     float alpha = 1.0f;
 };
 
-// How far from the camera they show, units: gone at the second, whole up to the first.
+// How far from the player they show, units: gone at the second, whole up to the first.
 inline constexpr float kFireflyNear = 90.0f, kFireflyFar = 150.0f;
 inline constexpr float kWispNear = 170.0f, kWispFar = 260.0f;
 // The tiles whose swarms are asked for (FloraSelection::night_swarms), with room for how far a swarm drifts.
@@ -38,7 +38,7 @@ inline constexpr int kMaxNightLife = static_cast<int>(assets::kMaxNightAmount * 
 inline constexpr float kNightGlowPixels = 4.0f;
 // The most glows drawn, the nearest swarms' first.
 inline constexpr std::size_t kMaxNightGlows = 2000;
-// The nearest swarms cast light, this many of them, out to this many units from the camera.
+// The nearest swarms cast light, this many of them, out to this many units from the player.
 inline constexpr std::size_t kNightLights = 4;
 inline constexpr float kNightLightFar = 90.0f;
 
@@ -50,7 +50,7 @@ float night_life_strength(float sun_z, bool outdoor, const WeatherLook& weather)
 float night_swarm_presence(const assets::NightSwarm& swarm, double seconds);
 
 struct NightLifeView {
-    glm::vec3 camera{0.0f};
+    glm::vec3 player{0.0f}; // as for the grass: zooming out changes nothing round the player
     double seconds = 0.0;
     float strength = 0.0f; // night_life_strength
     float amount = 1.0f;   // Fireflies and Wisps, as a share
@@ -61,7 +61,7 @@ void night_glows(std::vector<assets::NightSwarm>& swarms, const assets::NightLif
                  const NightLifeView& view, std::vector<NightGlow>& out);
 
 // A faint light over each of the nearest swarms, into `out` (cleared first). Each is as strong as it is ahead of the
-// first swarm left out, so none jumps as the camera moves and another takes its place.
+// first swarm left out, so none jumps as the player moves and another takes its place.
 void night_lights(std::span<const assets::NightSwarm> swarms, const assets::NightLifeRules& rules,
                   const NightLifeView& view, std::vector<game::LightSource>& out);
 

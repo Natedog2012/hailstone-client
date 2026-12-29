@@ -1385,6 +1385,7 @@ local function graphicsTab()
     if API.settings.Option("sharpness") ~= nil then setOption("sharpness", 10) end
     setOption("max_camera_distance", 60)
     if API.settings.Option("flora_distance") ~= nil then setOption("flora_distance", 400) end
+    if API.settings.Option("night_life") ~= nil then setOption("night_life", 100) end
     if API.settings.Option("grass_tweaks") ~= nil then setOption("grass_tweaks", 0) end
   end
 end

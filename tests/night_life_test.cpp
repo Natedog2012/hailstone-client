@@ -4,6 +4,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <fstream>
+#include <iterator>
 #include <string>
 #include <utility>
 #include <vector>
@@ -222,7 +224,7 @@ TEST_CASE("night life: glows stay round their swarm, move smoothly and fade with
         const double start = 500000.0; // days in
         std::vector<NightSwarm> one{present(kind, {100.0f, 50.0f, 20.0f}, start)};
         render::NightLifeView view;
-        view.camera = {100.0f, 20.0f, 25.0f};
+        view.player = {100.0f, 20.0f, 25.0f};
         view.strength = 1.0f;
         bool any = false;
         for (int i = 0; i < 200; ++i) {
@@ -247,7 +249,7 @@ TEST_CASE("night life: glows stay round their swarm, move smoothly and fade with
             for (std::size_t i = 0; i < glows.size(); ++i)
                 CHECK(glm::distance(later[i].position, glows[i].position) < 0.2f);
         }
-        view.camera.x += render::kWispFar + 1.0f;
+        view.player.x += render::kWispFar + 1.0f;
         render::night_glows(one, rules, view, glows);
         CHECK(glows.empty());
     }
@@ -281,7 +283,7 @@ TEST_CASE("night life: the nearest swarms cast light, and none jumps as another 
     std::vector<game::LightSource> lights;
     // How strong the light over each swarm is, 0 for none.
     const auto strengths = [&](float x) {
-        view.camera = {x, 0.0f, 0.0f};
+        view.player = {x, 0.0f, 0.0f};
         render::night_lights(swarms, rules, view, lights);
         CHECK(lights.size() <= render::kNightLights);
         std::vector<float> out(swarms.size(), 0.0f);
@@ -298,6 +300,20 @@ TEST_CASE("night life: the nearest swarms cast light, and none jumps as another 
         for (std::size_t i = 0; i < now.size(); ++i) CHECK(std::abs(now[i] - before[i]) < 0.02f);
         before = now;
     }
+    // Whatever order they come in.
+    view.player = {70.0f, 0.0f, 0.0f};
+    const auto lit = [&] {
+        std::vector<std::pair<float, float>> out;
+        render::night_lights(swarms, rules, view, lights);
+        for (const auto& l : lights) out.emplace_back(l.position.x, l.color.g);
+        return out;
+    };
+    const auto in_order = lit();
+    REQUIRE(in_order.size() >= 2);
+    std::reverse(swarms.begin(), swarms.end());
+    CHECK(lit() == in_order);
+    std::rotate(swarms.begin(), swarms.begin() + 3, swarms.end());
+    CHECK(lit() == in_order);
     view.strength = 0.0f;
     render::night_lights(swarms, rules, view, lights);
     CHECK(lights.empty());
@@ -367,4 +383,14 @@ TEST_CASE("night life: the glows in the particle stream") {
 
     scene.modern = nullptr; // the classic lighting draws none
     CHECK(builder.build(scene, none, look, out.data(), batches) == 0);
+}
+
+TEST_CASE("night life: Restore Default Graphics puts Fireflies and Wisps back") {
+    std::ifstream in(std::string(HAILSTONE_SOURCE_DIR "/ui/modern/options.lua"), std::ios::binary);
+    const std::string lua{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+    const auto from = lua.find("ui.Button(\"Restore Default Graphics\"");
+    REQUIRE(from != std::string::npos);
+    const auto to = lua.find("\nend", from);
+    REQUIRE(to != std::string::npos);
+    CHECK(lua.substr(from, to - from).find("setOption(\"night_life\", 100)") != std::string::npos);
 }
