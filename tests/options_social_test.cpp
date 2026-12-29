@@ -441,7 +441,7 @@ TEST_CASE("mock server: copying another character's chat settings and game optio
     CHECK(conn.client_options().get(ClientOption::LootAllConfirm) == 0);
 }
 
-TEST_CASE("mock server: Beacon settings start enabled and persist only for their character") {
+TEST_CASE("mock server: Beacon pings start off and their settings persist only for their character") {
     ScratchDir servers("beacon_options");
     ConnectionOptions options = quick_options();
     options.profile_id = "test-server";
@@ -451,7 +451,7 @@ TEST_CASE("mock server: Beacon settings start enabled and persist only for their
         Rig rig(MockConfig::standard(), options);
         REQUIRE(rig.to_zone());
         const auto& prefs = rig.conn.client_options();
-        CHECK(prefs.get(O::PingEnabled) == 1);
+        CHECK(prefs.get(O::PingEnabled) == 0);
         CHECK(prefs.get(O::PingMute) == 0);
         CHECK(prefs.get(O::PingHideBar) == 0);
         CHECK(prefs.get(O::PingAudience) == 0);
@@ -459,7 +459,7 @@ TEST_CASE("mock server: Beacon settings start enabled and persist only for their
         rig.conn.change_client_option(O::PingRadius, 0);
         CHECK(prefs.get(O::PingRadius) == 64);
         rig.conn.change_client_option(O::PingRadius, 121);
-        rig.conn.change_client_option(O::PingEnabled, 0);
+        rig.conn.change_client_option(O::PingEnabled, 1);
         rig.conn.change_client_option(O::PingMute, 1);
         rig.conn.change_client_option(O::PingHideBar, 1);
         rig.conn.change_client_option(O::PingAudience, 2);
@@ -469,14 +469,14 @@ TEST_CASE("mock server: Beacon settings start enabled and persist only for their
         config.characters.front().name = "Other";
         Rig rig(std::move(config), options);
         REQUIRE(rig.to_zone("Other"));
-        CHECK(rig.conn.client_option(O::PingEnabled));
+        CHECK_FALSE(rig.conn.client_option(O::PingEnabled));
         CHECK(rig.conn.client_options().get(O::PingAudience) == 0);
         CHECK(rig.conn.client_options().get(O::PingRadius) == 82);
     }
     {
         Rig rig(MockConfig::standard(), options);
         REQUIRE(rig.to_zone());
-        CHECK_FALSE(rig.conn.client_option(O::PingEnabled));
+        CHECK(rig.conn.client_option(O::PingEnabled));
         CHECK(rig.conn.client_option(O::PingMute));
         CHECK(rig.conn.client_option(O::PingHideBar));
         CHECK(rig.conn.client_options().get(O::PingAudience) == 2);
