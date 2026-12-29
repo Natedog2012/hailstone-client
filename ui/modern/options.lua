@@ -630,7 +630,8 @@ local function idleFadeOptions()
   end
   local function range(key, label, limit, format, help)
     row(label, help, function()
-      local v, changed = ui.SliderInt("##" .. Fade.keys[key], values[key], 0, limit, format)
+      local value = values[key]
+      local v, changed = ui.SliderInt("##" .. Fade.keys[key], value, 0, limit, string.format(format, value))
       if changed then ui.SetSetting(Fade.keys[key], v) end
     end)
   end

@@ -845,8 +845,9 @@ A new buff reveals its tray. Changing a hotbar page reveals only that bar.
   to resume following the parent. Existing enabled manager fades open as **Custom**. A window that used
   the frame menu's **Fades** keeps its hover behavior while inheriting. Untick **Fades** to follow the shared settings.
 
-Set **Idle opacity** (0% makes it completely transparent),
-**Stay visible** (up to 30 seconds) and **Fade duration** (up to 3 seconds each way, 0 for an instant change).
+In Options, **Idle opacity** shows a percentage (0% makes the element completely transparent).
+**Stay visible** and **Fade duration** show milliseconds. The defaults are 3000 ms before fading and
+500 ms for each transition. The limits are 30 seconds and 3 seconds respectively. Set the duration to 0 for an instant change.
 The frame keeps its mouse area at 0%, so you can still hover it. A bar hidden by a visibility rule stays hidden.
 
 Choose any combination of **Show on hover**, **Show on change**, **In combat**, **Have a target** and

@@ -2238,6 +2238,9 @@ TEST_CASE("UI packs: Options changes the Find trail style, Tab targeting and res
                 end
                 ui.SliderInt = function(label, value, low, high, fmt)
                     local newValue, changed = slider(label, value, low, high, fmt)
+                    if label == "##hud.idleFade.fadeOpacity" then opacityText = fmt end
+                    if label == "##hud.idleFade.fadeDelay" then delayText = fmt end
+                    if label == "##hud.idleFade.fadeDuration" then durationText = fmt end
                     if label == "##camera_fade_minimum" then
                         assert(low == 5 and high == 80)
                         local _, y0, x1, y1 = ui.GetItemRect()
@@ -2455,6 +2458,12 @@ TEST_CASE("UI packs: Options changes the Find trail style, Tab targeting and res
                 CHECK(s.lua.setting("hud.idleFade.fade").empty());
                 click(point("Idle fading"));
                 CHECK(s.lua.setting("hud.idleFade.fade") == "1");
+                CHECK(luaL_dostring(L, "assert(opacityText == '20 %' and delayText == '3000 ms' and durationText == '500 ms')") == LUA_OK);
+                REQUIRE(s.lua.set_setting("hud.idleFade.fadeOpacity", "0"));
+                REQUIRE(s.lua.set_setting("hud.idleFade.fadeDelay", "4500"));
+                REQUIRE(s.lua.set_setting("hud.idleFade.fadeDuration", "250"));
+                s.frames(2);
+                CHECK(luaL_dostring(L, "assert(opacityText == '0 %' and delayText == '4500 ms' and durationText == '250 ms')") == LUA_OK);
                 click(point("Fade combat"));
                 CHECK(s.lua.setting("hud.idleFade.fadeCombat") == "1");
                 click(point("Idle fading"));
