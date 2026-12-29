@@ -576,20 +576,27 @@ local function fadeCheck(c, field, name, x, y)
   if value ~= nil then ui.SetSetting(c.keys[field], value) end
 end
 
-local fadeModes = dofile("lib/idle_fade.lua").modes
+local Fade = dofile("lib/idle_fade.lua")
 local function fadeControls(window, x, y, w)
   local c, s = chatFade(window.slot), scale
-  local height = (c.fadeMode == "Custom" and 188 or 46) * s
+  local inherited = c.fadeMode == "Use global" and not c.legacy and Fade.global()
+  local height = (c.fadeMode == "Custom" and 188 or inherited and 67 or 46) * s
   rect(x, y, w, height, panel, 4)
   outline(x, y, w, height, border, 4)
   ui.PushID(window.slot)
   local col = (w - 12 * s) / 3
   local left, middle, right = x + 12 * s, x + col + 12 * s, x + 2 * col + 12 * s
   label(left, y + 14 * s, "Idle fading")
-  local mode = combo("##fadeMode", indexOf(fadeModes, c.fadeMode), fadeModes, nil, middle, y + 10 * s, col - 12 * s)
-  if mode then ui.SetSetting(c.keys.fadeMode, fadeModes[mode]) end
+  local mode = combo("##fadeMode", indexOf(Fade.modes, c.fadeMode), Fade.modes, nil, middle, y + 10 * s, col - 12 * s)
+  if mode then ui.SetSetting(c.keys.fadeMode, Fade.modes[mode]) end
   if c.fadeMode == "Use global" then
     label(right, y + 14 * s, c.legacy and "Using window Fades" or "Following UI global", muted)
+    if inherited then
+      local note = not inherited.fade and "Idle fading is off in Options > Interface."
+        or inherited.fadeChange and "New messages in any tab and tab switches reveal this window."
+        or "Show on change is off in Options > Interface."
+      clippedLabel(left, y + 40 * s, w - 24 * s, 22 * s, note, muted)
+    end
   elseif c.fadeMode == "Custom" then
     fadeCheck(c, "fadeHover", "Show on hover", left, y + 45 * s)
     fadeCheck(c, "fadeChange", "Show on change", middle, y + 45 * s)

@@ -200,7 +200,11 @@ local function body(slot, c, w, x, y, width, height, s)
   if ui.ChatTabStrip(slot, x + 3 * s, y, width - right - 3 * s, header * s, s,
       C.text, C.muted, C.accent, C.textShadow, rolled) then T.TakeRightClick() end
   collapseButton(slot, x + width - right, y, s, rolled, header)
-  if rolled then chatContext(slot, c); return false end
+  if rolled then
+    c.grab, c.sel.dragging = 0, false
+    chatContext(slot, c)
+    return false
+  end
   ui.DrawLine(x + pad, y + header * s, x + width - pad, y + header * s, C.ink[1], C.ink[2], C.ink[3], 0.06, 1)
 
   -- the output
@@ -327,6 +331,10 @@ local function body(slot, c, w, x, y, width, height, s)
   return editing
 end
 
+local function inputActive(c)
+  return c.editing or c.sel.dragging or (c.grab or 0) > 0
+end
+
 -- The chat windows by slot, asked for once a frame: each of the 32 windows below used to build the whole list
 -- (a table per window and per tab) every frame, though only a few exist.
 -- The list and the table by slot are refilled each frame rather than made anew (hs.ChatWindows' `into`: its records
@@ -381,7 +389,7 @@ for slot = 1, 32 do
     c.winOpts.idleFade, c.winOpts.fadeOff = fade, settings.fadeMode == "Off"
     if fade then
       c.winOpts.fadeChanged = c.tab ~= tab or c.lastMessage ~= win.lastMessage
-      c.winOpts.fadeActive = c.editing or (c.grab or 0) > 0 or c.sel.dragging
+      c.winOpts.fadeActive = inputActive(c)
       c.lastMessage = win.lastMessage
     end
     if c.tab ~= tab then c.version, c.tab = -1, tab end
@@ -419,6 +427,9 @@ for slot = 1, 32 do
     c.body = c.body or function(x, y, w, h, s)
       if not c.winOpts.idleFade and ui.IsMouseHoveringRect(x, y, x + w, y + h) then c.hoverTime = clock() end
       c.editing = body(slot, c, c.win, x, y, w, h, s)
+      -- Begin already took the previous input state. After a release the cached HUD
+      -- needs one more draw to start the idle countdown, even with no more chat.
+      if c.winOpts.idleFade and c.winOpts.fadeActive ~= inputActive(c) then ui.RedrawIn(0) end
     end
     hud.Window(window, title, c.winOpts, c.body)
   end)

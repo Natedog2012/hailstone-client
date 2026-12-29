@@ -870,6 +870,11 @@ visibility, hotbar paging and nameplate combat sizes still use the server flag a
 | Chat Window | Select a window in Filters | A message reaches any of its tabs or the selected tab changes. Typing and selecting text keep the window visible. |
 | Nameplate | Design → Shared defaults → Visibility | Custom plates and Personal Resources share settings and fade separately. Health, resources, target, marks and cast changes can reveal a plate. Movement and elapsed cast time do not. |
 
+In a busy chat window, every new message restarts **Stay visible**, including messages in background tabs.
+To let one window fade even while messages arrive, choose **Custom** in Chat Window Manager → Filters,
+clear **Show on change** and leave **Show on hover** enabled. When you finish typing or release a text
+selection, the countdown resumes even if no more messages arrive.
+
 For example, choose **Custom** and enable **Show on change** and **Show on hover** for the Buff Bar.
 Set **Stay visible** to 5000 ms and apply the draft. A newly gained buff brings the tray back for five
 seconds. If another buff wears off during that time, the five seconds start again. **Hide when empty**

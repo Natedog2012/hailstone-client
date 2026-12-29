@@ -24,6 +24,7 @@
 #include "net/game_connection.h"
 #include "ui/dev_screens.h"
 #include "ui/lua/lua_host.h"
+#include "ui/lua/window_replay.h"
 #include "ui/ui_ini.h"
 #include "manual_clock.h"
 #include "scratch_dir.h"
@@ -513,6 +514,7 @@ TEST_CASE("Chat window script: idle fading follows messages in this window, incl
     api.load_layout({}, dir / "UI.ini", {});
     ui::lua::LuaUi lua(ui_dir() / "modern", dir / "modern.txt");
     lua.set_entry_scripts({"chat.lua", "chat_window_manager.lua"});
+    host.layout_setting = [&](std::string_view key) { return lua.setting(key); };
     lua.add_ui_api([&](lua_State* L) { api.register_functions(L); });
     test::ManualClock clock;
     clock.hold();
@@ -561,6 +563,33 @@ TEST_CASE("Chat window script: idle fading follows messages in this window, incl
         step();
         step();
     };
+    // No per-window entries. Main is the Enter destination, but that alone is
+    // not editing. Both frames follow the global delay and transition.
+    io.AddMousePosEvent(-1000, -1000);
+    lua.set_setting("hud.idleFade.fade", "1");
+    step();
+    step(3100);
+    step(510);
+    CHECK(lua.run_for_test("", "return alpha[1] == 20 and alpha[2] == 20") == "true");
+    lua.set_setting("chat.timestamps", "1");
+    step();
+    CHECK(lua.run_for_test("", "return alpha[1] == 20 and alpha[2] == 20") == "true");
+    view.add(ui::ChatChannel::OOC, "to another tab of Main");
+    step();
+    step(510);
+    CHECK(lua.run_for_test("", "return alpha[1] == 100 and alpha[2] == 20") == "true");
+    step(3100);
+    step(510);
+    CHECK(tabs::tab(2).unread);
+    lua.set_setting("hud.idleFade.fadeChange", "0");
+    view.add(ui::ChatChannel::OOC, "more background traffic");
+    view.add(ui::ChatChannel::Say, "to the active tab");
+    step();
+    step(510);
+    CHECK(lua.run_for_test("", "return alpha[1] == 20 and alpha[2] == 20") == "true");
+    lua.set_setting("hud.idleFade.fadeChange", "1");
+    lua.set_setting("hud.idleFade.fade", "0");
+
     api.show("ChatWindowManagerWindow", true);
     step();
     step();
@@ -622,6 +651,25 @@ TEST_CASE("Chat window script: idle fading follows messages in this window, incl
     for (int i = 0; i < 5; ++i) step();
     step(600);
     CHECK(lua.run_for_test("", "return alpha[1]") == "100");
+    // Escape ends editing during the body. This frame began at full opacity,
+    // so its follow-up must run even when unchanged HUD paints are skipped.
+    REQUIRE(ctx->ActiveId != 0);
+    lua.set_paint_cache(true, false);
+    io.AddKeyEvent(ImGuiKey_Escape, true);
+    step();
+    lua.after_render();
+    REQUIRE(ctx->ActiveId == 0);
+    std::pair<std::string_view, ui::lua::PaintChange> why{};
+    CHECK(lua.paint_need(std::chrono::steady_clock::now(), &why) == ui::lua::LuaUi::PaintNeed::LuaWindows);
+    CHECK(why.first == "Chat 1");
+    CHECK(why.second == ui::lua::PaintChange::Timed);
+    io.AddKeyEvent(ImGuiKey_Escape, false);
+    lua.set_paint_cache(true, true);
+    step();
+    lua.after_render();
+    lua.set_paint_cache(false, false);
+    step(300);
+    CHECK(lua.run_for_test("", "return alpha[1] == 40 and alpha[2] == 40") == "true");
     CHECK(lua.load_status().errors.empty());
 }
 
