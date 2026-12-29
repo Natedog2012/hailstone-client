@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- **Delete a spell from your spell book**: in Modern, right-click it or press Delete; in Gamepad, press the right stick. It asks first, and the spell goes once the server confirms.
 - When you camp, Hailstone lists temporary items in your inventory, bank and shared bank that may disappear while you’re offline. Turn the warning off for the character in the prompt or in Options. Automated camps continue without waiting for a click.
 - Modern: the Inventory window now lays the worn slots out around a paper doll with weapons and ammo along the bottom, with Hailstone's own art behind them: a dark plate under the whole grid and the character's class banner in the middle, glowing and drifting in the class colour. Worn and carried slots default to 36 px (`inventory.slot_size`, adjustable 32–64 px under **Options > Interface > Inventory Slot Size**).
 - **Chat text-to-speech** reads selected tells, raid instructions and player channels aloud with a local voice. Choose a preset or filter messages by sender and phrase. You can edit rules while listening. It starts off under **Options > Accessibility** in Modern and **Options > Interface** in Gamepad.

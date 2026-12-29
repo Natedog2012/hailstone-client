@@ -999,6 +999,17 @@ the ID the server already supplied for that cast. A server may opt into a wider 
 - The profile's three timer arrays are copied as they are: discipline reuse (+0x69bc, `discipline_ready`), linked spell
   (+0x6a0c) and item recast by type (+0x6a5c). Checked: PcClient_ApplyBaseProfileData @0x5789b0.
 
+#### Deleting a spell
+
+Only a Deletable spell (spells_us.txt field 149, the book's `deletable`) can be deleted: RoF2's Delete key in the
+book (CSpellBookWnd::WndNotification @0x75d5d0) asks "Are you absolutely sure you want to delete %1?" (eqstr 9065)
+first, then sends OP_DeleteSpell {book slot, 0}. Hailstone asks through Modern's menu or Delete key and Gamepad's R3
+(its own ways to the same question), and refuses while standing and moving, scribing, memorizing that spell or with
+a memorization or spell set under way. A spell on the cursor from that slot is let go when the request goes out; a
+spell in a gem stays there until it is forgotten. OP_DeleteSpell {slot, 1} from the server clears the slot (eqstr
+4028) and drops a picked slot; any other answer says eqstr 4029 and changes nothing. EQEmu also sends it on
+/unscribe.
+
 #### Memorising
 
 A stopped rider can use the spell book to memorize individual spells and spell sets, or scribe a scroll, from the
@@ -1839,7 +1850,7 @@ can camp unattended.
   including those from an expedition or shared task, and leaving a raid also work. These actions send through the
   current zone until logout and leave the countdown running. On servers that offer exact group and pet vitals,
   their snapshots stay available and refresh through the countdown.
-- During the countdown the spell book can open, swap, scribe, memorize and forget spells, and load spell sets.
+- During the countdown the spell book can open, swap, scribe, memorize, forget and delete spells, and load spell sets.
   Buff controls and personal and guild tribute remain usable, including benefit changes and donations at an already
   open tribute master. The normal zone frames also keep running. Inventory, open service windows, pet commands,
   visible Find routes, and the journal and social windows still apply their usual posture, range, and permission checks.
