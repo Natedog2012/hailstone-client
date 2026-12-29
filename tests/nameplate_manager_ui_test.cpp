@@ -15,6 +15,7 @@
 #include <lua.hpp>
 
 #include "app/lua_ui.h"
+#include "app/nameplate_manager_personal.h"
 #include "game/server_ext.h"
 #include "mock_server/harness.h"
 #include "plugin/policy.h"
@@ -137,7 +138,7 @@ TEST_CASE("Nameplate Manager: Modern previews and profile changes use the native
         ui.Button = function(label, ...)
             local clicked = button(label, ...)
             if label == "Standard Names" or label == "Open caption settings" or label == "Design"
-                or label == "Indicators" or label == "Apply draft" then record(label) end
+                or label == "Visibility" or label == "Indicators" or label == "Apply draft" then record(label) end
             return clicked
         end
         ui.Checkbox = function(label, ...)
@@ -249,6 +250,8 @@ TEST_CASE("Nameplate Manager: Modern previews and profile changes use the native
 
     // Indicator scale needs fractional bounds even when the starting value is a whole number.
     click("Design");
+    click("Visibility");
+    run("assert(widgets['np-idle_fade'] and widgets['np-fade_hover'] and widgets['np-fade_combat'])");
     click("Indicators");
     for (const auto& error : lua.load_status().errors) { MESSAGE(error); }
     REQUIRE(lua.load_status().errors.empty());
@@ -385,4 +388,26 @@ TEST_CASE("Nameplate Manager: Modern previews and profile changes use the native
     frame(true);
     CHECK(lua.volatile_windows().empty());
     CHECK(lua.paint_stats().kept == 1);
+
+    REQUIRE(host.nameplate_settings.apply("NAMEPLATES1\nenabled=true\npersonal_bar=true\nidle_fade=true\n"
+                                          "fade_duration=0\nfade_delay=100\nfade_opacity=0"));
+    app::PersonalFade personal;
+    const auto draw_personal = [&](int frames) {
+        for (int i = 0; i < frames; ++i) {
+            ImGui::NewFrame();
+            app::draw_nameplate_personal(host, personal);
+            ImGui::Render();
+        }
+    };
+    io.AddMousePosEvent(1, 1);
+    draw_personal(12);
+    CHECK(personal.fade.to == 0);
+    const auto* resources = ImGui::FindWindowByName("Personal Resources");
+    REQUIRE(resources);
+    io.AddMousePosEvent(resources->Pos.x + 10, resources->Pos.y + 10);
+    draw_personal(3);
+    CHECK(personal.fade.to == 1);
+    io.AddMousePosEvent(1, 1);
+    draw_personal(12);
+    CHECK(personal.fade.to == 0);
 }

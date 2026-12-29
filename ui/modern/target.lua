@@ -54,7 +54,7 @@ local ICON, GAP, PER_ROW = 22, 3, 12
 
 -- What the frame shows this frame, read once it is known to show (hideWhen and size: hud.Window calls them first).
 local name, nameFrame, frame = "", -1, -1
-local tot, totText, totRaw, hasTot, aggro, aggroOn, top, rows
+local hp, hpRaw, tot, totText, totRaw, hasTot, aggro, aggroOn, top, rows
 local custom, geometry
 
 -- A name can be shared by several actors. Keep the health trail only for this selection.
@@ -78,6 +78,8 @@ local function read()
   frame = f
   readName()
   if name ~= "" then targetBuffs() else nBuffs = 0 end
+  local _
+  hp, _, hpRaw = API.character.Gauge(6)
   tot, totText, totRaw = API.character.Gauge(27, true)
   hasTot = totRaw ~= nil and totRaw ~= -1 and totText and totText ~= ""
   rows = math.ceil(nBuffs / PER_ROW)
@@ -96,7 +98,7 @@ local targetBars = { targetHP }
 
 local function customGeometry(cfg)
   local g = geometryState
-  local frac, _, raw = API.character.Gauge(6)
+  local frac, raw = hp, hpRaw
   local dead = raw == -3
   local bars, count = targetBars, 1
   targetHP.fraction, targetHP.value = dead and 0 or frac, dead and "Corpse" or nil
@@ -175,15 +177,21 @@ local function customGeometry(cfg)
   return g
 end
 
-local opts = {
+local opts
+opts = {
   managed = "Target",
   bodyOnlySize = true,
   size = function()
     read()
-    if custom then
-      geometry = customGeometry(custom)
-      return custom.width, geometry.height
+    if custom then geometry = customGeometry(custom) end
+    if opts.fadeValues then
+      local showTot = hasTot and (not custom or custom.showTot ~= false)
+      local showAggro = aggroOn and (not custom or custom.showAggro ~= false)
+      UF.Watch(opts, lastTarget, name, hpRaw, showTot and totText, showTot and tot, showAggro and aggro)
+      if custom then UF.WatchEffects(opts, geometry.effects, #geometry.effects)
+      else UF.WatchEffects(opts, buffs, nBuffs) end
     end
+    if custom then return custom.width, geometry.height end
     return 300, top + (rows > 0 and (rows * (ICON + GAP) + 6) or 0)
   end,
   hideWhen = function()
@@ -334,7 +342,7 @@ local function body(x, y, w, h, s)
   PANEL_OPTS.glow = con and GLOW or nil
   T.Panel(x, y, x + w, y + frameH, s, PANEL_OPTS)
   local pad = 10 * s
-  local frac, _, raw = API.character.Gauge(6)
+  local frac, raw = hp, hpRaw
   local caption = API.character.Label(28, true) or name
   -- Con Labels (Options > Accessibility; game/accessibility.h): the con colour in words, which the host gives the
   -- con box as its tooltip while the option is on.
@@ -415,7 +423,7 @@ end
 
 ui.window("Target", function()
   if not API.session.InGame() then return end
-  custom = UF.Get("Target")
+  custom = UF.HudConfig(opts)
   opts.inputs = not custom or not custom.clickThrough
   if custom and not hud.Unlocked() then
     local shown = UF.Allowed(custom)

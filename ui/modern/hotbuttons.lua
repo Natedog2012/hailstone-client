@@ -103,6 +103,7 @@ local function bar(index)
   local appearance = {}
   local handleName = "###hotbar_placement_" .. index
   local handleDrag, resizeScale
+  local watchedPage
 
   local function setShape(columns)
     if config.legacyColumns and not state.mode then
@@ -340,6 +341,8 @@ local function bar(index)
     local tooltips = config.tooltip and settings.tooltipPolicy ~= "Never" and
          (settings.tooltipPolicy ~= "Out of combat" or not context.combat)
     local sz = g.size * s
+    local watch = opts.idleFade and config.fadeChange
+    local changed = watchedPage ~= page
     -- outOfRange is worked out only while a cue shows it (each draw asks again: the host turns it off every frame)
     if API.hotbars.CheckRange then API.hotbars.CheckRange(settings.rangeCue ~= "None") end
 
@@ -358,6 +361,17 @@ local function bar(index)
         end
       end
       if not info then info = API.hotbars.Info(window, id, into) end
+      if watch then
+        -- Compare the visible assignment. A cooldown can also toggle checked,
+        -- and a scripted social can put a live counter in its label.
+        local name = not info.lua and info.label
+        if t.kind ~= info.kind or t.name ~= name or
+            t.tex ~= info.tex or t.u0 ~= info.u0 or t.v0 ~= info.v0 then
+          t.kind, t.name = info.kind, name
+          t.tex, t.u0, t.v0 = info.tex, info.u0, info.v0
+          changed = true
+        end
+      end
       local key
       if binding or config.keys then
         if binds.key then
@@ -423,6 +437,8 @@ local function bar(index)
         end
       end
     end
+    if watch and watchedPage and changed then hud.FadeChanged(window) end
+    watchedPage = watch and page
     local target = diagnostics.get()
     if target and target.bar == index and target.page == page and target.slot <= g.count
         and not (state.mode and actions.source(index, page, target.slot)) then
@@ -454,10 +470,14 @@ local function bar(index)
     opts.behindEditor = state.mode == "manager" or placing or bindingMode
     opts.excludeFromLayout = (placing or binding) and not shown
     appearance.editing = placing or (binding and not shown)
+    opts.fadeActive = identified or binding
     appearance.opacity = state.hasOverride(index, "opacity") and config.opacity / 100 or nil
     appearance.fadeOpacity = state.hasOverride(index, "fadeOpacity") and config.fadeOpacity / 100 or nil
     appearance.fadeDelay = state.hasOverride(index, "fadeDelay") and config.fadeDelay / 1000 or nil
     if state.hasOverride(index, "fade") then appearance.fade = config.fade else appearance.fade = nil end
+    -- Leave a plain frame-menu fade on the global Display controls.
+    opts.idleFade = config.fade and (opts.fadeActive or appearance.fade or config.fadeChange or not config.fadeHover or
+      config.fadeCombat or config.fadeTarget or config.fadePet or state.hasOverride(index, "fadeDuration")) and config or nil
     opts.appearance = appearance
     hud.Window(window, name, opts, body)
   end)

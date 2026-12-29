@@ -675,6 +675,7 @@ struct ChatGroup {
     int selected = 0;           // logical slot (1-based)
     bool select = false;
     std::uint32_t serial = 0;   // guards dialogs targeting a reused frame slot
+    std::uint64_t last_message = 0; // newest live arrival in any tab, independent of unread flashes
 };
 
 struct ChatManager {
@@ -1006,7 +1007,10 @@ auto after_seq(const ui::ChatLines::Tab& rows, std::uint64_t seq) {
 
 void note_tab_update(int w, std::uint64_t seq, double now) {
     ChatWnd& c = wnd(w);
-    if (seq <= c.cleared || group_at(c.group).selected == w + 1) return;
+    if (seq <= c.cleared) return;
+    auto& group = group_at(c.group);
+    group.last_message = std::max(group.last_message, seq);
+    if (group.selected == w + 1) return;
     c.unread = true;
     if (!c.flash) return;
     // The first unread message starts the pulse; later ones leave it alone, during it and after it, while the tab
@@ -2586,7 +2590,8 @@ int ChatManagerPreview(lua_State* L) {
 }
 
 // windows = hs.ChatWindows([into])   -- visible windows in slot order with slot, title (selected tab), windowTitle,
-// main, tells, tab (selected position, 1-based), select (a selection request), tellsIn (received tell count), and
+// main, tells, tab (selected position, 1-based), select (a selection request), tellsIn (received tell count),
+// lastMessage (latest live message sequence received in the window, 0 before the first), and
 // ordered tabs with slot, title, unread, tell, scrollbar, flash, flashColor (RGB or nil), and highlighted (current phase).
 // A caller supplying `into` receives the same list and reusable records. Copy any data needed past the next fill.
 int ChatWindows(lua_State* L) {
@@ -2603,7 +2608,7 @@ int ChatWindows(lua_State* L) {
         const auto group = chat_tabs::group(w);
         if (!group.slot) continue;
         const auto tabs = group.tabs;
-        record::element(L, n + 1, 9);
+        record::element(L, n + 1, 10);
         lua_pushinteger(L, w);
         lua_setfield(L, -2, "slot");
         record::text(L, "title", chat_tabs::tab(group.selected).title);
@@ -2617,6 +2622,7 @@ int ChatWindows(lua_State* L) {
         lua_setfield(L, -2, "tab");
         lua_pushboolean(L, group.select);
         lua_setfield(L, -2, "select");
+        manager_integer(L, "lastMessage", static_cast<lua_Integer>(group_at(w).last_message));
         chat_tabs::consume_selection(w);
         std::uint64_t tells_in = 0;
         record::subrecord(L, "tabs", 0);

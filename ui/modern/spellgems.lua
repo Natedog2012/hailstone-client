@@ -67,12 +67,20 @@ local settings
 
 local function collect()
   count = 0
+  local watch, changed = settings.fade and settings.fadeChange, false
   for _, g in ipairs(all) do
-    if API.spells.GemInfo(WINDOW, g.id, g.info).shown ~= false then
+    local info = API.spells.GemInfo(WINDOW, g.id, g.info)
+    if info.shown ~= false then
       count = count + 1
       gems[count] = g
     end
+    if watch then
+      local spell = info.shown ~= false and info.spellId
+      if g.spell ~= nil and g.spell ~= spell then changed = true end
+      g.spell = spell
+    end
   end
+  return changed
 end
 
 local opts, minimum = { panel = false }, {}
@@ -80,8 +88,9 @@ local tipFont = { T.font.small, DEFAULT_TIP }
 local barMid, barTop -- the bar's middle and top this frame (altLabels picks the labels' side from them)
 
 function opts.size(s)
-  collect()
   settings = Settings.get()
+  opts.idleFade = settings.fade and settings or nil
+  opts.fadeChanged = collect()
   local w, h = Draw.layout(layout, gems, count, s, settings)
   minimum[1] = settings.custom and Draw.minBar(settings) or layout.tile * layout.scale + layout.pad
   minimum[2] = settings.size * layout.scale + layout.pad

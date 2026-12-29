@@ -11,6 +11,7 @@ local bubbles = API.Supports("chat", "BubbleSettings") and API.Supports("chat", 
   and dofile("lib/chat_bubble_manager.lua")
 local board = dofile("lib/chat_filter_board.lua")
 local visibility = dofile("lib/chat_visibility.lua")
+local chatFade = dofile("lib/chat_fade.lua")
 local resetScroll = false
 local pages = { "Filters", "Formatting", "Appearance", "Tab settings" }
 local classLabels = { "Off", "Abbreviation", "Full name" }
@@ -570,6 +571,41 @@ local function tabPage(tab, x, y, w)
   return confirm("close-tab", tab, "Close this tab? Its filters will go to the default chat tab.", x, y, w)
 end
 
+local function fadeCheck(c, field, name, x, y)
+  local value = check(name, c[field], x, y)
+  if value ~= nil then ui.SetSetting(c.keys[field], value) end
+end
+
+local function fadeControls(window, x, y, w)
+  local c, s = chatFade(window.slot), scale
+  local height = (c.fade and 154 or 46) * s
+  rect(x, y, w, height, panel, 4)
+  outline(x, y, w, height, border, 4)
+  ui.PushID(window.slot)
+  local col = (w - 12 * s) / 3
+  local left, middle, right = x + 12 * s, x + col + 12 * s, x + 2 * col + 12 * s
+  fadeCheck(c, "fade", "Fade while idle", left, y + 11 * s)
+  if c.fade then
+    fadeCheck(c, "fadeHover", "Show on hover", middle, y + 11 * s)
+    fadeCheck(c, "fadeChange", "Show on change", right, y + 11 * s)
+    if ui.IsItemHovered() then ui.SetTooltip("Show this window when any tab gets a message or you switch tabs.") end
+    label(left, y + 45 * s, "Keep visible while", muted)
+    fadeCheck(c, "fadeCombat", "In combat", left, y + 63 * s)
+    fadeCheck(c, "fadeTarget", "Have a target", middle, y + 63 * s)
+    fadeCheck(c, "fadePet", "Have a pet", right, y + 63 * s)
+    for i, field in ipairs(c.ranges) do
+      local px = left + (i - 1) * col
+      label(px, y + 99 * s, field.label, muted)
+      at(px, y + 117 * s)
+      ui.SetNextItemWidth(col - 12 * s)
+      local value, changed = ui.SliderInt(field.id, c[field.key], 0, field.max)
+      if changed then ui.SetSetting(c.keys[field.key], value) end
+    end
+  end
+  ui.PopID()
+  return y + height + 12 * s
+end
+
 local function windowPage(window, x, y, w)
   local s = scale
   rect(x, y, w, 137 * s, panel, 4)
@@ -586,7 +622,7 @@ local function windowPage(window, x, y, w)
     local newLock = check("Lock window position", locked, x + w / 2 + 12 * s, y + 91 * s, globalLock)
     if newLock ~= nil then ui.SetSetting(key, newLock and "1" or "0") end
   end
-  y = y + 149 * s
+  y = fadeControls(window, x, y + 149 * s, w)
   local height = (40 + #window.tabs * 23) * s
   rect(x, y, w, height, panel, 4)
   outline(x, y, w, height, border, 4)

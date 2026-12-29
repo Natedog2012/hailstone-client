@@ -3,6 +3,7 @@
 if modernSpellBarSettings then return modernSpellBarSettings end
 
 local Settings = {}
+local fadeFields = dofile("lib/hotbar_layout.lua").fadeFields
 local revision = hs.UI.hotbars and hs.UI.hotbars.SettingsRevision or ui.StateRevision
 local defaults = {
   direction = "Horizontal", wrap = 0, size = 40, gap = 5, names = false, book = "After gems",
@@ -76,6 +77,12 @@ local legacy = {
 }
 local keys = { favorites = "spellbar.favorites", stars = "spellbar.stars" }
 local keep = { anchor = true, lock = true, favorites = true, stars = true }
+local fade = {}
+for _, field in ipairs(fadeFields) do
+  local key, default, low, high = table.unpack(field)
+  defaults[key], keep[key], fade[key] = default, true, true
+  if low then ranges[key] = { low, high } end
+end
 local visual = {}
 for key in pairs(defaults) do
   keys[key] = keys[key] or (legacy[key] and ("hud." .. legacy[key] .. ".CastSpellWnd") or ("hud.spellBar." .. key))
@@ -118,7 +125,7 @@ local applied, last, restore
 local versions = 0 -- one count for every owner's settings and the draft: a layout kept by version never meets another's
 local function custom(s)
   for key, value in pairs(defaults) do
-    if not legacy[key] and key ~= "favorites" and key ~= "stars" and s[key] ~= value then return true end
+    if not legacy[key] and not fade[key] and key ~= "favorites" and key ~= "stars" and s[key] ~= value then return true end
   end
   return false
 end
@@ -222,7 +229,10 @@ function Settings.restore()
   refresh()
   if restore then applyStyle(restore) restore = nil end
 end
-function Settings.reset() Settings.preset(1) end
+function Settings.reset()
+  Settings.preset(1)
+  for _, field in ipairs(fadeFields) do set(field[1], field[2]) end
+end
 
 local indices = { {}, {} }
 local function stars(current)

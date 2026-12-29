@@ -206,6 +206,7 @@ local function setting(field, s)
   local formatted = field.unit and field.unit ~= "" and tostring(value) .. field.unit or nil
   local width = ui.GetContentRegionAvail()
   local nextValue = value
+  if key == "fadeCombat" then ui.TextDisabled("Keep visible while") end
   ui.BeginDisabled(not enabled)
   if kind == "checkbox" then
     local caption = fit(label, width - 34 * s, T.font.small)

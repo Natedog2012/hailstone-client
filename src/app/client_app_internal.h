@@ -2606,6 +2606,7 @@ private:
     // first use.
     std::unique_ptr<NameplateLayer> plate_layer_; // draw_nameplates, made at its first use
     nameplates::Renderer native_nameplates_;
+    PersonalFade personal_fade_;
     std::weak_ptr<void> native_nameplate_registry_;
     game::NameplateCanvasOwner native_nameplate_owner_ = 0;
     ChatBubbleFeed chat_bubbles_;

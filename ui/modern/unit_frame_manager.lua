@@ -306,6 +306,14 @@ end
 
 local fieldViews = setmetatable({}, { __mode = "k" })
 local function field(row, resource, s)
+  if row.key == "fade" then
+    ui.SeparatorText("Idle fade")
+    if E.frame == "Cast" and UF.DraftValue("Cast", "dockMode") == "Attached" then
+      ui.TextWrapped("Attached casts fade with Player. These settings apply to the detached cast bar.")
+    end
+  elseif row.key == "fadeCombat" then
+    ui.TextDisabled("Keep visible while")
+  end
   local view = fieldViews[row]
   if not view or view.resource ~= resource then
     local key = resource and resource .. "." .. row.key or row.key
@@ -315,6 +323,8 @@ local function field(row, resource, s)
   local key, id = view.key, view.id
   local val = UF.DraftValue(E.frame, key)
   if val == nil then return end
+  local disabled = row.fadeOption and not UF.DraftValue(E.frame, "fade")
+  if disabled then ui.BeginDisabled(true) end
   local value = val
   local label = row.label
   if row.kind == "toggle" then
@@ -348,6 +358,7 @@ local function field(row, resource, s)
       end
     end
   end
+  if disabled then ui.EndDisabled() end
   if value ~= val then
     local ok, reason = UF.EditDraft(E.frame, key, value)
     E.feedback = ok and nil or reason

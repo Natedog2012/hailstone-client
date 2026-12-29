@@ -23,7 +23,7 @@ local fields = {
   { "rows", 1, 1, SLOT_COUNT }, { "grid", true }, { "keys", true }, { "actionText", false },
   { "counts", true }, { "frame", true }, { "borders", true }, { "zoom", false }, { "spinner", true },
   { "tooltip", true }, { "clickThrough", false }, { "opacity", 100, 10, 100 }, { "fade", false },
-  { "fadeOpacity", 35, 0, 100 }, { "fadeDelay", 350, 0, 2000 },
+  { "fadeOpacity", 35, 0, 100 }, { "fadeDelay", 350, 0, 30000 },
   { "showIn", State.visibility[1], State.visibility }, { "targetRule", State.targets[1], State.targets },
   { "defaultPage", 1, 1, 10 }, { "shiftPage", 0, 0, 10 }, { "ctrlPage", 0, 0, 10 }, { "altPage", 0, 0, 10 },
   { "combatPage", 0, 0, 10 }, { "petPage", 0, 0, 10 }, { "anchor", 0, 0, 9 },
@@ -34,6 +34,7 @@ local fields = {
 local profileBaseFieldCount = #fields
 local profileExtensionFields = {
   { "slotBackground", true },
+  table.unpack(layout.fadeFields, 4), -- the first three fields are already in the original record
 }
 for _, definition in ipairs(profileExtensionFields) do fields[#fields + 1] = definition end
 fields[#fields + 1] = { "positionLocked", false }
@@ -150,6 +151,9 @@ local function readBar(index)
     result[key] = normalize(saved, definition, value)
     authored[key] = saved ~= ""
   end
+  -- A bar saved with only the old hover fade stays hover-only. New activations save
+  -- the chosen trigger even if the player accepts the default.
+  if result.fade and not authored.fadeChange then result.fadeChange = false end
   if not authored.rows then result.rows = math.ceil(result.count / math.max(1, legacy.columns or SLOT_COUNT)) end
   result.rows = math.min(result.count, result.rows)
   result.legacyColumns = not authored.rows and (legacy.columns or SLOT_COUNT) or nil
@@ -406,6 +410,7 @@ local function decodeBar(text)
   for i, definition in ipairs(profileExtensionFields) do
     result[definition[1]] = normalize(parts[baseSize + i], definition, definition[2])
   end
+  if result.fade and #parts <= baseSize + 1 then result.fadeChange = false end
   return result
 end
 
@@ -497,7 +502,8 @@ function State.apply(applyBindings, stageWindows)
       for _, definition in ipairs(fields) do
         local key = definition[1]
         local coordinate = key == "anchor" or key == "x" or key == "y"
-        if before[key] ~= after[key] or (key == "rows" and before.legacyColumns ~= after.legacyColumns) or (positionChanged and coordinate) then
+        local newFade = key == "fadeChange" and after.fade and not before.fade
+        if newFade or before[key] ~= after[key] or (key == "rows" and before.legacyColumns ~= after.legacyColumns) or (positionChanged and coordinate) then
           if stock[key] then
             local label = stock[key]
             if not put(function(v) return API.hotbars.SetSetting(index, label, v) end, after[key], API.hotbars.Setting(index, label)) then

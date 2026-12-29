@@ -3986,6 +3986,101 @@ TEST_CASE("UI packs (modern): the Options window's Window Transparency and a win
     ImGui::DestroyContext(ctx);
 }
 
+TEST_CASE("UI packs (modern): idle buff and song trays wake independently for effects, hover or game states") {
+    hailstone::test::ScratchDir scratch("idle_trays");
+    const auto dir = scratch.path();
+    fs::create_directories(dir / "game");
+    fs::copy(fs::path(__FILE__).parent_path().parent_path() / "ui" / "modern", dir / "modern", fs::copy_options::recursive);
+    std::unique_ptr<ImGuiContext, decltype(&ImGui::DestroyContext)> context(ImGui::CreateContext(), ImGui::DestroyContext);
+    auto& io = ImGui::GetIO();
+    io.IniFilename = nullptr;
+    io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+    io.MousePos = ImVec2(-1000, -1000);
+    Session s(dir, "modern");
+    s.lua.set_character_settings(dir / "modern.txt");
+    s.lua.set_entry_scripts({"buffs.lua", "songs.lua"});
+    s.api.show("BuffWindow", true);
+    s.api.show("ShortDurationBuffWindow", true);
+    s.frames(2);
+    const auto run = [&](const char* code) {
+        auto* L = s.lua.state();
+        const int rc = luaL_dostring(L, code);
+        INFO(std::string(rc == LUA_OK ? "" : lua_tostring(L, -1)));
+        REQUIRE(rc == LUA_OK);
+    };
+    run(R"lua(
+        local C = dofile("lib/buffconfig.lua")
+        local buffs, songs = table.unpack(C.Windows)
+        local bar = C.Default(buffs)
+        assert(not bar.fade and bar.fadeHover and bar.fadeChange)
+        bar.background, bar.title, bar.sort = true, true, "hits"
+        bar.fade, bar.fadeDuration, bar.fadeDelay, bar.fadeOpacity = true, 100, 250, 0
+        bar.fadeCombat, bar.fadeTarget, bar.fadePet = true, true, true
+        assert(C.Write(buffs, bar))
+        bar.fadeHover, bar.fadeChange, bar.fadeCombat, bar.fadePet, bar.fadeTarget = false, false, false, false, false
+        assert(C.Write(songs, bar) and ui.FlushSettings())
+        assert(C.Read(buffs).fadeHover and not C.Read(songs).fadeChange)
+        ctx, effects, hits, ms = {}, {Buff0=11, Buff1=12}, 1, 31000
+        hs.HotBarContext = function() return ctx end
+        hs.BuffSlot = function(_, slot)
+            local spell = effects[slot]
+            if spell then
+                return spell, ms, 'Guard', true, 1, tostring(hits), 1, 1, 1, slot == 'Buff1' and '3' or tostring(hits)
+            end
+        end
+    )lua");
+    const char* buffs = "###modern.BuffWindow";
+    const char* songs = "###modern.ShortDurationBuffWindow";
+    s.frames(3);
+    REQUIRE(max_alpha(buffs) > 200);
+    REQUIRE(max_alpha(songs) > 200);
+    s.frames(16);
+    CHECK(max_alpha(buffs) > 0);
+    CHECK(max_alpha(buffs) < 230);
+    s.frames(10);
+    CHECK(max_alpha(buffs) == 0);
+    CHECK(max_alpha(songs) == 0);
+    run("hits, ms = 7, 25000"); // Reorders the effects, but neither has changed.
+    s.frames(10);
+    CHECK(max_alpha(buffs) == 0);
+    run("effects.Buff1 = 13");
+    s.frames(8);
+    CHECK(max_alpha(buffs) > 200);
+    CHECK(max_alpha(songs) == 0);
+    s.frames(24);
+    CHECK(max_alpha(buffs) == 0);
+    run("effects.Buff1 = nil");
+    s.frames(8);
+    CHECK(max_alpha(buffs) > 200);
+    s.frames(10);
+    run("effects.Buff1 = 12");
+    s.frames(10);
+    CHECK(max_alpha(buffs) > 200); // The second change restarted the hold.
+    s.frames(18);
+    CHECK(max_alpha(buffs) == 0);
+    const auto* tray = ImGui::FindWindowByName(buffs);
+    REQUIRE(tray);
+    io.MousePos = ImVec2(tray->Pos.x + 5, tray->Pos.y + 5);
+    s.frames(30);
+    CHECK(max_alpha(buffs) > 200);
+    io.MousePos = ImVec2(-1000, -1000);
+    s.frames(30);
+    CHECK(max_alpha(buffs) == 0);
+    for (const char* action : {"ctx.combat = true", "ctx.target = true", "ctx.combat = false",
+                               "ctx.pet = true", "ctx.target = false"}) {
+        run(action);
+        s.frames(30);
+        CHECK(max_alpha(buffs) > 200);
+        CHECK(max_alpha(songs) == 0);
+    }
+    run("ctx.pet = false");
+    s.frames(12);
+    CHECK(max_alpha(buffs) > 200);
+    s.frames(15);
+    CHECK(max_alpha(buffs) == 0);
+    CHECK(s.lua.load_status().errors.empty());
+}
+
 TEST_CASE("UI packs (modern): a resizable dialog's Scale zooms the whole window") {
     fs::path src = fs::path(__FILE__).parent_path().parent_path() / "ui" / "modern";
     hailstone::test::ScratchDir dir_scratch("ui_pack_dialog_scale_test");

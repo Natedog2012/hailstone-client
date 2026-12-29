@@ -164,6 +164,72 @@ TEST_CASE("managed nameplates fill unclaimed plates after an add-on registered l
     CHECK(text_in(submissions[1].model, "Scout"));
 }
 
+TEST_CASE("managed nameplates fade per spawn, ignoring movement and the cast clock") {
+    Nameplates fixture;
+    fixture.add(1, "Sentry");
+    fixture.add(2, "Guard");
+    fixture.frame.candidates[0].token = "sentry";
+    fixture.frame.candidates[1].token = "guard";
+    auto& settings = fixture.settings;
+    REQUIRE_FALSE(settings.boolean("idle_fade"));
+    REQUIRE(settings.set("enabled", true));
+    REQUIRE(settings.set("idle_fade", true));
+    REQUIRE(settings.set("fade_combat", true));
+    REQUIRE(settings.set_text("fade_opacity", "0"));
+    REQUIRE(settings.set_text("fade_duration", "100"));
+    REQUIRE(settings.set_text("fade_delay", "300"));
+    const auto saved = app::nameplates::Settings::import(settings.export_text());
+    REQUIRE(saved);
+    REQUIRE(saved->boolean("fade_hover"));
+    REQUIRE(saved->number("fade_delay") == 300);
+    auto& actor = fixture.frame.candidates.front();
+    actor.context.casting = game::CanvasCast{142, "Guard", 10, 5000};
+    app::nameplates::FadeInput input;
+    bool combat = false;
+    auto draw = [&](double at) {
+        fixture.frame.now_ms = at;
+        auto models = fixture.renderer.draw_frame(fixture.registry, fixture.frame, *saved, combat, 1, {}, false, input);
+        REQUIRE(models);
+        REQUIRE(models->size() == 2);
+        return *models;
+    };
+    const auto alpha = [](const auto& model) {
+        float result = 0;
+        for (const auto& command : model.drawing_commands()) result = std::max(result, command.alpha);
+        return result;
+    };
+    const auto full = alpha(draw(100).front());
+    REQUIRE(full > 0);
+    draw(400);
+    CHECK(alpha(draw(450).front()) == doctest::Approx(full / 2));
+    actor.context.casting->elapsed_ms = 410;
+    actor.x += 5;
+    const auto idle = draw(500);
+    CHECK(alpha(idle.front()) == 0);
+    actor.context.hp_percent = 50;
+    draw(600);
+    const auto awake = draw(700);
+    CHECK(alpha(awake.front()) > 0);
+    CHECK(alpha(awake.back()) == 0);
+    draw(1000);
+    const auto bounds = draw(1100).front().bounds;
+    input.mouse_x = actor.x + bounds.x + bounds.w / 2;
+    input.mouse_y = actor.y + bounds.y + bounds.h / 2;
+    draw(1200);
+    CHECK(alpha(draw(1300).front()) > 0);
+    combat = true;
+    input = {};
+    draw(1400);
+    CHECK(alpha(draw(2000).back()) > 0);
+    combat = false;
+    draw(2100);
+    CHECK(alpha(draw(2399).front()) > 0);
+    draw(2400);
+    CHECK(alpha(draw(2500).front()) == 0);
+    ++actor.spawn.incarnation;
+    CHECK(alpha(draw(2600).front()) > 0);
+}
+
 TEST_CASE("managed nameplate renderer leaves stock names alone until enabled") {
     Nameplates fixture;
     fixture.add(1, "Living sentry", true);

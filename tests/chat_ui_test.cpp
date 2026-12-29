@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -24,6 +25,7 @@
 #include "ui/dev_screens.h"
 #include "ui/lua/lua_host.h"
 #include "ui/ui_ini.h"
+#include "manual_clock.h"
 #include "scratch_dir.h"
 
 using namespace hailstone;
@@ -485,6 +487,115 @@ TEST_CASE("Chat window script: a chat rolls up into its tab strip") {
         CHECK(ImGui::FindWindowByName("UI errors") == nullptr);
     }
     ImGui::DestroyContext(ctx);
+}
+
+TEST_CASE("Chat window script: idle fading follows messages in this window, including already unread tabs") {
+    namespace tabs = app::chat_tabs;
+    test::ScratchDir scratch("chat_idle_fade");
+    const auto dir = scratch.path();
+    fs::create_directories(dir / "game");
+    std::ofstream(dir / "UI.ini") << "[ChatManager]\nNumWindows=2\n"
+        "ChatWindow1_LanguageId=0\nChatWindow1_Name=Social\nChatWindow1_Group=1\nChannelMap5=1\n"
+        "ChatWindow2_LanguageId=0\nChatWindow2_Name=Guild\nChatWindow2_Group=2\nChannelMap4=2\n";
+    std::unique_ptr<ImGuiContext, decltype(&ImGui::DestroyContext)> ctx(ImGui::CreateContext(), ImGui::DestroyContext);
+    auto& io = ImGui::GetIO();
+    io.IniFilename = nullptr;
+    io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+    GameDir game(dir / "game");
+    net::GameConnection conn(game);
+    ui::ChatView view;
+    app::UiHost host;
+    host.in_game = host.ui_ready = true;
+    host.game = &game;
+    host.conn = &conn;
+    host.chat = &view;
+    app::UiApi api(host);
+    api.load_layout({}, dir / "UI.ini", {});
+    ui::lua::LuaUi lua(ui_dir() / "modern", dir / "modern.txt");
+    lua.set_entry_scripts({"chat.lua", "chat_window_manager.lua"});
+    lua.add_ui_api([&](lua_State* L) { api.register_functions(L); });
+    test::ManualClock clock;
+    clock.hold();
+    auto now = clock.source();
+    const auto start = now();
+    auto step = [&](int milliseconds = 17) {
+        clock.advance(std::chrono::milliseconds(milliseconds));
+        ctx->Time = std::chrono::duration<double>(now() - start).count();
+        api.begin_frame();
+        frame(lua);
+    };
+    step();
+    REQUIRE(lua.run_for_test("", R"(
+      local hit, check, strip = ui.InvisibleButton, ui.Checkbox, ui.ChatTabStrip
+      ui.InvisibleButton = function(id, ...)
+        local pressed = hit(id, ...)
+        if id == "##frame" and not frameX then frameX, frameY = ui.GetItemRect() end
+        return pressed
+      end
+      ui.Checkbox = function(id, ...)
+        local value, changed = check(id, ...)
+        if id == "Fade while idle" then fadeX, fadeY = ui.GetItemRect() end
+        return value, changed
+      end
+      alpha = {}
+      ui.ChatTabStrip = function(slot, ...)
+        alpha[slot] = math.floor(ui.GetStyleAlpha() * 100 + 0.5)
+        return strip(slot, ...)
+      end
+      return true
+    )") == "true");
+    const auto click = [&](const char* x, const char* y) {
+        auto* L = lua.state();
+        REQUIRE(lua_getglobal(L, x) == LUA_TNUMBER);
+        REQUIRE(lua_getglobal(L, y) == LUA_TNUMBER);
+        io.AddMousePosEvent(static_cast<float>(lua_tonumber(L, -2)) + 8, static_cast<float>(lua_tonumber(L, -1)) + 8);
+        lua_pop(L, 2);
+        step();
+        io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+        step();
+        io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+        step();
+        step();
+    };
+    api.show("ChatWindowManagerWindow", true);
+    step();
+    step();
+    click("frameX", "frameY");
+    click("fadeX", "fadeY");
+    REQUIRE(lua.setting("hud.idleFade.Chat1") == "1");
+    CHECK(lua.setting("hud.idleFade.Chat2").empty());
+    api.show("ChatWindowManagerWindow", false);
+    io.AddMousePosEvent(-1000, -1000);
+    lua.set_setting("hud.fadeDelay.Chat1", "200");
+    lua.set_setting("hud.fadeDuration.Chat1", "0");
+    step();
+    step(700);
+    CHECK(lua.run_for_test("", "return alpha[1] == 20 and alpha[2] == 100") == "true");
+
+    for (int i = 0; i < 2; ++i) {
+        view.add(ui::ChatChannel::OOC, "to the background tab");
+        step();
+        CHECK(tabs::tab(2).unread);
+        CHECK(lua.run_for_test("", "return alpha[1]") == "100");
+        step(600); // Highlight toggles do not restart the hold.
+        CHECK(lua.run_for_test("", "return alpha[1]") == "20");
+    }
+    view.add(ui::ChatChannel::Guild, "to another window");
+    step();
+    CHECK(lua.run_for_test("", "return alpha[1]") == "20");
+    view.add(ui::ChatChannel::Say, "to the selected tab");
+    step();
+    CHECK(lua.run_for_test("", "return alpha[1]") == "100");
+    step(300);
+    lua.set_setting("hud.fadeChange.Chat1", "0");
+    view.add(ui::ChatChannel::Say, "stay faded");
+    step();
+    CHECK(lua.run_for_test("", "return alpha[1]") == "20");
+    app::put_chat_input("/say ");
+    for (int i = 0; i < 5; ++i) step();
+    step(600);
+    CHECK(lua.run_for_test("", "return alpha[1]") == "100");
+    CHECK(lua.load_status().errors.empty());
 }
 
 TEST_CASE("Native chat tabs keep their identity, routing and flash settings across moves and layout reloads") {

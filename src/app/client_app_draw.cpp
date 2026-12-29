@@ -213,9 +213,17 @@ void ClientApp::draw_nameplates(const render::FrameInfo& frame, const glm::mat4&
         native_nameplate_registry_ = canvas_registry->lifetime();
         native_nameplate_owner_ = canvas_registry->add("client:nameplates", [this, canvas_registry](const auto& candidates) {
             const auto& settings = ui_host_.nameplate_settings.settings();
+            nameplates::FadeInput input;
+            if (settings.boolean("idle_fade")) {
+                const auto mouse = ImGui::GetMousePos();
+                input.mouse_x = mouse.x;
+                input.mouse_y = mouse.y;
+                input.target = conn_->target() && conn_->world().spawns.contains(conn_->target());
+                input.pet = conn_->pets().focused && conn_->world().spawns.contains(conn_->pets().focused);
+            }
             return native_nameplates_.draw_frame(*canvas_registry, candidates, settings, conn_->in_combat(), ui::ui_font_revision(),
                 [&](const auto& plate) { return nameplates::observe(*conn_, target_plate_through_walls_, settings, plate); },
-                plate_style_.full_names);
+                plate_style_.full_names, input);
         }, enabled, true);
     }
     const bool canvas_active = canvas_registry && !canvas_registry->empty() && plate_layer_->supports_canvas();

@@ -1043,7 +1043,8 @@ int ClientApp::run() {
         };
         const auto overlay = [&](render::FrameTarget& target) {
             lap.begin("ImGui render");
-            if (draw_hud && in_game && ui_.visible()) draw_nameplate_personal(ui_host_);
+            if (draw_hud && in_game && ui_.visible()) draw_nameplate_personal(ui_host_, personal_fade_);
+            else personal_fade_ = {};
             if (cursor_overlay) {
                 // A remote popup hides the input position from the display's own windows.
                 const auto& in = window_.input();

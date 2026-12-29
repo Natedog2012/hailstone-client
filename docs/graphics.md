@@ -6095,12 +6095,16 @@ original's name sprites sort by depth alone).
 - A covered name fades to `game::kPlateCoveredAlpha` (0.1), by the largest share of its box one nearer box covers:
   nothing under `game::kPlateFadeFrom` (10 %), all of it from `game::kPlateFadeTo` (20 %), smoothstep between
   (`game/nameplate_overlap.h`). The alpha follows its goal smoothly (tau 0.3 s).
-- The target is never faded.
+- Overlap never dims the target.
 - Spread-out names use a grid to find overlaps. When a tight crowd would need more than twelve grid entries
   per name on average, the client checks covers in reverse draw order instead. It stops at the first equal or
   greater depth, or as soon as a cover reaches the full fade. The target counts as nearer at any depth.
 - Option `plate_overlap_fade` (**Fade Overlapping Names**, `display.plate_overlap_fade`, default on).
-  Off, every name is drawn at full alpha, still nearer over farther.
+  Off, overlapping names retain their own opacity, still nearer over farther.
+
+Custom nameplates can also [fade while idle](dev-ui.md#transparency-and-fading). Each visible spawn has
+its own timer. Hover uses the plate's rectangle after overlap separation, even at zero opacity.
+This fade multiplies the plate's existing opacity. Standard names and plates drawn by add-ons are unchanged.
 
 The target's highlight (dark plate, edge in its colour, bobbing marker) is set by **Highlight Target Name**
 (`display.target_plate_highlight`, default on). If the depth pipeline cannot be made

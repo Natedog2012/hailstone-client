@@ -85,6 +85,8 @@ local unitPageFields = {
 }
 local corpsePageFields = {Appearance = {"alpha"}, Text = {"font_scale"}}
 local unitArrangement = {"offset_y", "scale"}
+local fading = {"fade_hover", "fade_change", "fade_opacity", "fade_delay", "fade_duration"}
+local keepVisible = {"fade_combat", "fade_target", "fade_pet"}
 local arrangement = {"offset_y", "target_width", "stack", "stack_gap", "max_stack", "rest_scale", "rest_alpha",
   "rest_width", "rest_height", "combat_scale", "combat_width", "combat_height", "smoothing_ms"}
 local personal = {"personal_bar", "personal_locked", "personal_width", "personal_height", "personal_mana", "personal_endurance"}
@@ -364,6 +366,15 @@ local function inspector(s)
       end
     end
     fields(globalPageFields[S.page])
+    if S.page == "Visibility" then
+      ui.SeparatorText("Idle fading")
+      field("idle_fade")
+      ui.BeginDisabled(not S.draft.idle_fade)
+      fields(fading)
+      ui.TextDisabled("Keep visible while")
+      fields(keepVisible)
+      ui.EndDisabled()
+    end
     if S.page == "Appearance" and ui.CollapsingHeader("Additional colors") then fields(colors) end
   end
 end

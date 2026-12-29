@@ -60,7 +60,9 @@ Script and plugin callers cannot read or change the saved profiles.
 `hs.UI.chat.Windows([into])` lists visible chat windows in slot order: `slot` identifies the window, `tab` is the
 selected position in `tabs`, `title` the selected tab's label, `windowTitle` the window's title. A tab's `slot` stays
 with it as it moves; slots may be reused after closing. Tab arguments are the current one-based position in `tabs`.
-A per-frame caller can pass `into` to reuse the list and records; copy what must survive the next fill.
+`lastMessage` is the latest live message sequence received by any tab in that window, initially zero.
+It stays unchanged during unread flashes. A per-frame caller can pass `into` to reuse the list and records.
+Copy what must survive the next fill.
 
 | Method | Behavior |
 | --- | --- |

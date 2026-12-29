@@ -17,6 +17,7 @@ for _, palette in ipairs(THEME.list) do themes[palette.id] = true end
 local common = {
   { "gap", 6, 0, 16 }, { "borders", true },
   { "theme", "", themes }, { "opacity", 100, 30, 100 }, { "positionLocked", false },
+  table.unpack(dofile("lib/hotbar_layout.lua").fadeFields),
 }
 local grids = { [0] = true, [2] = true, [4] = true, [8] = true }
 local entries = {

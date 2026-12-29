@@ -2532,6 +2532,10 @@ TEST_CASE("UI packs (modern): Spell Bar presets and favorites stay in the draft 
     ui.run("assert(B.matching(B.draft()) == 3)");
     ui.click("Draft");
     ui.click("Customize");
+    ui.click("Fading");
+    ui.click("Fade while idle");
+    ui.click("Show on hover");
+    ui.run("assert(B.draft().fade and not B.draft().fadeHover and B.draft().fadeChange and not B.get().fade)");
     ui.click("Names");
     ui.click("100%");
     s.frames(2);
@@ -2561,13 +2565,15 @@ TEST_CASE("UI packs (modern): Spell Bar presets and favorites stay in the draft 
     )lua");
     const auto saved = f.saved_settings();
     CHECK(saved.find("hud.spellBar.fillNames=1") != std::string::npos);
+    CHECK(saved.find("hud.spellBar.fade=1") != std::string::npos);
+    CHECK(saved.find("hud.spellBar.fadeHover=0") != std::string::npos);
     CHECK(saved.find("spellbar.stars=142") != std::string::npos);
     ui.run(R"lua(
         B.reset()
         assert(B.draft().lock and B.draft().favorites and B.isStar(142))
         assert(B.stage(function(key, value) ui.SetSetting(key, value) return true end))
         B.commit()
-        assert(not B.get().custom and not B.get().names and B.get().wrap == 0)
+        assert(not B.get().custom and not B.get().names and B.get().wrap == 0 and not B.get().fade)
         assert(ui.GetSetting("hud.gemWrap.CastSpellWnd", "") == "")
     )lua");
     REQUIRE(s.lua.load_status().errors.empty());
@@ -2957,14 +2963,28 @@ TEST_CASE("UI packs (modern): Hotbar Manager stages and saves Discipline and Act
     )lua");
 
     controls.click("Lock position");
+    controls.click("Fading");
+    controls.click("Fade while idle");
+    controls.click("Have a target");
     controls.click("Discipline Window");
     controls.click("Show cooldown overlay");
     controls.click("Show cooldown timers");
+    controls.click("Fading");
+    controls.click("Fade while idle");
+    controls.click("Show on change");
     controls.click("Apply changes");
     const auto saved = fixture.saved_settings();
     CHECK(saved.find("hud.actionWindow.CombatAbilityWnd.overlay=0\n") != std::string::npos);
     CHECK(saved.find("hud.actionWindow.CombatAbilityWnd.timers=0\n") != std::string::npos);
     CHECK(saved.find("hud.actionWindow.ActionsWindow.positionLocked=1\n") != std::string::npos);
+    CHECK(saved.find("hud.actionWindow.ActionsWindow.fadeTarget=1\n") != std::string::npos);
+    CHECK(saved.find("hud.actionWindow.CombatAbilityWnd.fadeChange=0\n") != std::string::npos);
+    controls.run(R"lua(
+        local S = dofile('lib/managed_action_windows.lua')
+        local discipline, actions = S.get('CombatAbilityWnd'), S.get('ActionsWindow')
+        assert(actions.fade and actions.fadeChange and actions.fadeTarget)
+        assert(discipline.fade and not discipline.fadeChange and not discipline.fadeTarget)
+    )lua");
 
     s.api.show("HotbarManagerWindow", false);
     s.frames(2);
@@ -3362,6 +3382,10 @@ TEST_CASE("UI packs (modern): Hotbar Manager layout copies restore geometry with
 
     ui.click("##scale", -1);
     ui.click("Show slot backgrounds");
+    ui.click("Visibility");
+    ui.click("Fade while idle");
+    ui.click("Show on hover");
+    ui.click("##fadeDelay", 1);
     ui.click("Alignment");
     ui.click("Top right");
     ui.click("Layout profiles");
@@ -3395,6 +3419,7 @@ TEST_CASE("UI packs (modern): Hotbar Manager layout copies restore geometry with
         local S = dofile('lib/hotbar_manager_state.lua')
         assert(S.dirty() and S.activeProfile() == 'Raid layout')
         assert(S.bar(1).scale == 40 and S.bar(1).anchor == 3 and not S.bar(1).slotBackground)
+        assert(S.bar(1).fade and not S.bar(1).fadeHover and S.bar(1).fadeChange and S.bar(1).fadeDelay == 30000)
         assert(hs.UI.hotbars.Setting(1, 'PercentSize') == 100)
     )lua");
     ui.click("Apply changes");
@@ -3402,16 +3427,14 @@ TEST_CASE("UI packs (modern): Hotbar Manager layout copies restore geometry with
     CHECK(f.saved_settings().find("hud.hotbar.1.slotBackground=0\n") != std::string::npos);
     ui.run("assert(hs.UI.hotbars.Setting(1, 'PercentSize') == 40)");
 
-    // Saved layout keys encode the title as hex. The old format had 46 values and no slot background flag.
+    // Saved layout keys encode the title as hex. The old format had 46 values and no extension fields.
     const std::string prefix = "hotbarManager.profile.";
     const std::string raid_id = "52616964206c61796f7574";     // Raid layout
     const std::string legacy_id = "4c6567616379206c61796f7574"; // Legacy layout
     for (int bar = 1; bar <= 10; ++bar) {
         const std::string key_end = "." + std::to_string(bar);
-        const std::string record = f.session.lua.setting(prefix + raid_id + key_end);
-        const auto end = record.rfind('|');
-        REQUIRE(end != std::string::npos);
-        const auto previous = record.substr(0, end);
+        std::string previous = f.session.lua.setting(prefix + raid_id + key_end);
+        while (std::ranges::count(previous, '|') > 45) previous.resize(previous.rfind('|'));
         REQUIRE(std::ranges::count(previous, '|') == 45);
         REQUIRE(f.session.lua.set_setting(prefix + legacy_id + key_end, previous));
     }
@@ -3428,6 +3451,7 @@ TEST_CASE("UI packs (modern): Hotbar Manager layout copies restore geometry with
     ui.run(R"lua(
         local S = dofile('lib/hotbar_manager_state.lua')
         assert(S.activeProfile() == 'Legacy layout' and S.bar(1).slotBackground)
+        assert(S.bar(1).fadeHover and not S.bar(1).fadeChange)
         assert(S.bar(1).scale == 40 and S.bar(1).anchor == 3)
         assert(S.bar(1).positionLocked and S.bar(1).buttonsLocked)
     )lua");
@@ -3564,11 +3588,16 @@ TEST_CASE("UI packs (modern): Hotbar Manager text, visibility and global widgets
     ui.click("Fade while idle");
     ui.click("##fadeOpacity", -1);
     ui.click("##fadeDelay", -1);
+    ui.click("##fadeDuration", 1);
+    ui.click("Show on hover");
+    ui.click("In combat");
     ui.click("Target");
     ui.run(R"lua(
         local S = dofile('lib/hotbar_manager_state.lua')
         assert(S.simulation.target and S.isShown(S.bar(1), S.simulation))
         assert(not S.isShown(S.bar(1), {}))
+        assert(S.bar(1).fade and not S.bar(1).fadeHover and S.bar(1).fadeCombat)
+        assert(not S.bar(2).fade and S.bar(2).fadeHover and not S.bar(2).fadeCombat)
     )lua");
 
     ui.click("Global settings");
@@ -3581,7 +3610,8 @@ TEST_CASE("UI packs (modern): Hotbar Manager text, visibility and global widgets
                              "hud.hotbar.1.text.2.textAnchor=Bottom right\n", "hud.hotbar.1.text.2.outline=0\n",
                              "hud.hotbar.1.zoom=1\n", "hud.hotbar.1.targetRule=Has target\n", "hud.hotbar.1.clickThrough=1\n",
                              "hud.hotbar.1.tooltip=0\n", "hud.hotbar.1.fade=1\n", "hud.hotbar.1.fadeOpacity=0\n",
-                             "hud.hotbar.1.fadeDelay=0\n", "hud.hotbar.global.snapSize=16\n",
+                             "hud.hotbar.1.fadeDelay=0\n", "hud.hotbar.1.fadeDuration=3000\n", "hud.hotbar.1.fadeHover=0\n",
+                             "hud.hotbar.1.fadeChange=1\n", "hud.hotbar.1.fadeCombat=1\n", "hud.hotbar.global.snapSize=16\n",
                              "hud.hotbar.global.tooltipPolicy=Out of combat\n", "hud.hotbar.global.rangeCue=Tint button\n"}) {
         CAPTURE(std::string_view(line));
         CHECK(saved.find(line) != std::string::npos);

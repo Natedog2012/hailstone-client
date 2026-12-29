@@ -47,6 +47,10 @@ end
 
 local function abilityTile(slot, x, y, g, settings, colors)
   local name = W.Text(WINDOW, slot.child)
+  if settings.fade and settings.fadeChange and slot.assignment ~= name then
+    if slot.assignment then hud.FadeChanged(WINDOW) end
+    slot.assignment = name
+  end
   local empty = name == ""
   ui.SetCursorScreenPos(x, y)
   ui.SetNextItemAllowOverlap()
@@ -91,8 +95,12 @@ local OPTS = {
 local function body(x, y, w, h, s, settings, colors)
   colors = colors or T.color
   w = ui.GetContentRegionAvail()
+  local active, name = effect.active, effect.name
   effect.active = API.windows.ChildShown(WINDOW, EFFECT_BUTTON) ~= false
   effect.name = W.Text(WINDOW, EFFECT_LABEL)
+  if settings.fade and settings.fadeChange and active ~= nil and (active ~= effect.active or name ~= effect.name) then
+    hud.FadeChanged(WINDOW)
+  end
   if effect.active then
     local tex, u0, v0, u1, v1 = API.windows.ChildArt(WINDOW, EFFECT_BUTTON, "decal")
     effect.tex = type(tex) == "userdata" and tex or nil

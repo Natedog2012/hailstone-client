@@ -148,6 +148,15 @@ C.Pages = {
       color("counterBackground", "Counter background", "#192334", has_counters))),
   page("Visibility",
     group("Show bar", check("show", "Enable this bar", true), check("hideEmpty", "Hide when empty", true), check("combatOnly", "Show only in combat", false)),
+    group("Idle fading", check("fade", "Fade while idle", false),
+      check("fadeHover", "Show on hover", true, on("fade")),
+      check("fadeChange", "Show on change", true, on("fade")),
+      range("fadeOpacity", "Idle opacity (%)", 20, 0, 100, on("fade")),
+      range("fadeDelay", "Stay visible (ms)", 3000, 0, 30000, on("fade")),
+      range("fadeDuration", "Fade duration (ms)", 500, 0, 3000, on("fade")),
+      check("fadeCombat", "In combat", false, on("fade")),
+      check("fadeTarget", "Have a target", false, on("fade")),
+      check("fadePet", "Have a pet", false, on("fade"))),
     group("Effect filter", choice("filter", "Show effects", "all", {{"all", "All effects"}, {"beneficial", "Beneficial only"}, {"detrimental", "Detrimental only"}}),
       check("hidePermanent", "Hide permanent effects", false))),
   page("Position", group("Placement", choice("anchor", "Screen anchor", "auto", {{"auto", "Modern layout"}, {"top-left", "Top left"},
@@ -164,6 +173,8 @@ for _, p in ipairs(C.Pages) do
     end
   end
 end
+
+fields.fadeChange.help = "Show when an effect appears, disappears or changes. Timers and counters are ignored."
 
 function C.Default(window, out)
   out = out or {}

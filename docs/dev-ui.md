@@ -833,6 +833,30 @@ A window's transparency is its own Opacity (right-click menu) times Options' Win
 
 With Fades ticked (`hud.fades.<window>`, off by default; the original's per-window Fades), it fades as CXWnd::OnProcessFrame does: to the Fade-to Transparency (`GlobalFadeToAlpha`) once the mouse has been away for the Fade Delay (`GlobalFadeDelay`), back while the mouse is over it, each over the Fade Duration (`GlobalFadeDuration`).
 
+Modern also offers **Fade while idle** in **EQ → UI Managers**. This Hailstone extension starts off.
+Choose the element in its manager and set **Idle opacity** (0% makes it completely transparent),
+**Stay visible** (up to 30 seconds) and **Fade duration** (up to 3 seconds each way, 0 for an instant change).
+The frame keeps its mouse area at 0%, so you can still hover it. A bar hidden by a visibility rule stays hidden.
+
+Choose any combination of **Show on hover**, **Show on change**, **In combat**, **Have a target** and
+**Have a pet**. While any selected condition holds, the element stays visible. The countdown starts when the
+last condition ends or the element finishes fading in. Another change restarts the countdown.
+The manager's fade takes precedence over the frame menu's **Fades** while enabled.
+
+| Manager | Where to look | What triggers Show on change |
+| --- | --- | --- |
+| Buff & Song Bar | Design → Visibility → Idle fading, separately for each tray | An effect appears, disappears or is replaced in a visible slot. Timers, cure counters, remaining hits, sorting and blinking icons do not count. |
+| Hotbar | Visibility for each numbered bar | The effective page or a displayed assignment changes. Stack counts, cooldowns and their check marks do not count. |
+| Hotbar | Spell Bar → Customize → Fading, or Fading on Discipline Window and Actions | Memorized spells, discipline assignments or the active discipline, action buttons, tabs and social pages. |
+| Unit Frame | Design → Frame → Visibility for each built-in frame | Changes to units, displayed vitals, effects or casts. Attached casts fade with Player. A detached Cast has its own settings. |
+| Chat Window | Select a window in Filters | A message reaches any of its tabs or the selected tab changes. Typing and selecting text keep the window visible. |
+| Nameplate | Design → Shared defaults → Visibility | Custom plates and Personal Resources share settings and fade separately. Health, resources, target, marks and cast changes can reveal a plate. Movement and elapsed cast time do not. |
+
+For example, enable **Fade while idle**, **Show on change** and **Show on hover** for the Buff Bar.
+Set **Stay visible** to 5000 ms and apply the draft. A newly gained buff brings the tray back for five
+seconds. If another buff wears off during that time, the five seconds start again. **Hide when empty**
+still hides the tray when the last effect is gone. Enable **In combat** to keep the tray visible throughout a fight.
+
 #### Close with Esc
 
 Close with Esc (`lib/escape.lua`, `hud.esc.<window>`) is ticked per window in its right-click menu: frames that can be put away, dialogs and Options.

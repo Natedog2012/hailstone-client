@@ -288,9 +288,20 @@ local function collectMembers()
     if m then members[#members + 1] = m end
   end
 end
+local OPTS
 local function size(s)
   collectMembers()
-  if frame.cfg then return customSize(frame.cfg, s) end
+  local width, height
+  if frame.cfg then width, height = customSize(frame.cfg, s) end
+  if OPTS.fadeValues then
+    local rows = frame.cfg and customRows or members
+    UF.Watch(OPTS, frame.invited, frame.canInvite, frame.grouped, #rows)
+    for _, m in ipairs(rows) do
+      UF.Watch(OPTS, m.name, m.hp, m.mana, m.endurance, m.dead, m.away, m.roles, m.pinned, m.status)
+      if not frame.cfg or frame.cfg.showPet then UF.Watch(OPTS, m.petName, m.pet) end
+    end
+  end
+  if frame.cfg then return width, height end
   local hp = vitals.Mode(HP_DISPLAY, "percent")
   local mana = vitals.Mode(MANA_DISPLAY, "none")
   local endurance = vitals.Mode(ENDURANCE_DISPLAY, "none")
@@ -307,7 +318,7 @@ local function size(s)
   return CARD_W, total + 28
 end
 
-local OPTS = {
+OPTS = {
   managed = "Party",
   bodyOnlySize = true,
   size = size,
@@ -584,7 +595,7 @@ ui.window("Group", function()
   frame.invited = API.windows.ChildShown(WINDOW, "FollowButton") == true
   frame.canInvite = API.windows.ChildState(WINDOW, "InviteButton") == true
   frame.grouped = API.windows.ChildState(WINDOW, "DisbandButton") == true
-  frame.cfg = UF.Get("Party")
+  frame.cfg = UF.HudConfig(OPTS)
   if frame.cfg and not frame.invited and not UF.Allowed(frame.cfg) and not hud.Unlocked() then
     API.windows.Shown(WINDOW)
     return
