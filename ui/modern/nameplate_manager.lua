@@ -521,7 +521,7 @@ local function standardText(groups)
   OptionContributions.Check(groups, "plate_font_bold", "Bold")
   OptionContributions.Setting(groups, "plate_edge", standardCombo, "Edge", standardEdges)
   OptionContributions.Setting(groups, "plate_far_scale", standardSlider, "Size at Distance", 25, 100, true,
-    "Size at maximum nameplate range as a percentage of the size up close.")
+    "Size at 250 units and beyond as a percentage of the size up close.")
   OptionContributions.Setting(groups, "plate_tag_scale", standardSlider, "Guild and Owner Lines", 50, 100, true,
     "Size of guild, role and owner lines as a percentage of the name size.")
 end

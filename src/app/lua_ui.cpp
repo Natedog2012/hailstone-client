@@ -3020,8 +3020,10 @@ int SetOption(lua_State* L) {
     auto& m = Impl::of(L);
     if (!m.host.set_option) return 0;
     const std::string_view name = luaL_checkstring(L, 1);
-    // A script must not turn on reading private tells aloud or change what a recording can see.
-    if ((name.starts_with("streamer_") || name.starts_with("speech_")) &&
+    // Only Hailstone's own UI may turn on reading private tells aloud, change what a recording can see or intercept
+    // a physical key.
+    if ((name.starts_with("streamer_") || name.starts_with("speech_") || name == "cursor_hotkey_capture" ||
+         name == "cursor_hotkey") &&
         (!m.host.trusted_ui || !ui::lua::pack_code(L))) return 0;
     m.host.set_option(name, held_int(luaL_checkinteger(L, 2)));
     return 0;

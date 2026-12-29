@@ -317,6 +317,7 @@ add_library(hailstone_runtime SHARED
   src/render/gpu_share_link.cpp
   src/render/horizon.cpp
   src/render/horizon_scenery.cpp
+  src/render/lawn_tile.cpp
   src/render/leaf_sheets.cpp
   src/render/light_grid.cpp
   src/render/object_build.cpp
@@ -640,6 +641,7 @@ add_library(hailstone_engine STATIC
   src/platform/precise_sleep.cpp
   src/platform/private_file.cpp
   src/platform/read_only_directory.cpp
+  src/ui/cursor_locator.cpp
   src/ui/font_faces.cpp
   src/ui/imgui_layer.cpp
   src/ui/imgui_renderer.cpp
@@ -1022,6 +1024,8 @@ add_library(hailstone_engine STATIC
   src/app/actor_emitters.cpp
   src/app/actor_glows.cpp
   src/app/drawn_actors.cpp
+  src/app/camera_obstruction.cpp
+  src/render/camera_fade.cpp
   src/app/spell_particles.cpp
   src/app/spell_bolts.cpp
   src/app/zone_particles.cpp
@@ -1985,6 +1989,7 @@ if(HAILSTONE_BUILD_TESTS)
     tests/sun_shadow_need_test.cpp
     tests/actor_animate_test.cpp
     tests/head_look_test.cpp
+    tests/camera_obstruction_test.cpp
     tests/actor_parts_test.cpp
     tests/actor_surface_table_test.cpp
     tests/bone_history_test.cpp
@@ -2067,6 +2072,7 @@ if(HAILSTONE_BUILD_TESTS)
     tests/mesh_tangents_test.cpp
     tests/zone_flora_test.cpp
     tests/night_life_test.cpp
+    tests/lawn_tile_test.cpp
     tests/zone_ahead_test.cpp
     tests/zone_prepare_test.cpp
     tests/client_info_commands_test.cpp

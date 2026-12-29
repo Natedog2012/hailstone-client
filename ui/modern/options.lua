@@ -2099,6 +2099,22 @@ local function graphicsPage()
       note("720p and 1080p are maximum sizes. Native uses the game's full resolution and can slow the game the most.")
     end)
   end
+  if API.settings.Option("camera_fade_enabled") ~= nil then
+    section("Camera Obstruction Fading", function()
+      check("camera_fade_enabled", "Fade Obstructions",
+        "Fade models that block your view. In first person, only nearby allies and companions can fade, "
+        .. "and only if you turn on their options below. Fading keeps your click-through settings.")
+      check("camera_fade_equipment", "Your Equipment",
+        "Fade your weapons, shield or attached helmet when they block the view.")
+      check("camera_fade_self", "Your Character", "Fade your character when the third-person camera gets very close.")
+      check("camera_fade_allies", "Group and Raid",
+        "Fade other players in your group or raid. Enemies and your current target stay visible.")
+      check("camera_fade_pets", "Pets and Mercenaries",
+        "Fade your own pets and mercenaries and those of your group or raid. Your current target stays visible.")
+      slider("camera_fade_minimum", "Minimum Opacity", 5, 80, pct,
+        "How much of an obstruction remains visible at full fade. Lower values make it easier to see through.")
+    end)
+  end
   if search ~= "" or ui.CollapsingHeader("Advanced rendering") then
     graphicsTab()
     drawSections(displayTab, RENDER_SECTIONS)
@@ -2362,9 +2378,25 @@ local function accessSpeech()
   end
   section("Channel filters", speechFilters)
 end
+local drawCursorHotkey = dofile("lib/cursor_hotkey.lua")
+local function cursorHotkey() drawCursorHotkey(setOption) end
+local function cursorSettings()
+  check("find_cursor", "Find My Cursor",
+    "Adjust the cursor size, high-contrast outline and locator hotkey at login and in game.")
+  if API.settings.Option("find_cursor") ~= 1 then
+    note("Turn this on to change the cursor size, outline and locator hotkey.")
+    return
+  end
+  slider("cursor_size", "Cursor Size", 100, 300, pct, "Enlarge the pointer without changing its speed.")
+  check("cursor_outline", "High-Contrast Outline", "Keep the cursor visible on light and dark backgrounds.")
+  row("Cursor Hotkey", "Press this key to pulse around the cursor.", cursorHotkey, "cursor_hotkey")
+end
+local function accessCursor() section("Cursor", cursorSettings) end
+-- Chat speech stays last: accessibilityPage leaves it out where there is no speech service.
 local accessViews = {
   { "General", "Accessibility", accessGeneral },
   { "Color Vision", "ColourVision", accessVision },
+  { "Cursor", "Cursor", accessCursor },
   { "Chat text-to-speech", "ChatSpeech", accessSpeech },
 }
 local function accessibilityPage()

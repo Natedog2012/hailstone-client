@@ -304,6 +304,10 @@ Deliberate differences:
 - The drunkenness widening is added to the player's own FOV (Options, /fov) and drops at once below 70 (or at death or
   bind), so the chosen FOV comes back exactly.
 
+Hailstone's optional [camera obstruction fading](graphics.md#camera-obstruction-fading) uses the camera
+after this sweep. Models keep their original click masks and the player's mount follows the view exclusion
+in first person and with the self option of `/clickthrough`.
+
 ## Movement collision
 
 #### The pass and placement

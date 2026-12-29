@@ -29,7 +29,7 @@ M.schema = {
   {"general", "enabled", "Enable custom nameplates", "bool", false},
   {"general", "clickable", "Click plates to target", "bool", true},
   {"general", "through_walls", "Show plates through walls", "bool", false},
-  {"general", "max_distance", "Maximum distance", "number", 200, 20, 250},
+  {"general", "max_distance", "Maximum distance (except target)", "number", 200, 20, 250},
   {"general", "target_only", "Only the current target", "bool", false},
   {"general", "combat_only", "Only while in combat", "bool", false},
   {"general", "injured_only", "Hide full health (except target)", "bool", false},

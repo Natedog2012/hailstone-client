@@ -682,8 +682,9 @@ Open **EQ → UI Managers → Nameplate Manager** in Modern. **Design** edits a 
 style for NPCs, group members, other players, pets, mercenaries, corpses, and your own plate. Each type can be
 shown or hidden while it inherits the shared style. **Arrange** previews offsets and overlap separation against
 sample world anchors. Name rules are evaluated in order and match literal names.
-Under **Shared defaults → Visibility**, enable **Show plates through walls** and apply the draft to show custom
-plates through walls and closed doors.
+Under **Shared defaults → Visibility**, **Maximum distance** applies to all custom plates except your current
+target. Standard names also keep your target's name beyond their usual 250 units. Other visibility settings still
+apply. Enable **Show plates through walls** and apply the draft to show custom plates through walls and closed doors.
 Under **Shared defaults → Indicators**, use **Indicator scale** to size badges from 0.5 to 2.5 times their normal
 size. **Apply draft** saves the scale, including fractional values such as 1.25.
 
@@ -1198,6 +1199,14 @@ stack count and location of each temporary item. Bank and shared bank entries fr
 are marked **last seen**. The list refreshes only when inventory or bank data changes while the question
 is up. No Lua window or inventory poll runs during ordinary play.
 
+Choose **Graphics & Display → Camera Obstruction Fading** in Modern or **Camera** in Gamepad to change which
+models fade when they block your view. Your equipment and your character up close can fade by default.
+Mounts stay solid. The switches for group and raid members and for friendly pets and mercenaries start off.
+In first person, only those two switches affect which models can fade. The isometric camera keeps its
+own controls. **Minimum Opacity** sets how visible a fully faded model remains (5–80%, initially 15%). Switching
+fading off keeps these choices. Changes apply immediately and are saved per character. Settings Profiles lists
+them under **Graphics**. See [camera fading options](ui-api.md#camera-fading-options) for the keys.
+
 Modern's **Graphics & Display** and Gamepad's **Display** control [Streamer Mode](graphics.md#streamer-mode-vulkan-only).
 The main Vulkan client reports `streamer_supported` as 1. Only then are `streamer_mode`, `streamer_vitals`,
 `streamer_fps` and `streamer_resolution` available. The first two are switches. The last two use indices
@@ -1304,8 +1313,9 @@ Hailstone's own presentation options (not RoF2 rules), the player's and not a ch
 `accessibility.*`, a shared key: docs/layout.md). The defaults change nothing. `game/accessibility.h` holds them;
 the client puts them in force for the process (`game::set_accessibility`) and the UI layer when they load or change.
 Modern groups them under Options > Accessibility. General has Con Labels, Minimum Text Size and Screen Effects.
-Color Vision has the preset and its four independent cues. Gamepad keeps these under Options > Interface. The client's own ImGui
-screens read the same settings.
+Color Vision has the preset and its four independent cues. Cursor has Find My Cursor, Cursor Size, High-Contrast
+Outline and Cursor Hotkey. Options remembers the last tab and searches all three. Gamepad keeps these settings
+under Options > Interface. The client's own ImGui screens read the same settings.
 
 | Option (`hs.Option`) | Key | Values | What it does |
 | --- | --- | --- | --- |
@@ -1317,6 +1327,27 @@ screens read the same settings.
 | `con_labels` | `accessibility.con_labels` | 0 / 1 | The target's con color in words ("Red") beside its name: the host gives the target box (`A_TargetBoxStaticAnim*`) the name as its tooltip, which the packs' target windows read (`hs.ChildTooltip`); the ImGui target screen writes it too. Nameplates and extended targets also show the word. The extended target gauge tooltip supplies it without changing the name used for targeting. |
 | `min_text_size` | `accessibility.min_text_size` | 0 off, else 10..24 points at 100 % display scale | No UI text smaller than this (`ui/text_floor.h`). |
 | `screen_effects` | `accessibility.screen_effects` | 0..100 %, 100 default | Scales the lightning's flash (`WeatherLook::flash`), OP_CameraEffect's shake (`game::scaled_shake`) and drunkenness' field-of-view widening. |
+| `find_cursor` | `accessibility.find_cursor` | 0 off (default), 1 on | Draw a custom pointer and enable the locator hotkey. |
+| `cursor_size` | `accessibility.cursor_size` | 100..300 %, 150 default | Size relative to the display scale, while Find My Cursor is on. |
+| `cursor_outline` | `accessibility.cursor_outline` | 0 / 1, 1 default | Give the enabled pointer a yellow fill with dark and white edges. |
+| `cursor_hotkey` | `accessibility.cursor_hotkey` | KeyCombo integer, Ctrl+Shift+L by default | The physical key and modifiers for the locator, shared across all characters. |
+
+**Find My Cursor** is also available before login under Settings in Modern and More options in Gamepad.
+Turn it on and select **Change** beside **Cursor Hotkey** to record a new shortcut. Press a letter, digit,
+F1 through F12, Insert, Delete, Backspace or Pause, optionally with Ctrl, Alt or Shift. Alt+F4 is reserved.
+Escape cancels. **Reset** restores **Ctrl+Shift+L**. The hotkey takes priority over game bindings while
+enabled. Typing in a text field and editing other key bindings keep their usual input.
+
+Press the hotkey to draw rings around the pointer for 1.1 seconds. They follow the pointer and shrink
+toward the click position. Screen Effects controls how far they travel. At zero they stay in place and fade.
+The live foreground draws the pointer above the cached HUD, including the gamepad and accelerated mouse pointers.
+Mouse look hides it. Switching the feature off restores the usual pointer and remembers the size and outline.
+
+The built-in packs get the key label from `OptionChoices("cursor_hotkey")[1]` and reset it by setting
+`cursor_hotkey` to 0. The transient `cursor_hotkey_capture` option reads 0 when idle, 1 while waiting or 2
+after an unavailable key. The editing row sets it to 1 to start, 2 on each subsequent paint to keep listening
+and 0 to cancel. A hidden editor or loss of focus ends capture. Only trusted pack code may start a capture
+or change the binding through the settings API.
 
 **Enable Color Vision** starts off. While off, the Modern preset buttons change only the sample. **Original**
 and **Grayscale** affect only the preview. The four cue switches configure the chosen preset and stay inactive
@@ -2044,7 +2075,9 @@ Buttons above the filter pick the rows of one kind by their names' prefixes (`co
 Besides the average over every frame, the table gives "per run", the average in the frames the row had time, and "ran", how many of the 60 frames those were. A script that waits most frames has a low average, a small "ran" and its real cost in "per run". A click on a column's header sorts by it; the average, longest first, is the default.
 
 - On Vulkan with `display.parallel_record` (docs/graphics.md "Worker threads"), per-renderer laps are "... queued"
-  and time only setup and queuing. Recording is in "scene record (opaque)" and "scene record". Inline recording
+  and time only setup and queuing. Recording is in "scene record (opaque)", "scene record (zone)" (the wait when
+  queued work is flushed before the zone's and the decals' own steps) and "scene record"; the zone's depth pre-pass is "zone depth queued" (or
+  "zone depth draw" inline) and its light pass on the calling thread is "zone light record". Inline recording
   on Vulkan and Metal shows "... draw".
 - The table is rebuilt twice a second (`app::kSectionsRefresh`) and on a filter change, drawing only rows in view: rebuilding every frame cost the time it measured.
 - Sections nest: "Lua UI frame" holds every "Lua window ..." row.

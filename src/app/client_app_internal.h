@@ -173,6 +173,7 @@
 #include "render/ambient_probe.h"
 #include "render/atmosphere.h"
 #include "render/camera.h"
+#include "render/camera_fade.h"
 #include "render/cover_map.h"
 #include "render/fire_renderer.h"
 #include "render/flora_renderer.h"
@@ -250,6 +251,7 @@
 
 #include <bit>
 #include <lua.hpp>
+#include "ui/cursor_locator.h"
 #include "ui/imgui_layer.h"
 #include "ui/lua/window_replay.h"
 #include "core/web_url.h"
@@ -277,7 +279,6 @@ using Clock = std::chrono::steady_clock;
 
 // Movement itself is the original's (app/player_movement.h,
 // game/mechanics/movement.h); app/zone_move_world.h is the collision probes around it.
-constexpr float kNameplateRange = 250.0f;
 constexpr float kMaxCameraDistance = 60.0f;
 // Hailstone: the Graphics options' Max Camera Zoom (display.max_camera_distance) has the NMS /fov's range.
 constexpr int kMinCameraZoomSetting = 10;
@@ -3337,6 +3338,8 @@ private:
     // Hailstone: colour vision, con labels, minimum text size and screen effects (game/accessibility.h), also put in
     // force for the process (game::set_accessibility) and the UI layer (ui::ImGuiLayer::set_min_text_size).
     game::Accessibility accessibility_;
+    ui::CursorHotkey cursor_hotkey_;
+    bool cursor_pulse_ = false;
     void apply_accessibility();
     game::ChatSpeech chat_speech_;
     mutable platform::ChatSpeech speech_output_; // the voice picker starts discovery on its first read
@@ -3645,6 +3648,10 @@ private:
     Clock::time_point last_mouse_look_{}; // the last mouse look's time (the chase camera's height rate)
     // The Options window's Max Camera Zoom sets it (10..150, saved); the NMS patch's /fov too (not saved).
     float max_camera_distance_ = kMaxCameraDistance;
+    render::CameraFadeSettings camera_fade_settings_;
+    render::CameraFadeState camera_fade_state_;
+    glm::vec3 camera_focus_eye_{};
+    render::CameraFadeView update_camera_fade(bool in_game, float dt);
     render::FlyCamera camera_;
     std::optional<game::WorldState> pre_game_world_; // the model player's world (one spawn, kModelPlayerId)
     bool pre_game_loaded_ = false;                   // the select scene is the loaded zone

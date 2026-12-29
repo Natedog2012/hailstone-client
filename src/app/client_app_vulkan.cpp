@@ -103,6 +103,7 @@ void ClientApp::record_scene(const SceneFrame& input, render::FrameInfo& target,
                     actor_renderer_->set_camera_view(camera_.view());
                     update_head_look(in_game && !pre_game, dt);
                     actor_renderer_->set_head_look(head_look_targets(in_game && !pre_game));
+                    actor_renderer_->set_camera_fade(update_camera_fade(in_game && !pre_game, dt));
                     std::optional<render::ActorRenderer::SpawnPreview> housing_preview;
                     if (!pre_game && conn_ && conn_->placement().active()) {
                         const auto& placement = conn_->placement();
@@ -463,6 +464,14 @@ void ClientApp::record_scene(const SceneFrame& input, render::FrameInfo& target,
         const auto scene_pass = [&](const render::FrameInfo& fr, const char* name) {
             if (!rec.active()) vk_.gpu_pass(fr, name);
         };
+        // Flushing records the queued jobs on the workers and waits for them. Close the running section under its
+        // own name first, flush, and charge the wait to `waiting`. Inline there are no queued jobs to wait for.
+        const auto flush_scene = [&](const char* running, const char* waiting) {
+            if (!rec.active()) return;
+            if (running) lap.mark(running);
+            rec.flush(*f);
+            lap.mark(waiting);
+        };
         const auto draw_background = [&] {
             const char* const section = rec.active() ? "sky queued" : "sky";
             lap.begin(section);
@@ -493,10 +502,14 @@ void ClientApp::record_scene(const SceneFrame& input, render::FrameInfo& target,
                                !world_decals && !silhouette;
         const auto draw_zone_colour = [&] {
             // The zone's light first where it has a pass of its own (display.zone_light): it splits the scene's
-            // rendering, so what is queued is recorded first, and the pre-pass has run.
+            // rendering, so what is queued is recorded first, and the pre-pass has run. The wait for that recording
+            // is "scene record (zone)", the light work on this thread "zone light record", and the setup that follows
+            // "zone queued" (or "zone draw" inline).
             if (zone_renderer_ && zone_renderer_->light_pass_ready(vp)) {
-                rec.flush(*f);
+                flush_scene(nullptr, "scene record (zone)");
+                lap.begin("zone light record");
                 zone_renderer_->draw_light(*f, vp, camera_.position, lit, t);
+                lap.mark("zone light record");
             }
             if (rec.active()) lap.begin("zone queued"); // (drawn at once, it has the renderer's own "zone draw")
             scene_pass(*f, "zone");
@@ -513,6 +526,8 @@ void ClientApp::record_scene(const SceneFrame& input, render::FrameInfo& target,
         const render::SceneLighting* particle_lighting = modern ? &frame_lighting_ : nullptr;
         const auto depth = [&] {
             if (zone_renderer_) {
+                const char* const section = rec.active() ? "zone depth queued" : "zone depth draw";
+                if (rec.active()) lap.begin(section);
                 scene_pass(*f, "zone depth prepass");
                 if (prepass)
                     rec.add(*f, zone_renderer_.get(), [&](const render::FrameInfo& fr) {
@@ -520,7 +535,8 @@ void ClientApp::record_scene(const SceneFrame& input, render::FrameInfo& target,
                     });
                 scene_mark(*f, "zone depth prepass");
                 if (prepass && zone_renderer_->gpu_visibility()) {
-                    rec.flush(*f);
+                    flush_scene(section, "scene record (zone)");
+                    if (rec.active()) lap.begin(section);
                     zone_renderer_->cull_opaque(*f);
                     // Before anything else reads the depth. Queued: the resumed rendering may hold only secondary
                     // buffers.
@@ -536,18 +552,21 @@ void ClientApp::record_scene(const SceneFrame& input, render::FrameInfo& target,
                     // The characters the zone hides are not drawn while the view stands still (render/depth_tiles.h).
                     if (prepass && zone_renderer_->wants_depth_tiles(*f, vp, camera_.position,
                                                                      actor_renderer_->scene_draws())) {
-                        rec.flush(*f);
+                        flush_scene(section, "scene record (zone)");
+                        if (rec.active()) lap.begin(section);
                         zone_renderer_->capture_depth_tiles(*f, vp);
                     }
                     actor_renderer_->set_zone_depth(zone_renderer_->still_depth());
                 }
                 if (clouds_after_depth && sky_renderer_->clouds_waiting()) {
-                    rec.flush(*f);
+                    flush_scene(section, "scene record (zone)");
+                    if (rec.active()) lap.begin(section);
                     vk_.after_zone_depth(*f, [&](VkDescriptorImageInfo scene_depth) {
                         if (f->split_stats) f->split_stats->mark(render::SceneSplits::Clouds);
                         sky_renderer_->march_clouds(*f, scene_depth);
                     });
                 }
+                lap.mark(section);
             }
         };
         const auto objects_and_decals = [&] {
@@ -565,7 +584,7 @@ void ClientApp::record_scene(const SceneFrame& input, render::FrameInfo& target,
             world_triangles = in_game && record_world_geometry(vp);
             // Copy opaque world depth before characters or particles can become decal receivers.
             if (world_decals || rings) {
-                rec.flush(*f);
+                flush_scene(section, "scene record (zone)");
                 const bool copied = vk_.begin_depth_projectors(*f);
                 if (copied && f->split_stats) {
                     if (rings) f->split_stats->mark(render::SceneSplits::Ring);

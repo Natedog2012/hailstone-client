@@ -1138,6 +1138,7 @@ void ClientApp::place_camera(float dt, std::optional<float> body_yaw) {
     camera_.pitch = std::clamp(pitch_ - behind * step_pitch_ + orbit_pitch, -1.5f, 1.5f);
     const glm::vec3 eye = eye_position(camera_type_ == game::kCameraFirstPerson) -
                           (seated ? glm::vec3(0.0f) : behind * step_move_);
+    camera_focus_eye_ = eye;
     camera_.position = first_person_sit_position(dt).value_or(eye);
     if (iso()) {
         update_iso_camera(feet_ - behind * step_move_, dt);

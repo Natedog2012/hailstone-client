@@ -2349,6 +2349,18 @@ Hailstone (not in the original): an actor none of whose particles could show emi
 The Actor Particle Density setting changes running emitters' counts in place, keeping their particles. Off stops them
 until turned on again, when they are made afresh.
 
+#### Particles: the floor
+
+Hailstone (not in the original: its particle step has no floor test): a particle of an actor emitter or a WLD cloud
+whose definition falls (`gravity > 0`) vanishes when its drawn lower edge passes the floor below its point, instead of
+sinking through it (`game::ParticleSystem`, `app::ActorEmitters::floor_at`). Spell particles, and anything without a
+floor, keep falling as before. Only a particle moving down is stopped: one born below the floor keeps falling, and
+one rising through it is not stopped. The floor is the zone collision's `floor_below`, which ignores passable and transparent
+triangles (water, glass, effects); lifts and boats are not part of it. A particle keeps the floor it was born over,
+unless its emitter follows its attachment and then it follows the floor of the moment. The floor is asked at most once
+per visible emitter with falling particles each frame, on the main thread, and the answer is cached per attachment
+until its point moves more than a unit across or half a unit up or down.
+
 #### Particles: spell stages and range
 
 A spell's stages play for every caster, players and NPCs alike: the cast stage on OP_BeginCast, the impact stage when
@@ -2888,6 +2900,9 @@ zone. Tiles grow in every direction so turning the camera can reveal them immedi
 patch, the renderer tests its bounds against the view. The bounds allow for the ground slope, the spread of the
 roots, the widest blades and their full bend in the wind or under a foot. Patches entirely outside the view use
 no draw instances.
+
+A grown tile whose lawn can draw nothing in view is skipped in one step on the CPU (`render::lawn_tile_bounds`); with
+the performance window open, every patch is still tested so its off-screen counts stay complete.
 
 A damaged mesh is bounded:
 
@@ -5904,6 +5919,35 @@ the 30 that have trees). A tree comes out the same on every build (its seed is i
 
 Seen in the zone viewer, not in a live session. Open: leaves thin out in the smaller mips of a cut-out.
 
+## Camera obstruction fading
+
+In Modern, open Options > Graphics & Display > Camera Obstruction Fading. In Gamepad, open Options > Camera.
+These are Hailstone presentation settings. In third person the view fades the player's own body when the
+camera gets too close, and separate pieces of equipment when they get between the camera
+and the player's head or upper body. A sword, shield or separately attached helmet can fade on its own.
+Armour built into the character mesh stays with the body. First person already hides the view actor.
+It checks a short distance ahead for opted-in allies and companions. Isometric, character previews and
+remote views keep their own visibility rules.
+
+| Setting in hailstone.ini | Default | What it changes |
+|---|---|---|
+| `camera.fade_enabled` | on | Enable camera obstruction fading |
+| `camera.fade_equipment` | on | Separate primary, secondary and head attachments, including their effects |
+| `camera.fade_self` | on | Your body and what it wears when the camera is close |
+| `camera.fade_allies` | off | Players on your group or raid roster |
+| `camera.fade_pets` | off | Your pets, group or raid members' pets and identified allied mercenaries |
+| `camera.fade_minimum` | 15 | Minimum opacity in percent (5 to 80). Your body keeps 5 points more, allies and pets 10 more. |
+
+Mounts and the current target stay solid. Unidentified NPCs, duel opponents and PvP players stay solid too. The two
+optional ally settings do nothing under PvP server rules or while you are flagged for PvP. A faded ally
+can still take a click. The camera never changes targeting, line of sight, spell visibility or collision.
+
+`app::camera_obstruction` uses the final camera after collision and the last drawn poses. It clips narrow
+segments against oriented body bounds and the rest boxes of attachments in the moving bones' frames.
+The bounds approximate a silhouette, so gaps between limbs and an item's own animation can differ from
+the test. No mesh is skinned for camera rays. Fading takes 0.15 seconds and returning takes 0.30 seconds.
+The renderer applies the opacity to the main view, leaving the seat pose, shadow and reflection intact.
+
 ## The isometric camera's cut
 
 In the isometric camera (`docs/isometric.md`), `zone.frag`, `object.frag` and `flora.frag` drop the pixels of what
@@ -5993,6 +6037,10 @@ bubbles cast longest ago first, so in a crowd each keeps its turn while the came
 
 #### Name plates: position
 
+Standard names appear within 250 units of the camera. The Nameplate Manager can set a shorter range for custom
+plates. Your current target's plate ignores both distances while its head is on screen. The usual visibility and
+occlusion rules still apply.
+
 The plate's bottom edge sits 1.5 units above the model's top. A larger name or more lines grow upward.
 The top normally comes from the rest pose. For classic models whose entire body stands above that pose,
 such as Drixies, the client uses the top of the first standing frame (`P01`, falling back to `O01`).
@@ -6016,7 +6064,7 @@ Set the text style in Modern under **EQ → UI Managers → Nameplate Manager �
 | `plate_font_size` | `display.plate_font_size` | 15 | Points at 100 % UI scale, 8 to 48. |
 | `plate_font_bold` | `display.plate_font_bold` | 0 | The face's bold file; a face with none is struck twice, a pixel apart. |
 | `plate_edge` | `display.plate_edge` | 0 | 0 drop shadow one pixel down and right, 1 dark outline all round, 2 none. |
-| `plate_far_scale` | `display.plate_far_scale` | 100 | A name's size at the plates' range (250 units), in %, 25 to 100. |
+| `plate_far_scale` | `display.plate_far_scale` | 100 | A name's size at 250 units and beyond, in %, 25 to 100. |
 | `plate_tag_scale` | `display.plate_tag_scale` | 100 | The lines under the name (a guild, an NPC's owner line) in % of the name's size, 50 to 100. |
 | `plate_full_names` | `display.plate_full_names` | 0 | Widen built-in custom nameplates to display the complete name and its guild or owner line. |
 

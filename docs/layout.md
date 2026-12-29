@@ -380,7 +380,7 @@ Some keys stay in `hailstone.ini` whoever plays (`Config::is_shared_key`):
   `ui.skip_unchanged_refreshes`;
 - the Font Size: `ui.font_size`, the text's size as a percent (100 when 0 or absent, held to 75 to 200), applied at once
   (docs/dev-ui.md "Font size");
-- the player's accessibility options: `accessibility.*` (color vision, chat and ring colors, patterns, symbols, con labels, minimum text size, screen effects;
+- the player's accessibility options: `accessibility.*` (color vision, chat and ring colors, patterns, symbols, con labels, minimum text size, screen effects, Find My Cursor and its hotkey;
   docs/dev-ui.md "Accessibility"). Chat speech uses `accessibility.speech_*` for the off-by-default switch,
   voice, rate, volume, announcements, repeat suppression and active preset. `accessibility.speech.4.*` holds
   the custom rules. Up to eight named presets, including player and channel names, use

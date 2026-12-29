@@ -6,6 +6,10 @@
 - Vulkan on Windows: grass no longer leaves a bare circle round you, as wide as Close Grass Distance (seen on an AMD Radeon RX 7900 XT).
 - `/debug_framedump` works with Vulkan too: it writes the frame's passes, and what each distance step of the grass was given and drew, to `debug/framedump-<time>/frame.txt`.
 - Fireflies gather in small groups over the grass on clear nights, and in swamps, on Luclin and in some darker woods will-o-wisps drift there instead (modern lighting). The nearest groups light the ground faintly. **Fireflies and Wisps** in Options sets how many groups there are and how many are in each; 0% is none.
+- Particles that fall from characters, held items and WLD clouds now vanish at the floor instead of sinking through it.
+- **Find My Cursor** lets you enlarge the pointer, add a high-contrast outline and press a hotkey to find it. It starts off. Turn it on and change the default Ctrl+Shift+L shortcut in Settings at login or Options > Accessibility > Cursor in game (Gamepad uses More options and Options > Interface).
+- Camera Obstruction Fading clears your view when the camera backs into your character, weapon, shield or attached helmet. You can also fade group and raid members and their companions. Mounts stay fully visible. Find it in Options under Graphics & Display or Gamepad's Camera. Clicks now pass through your mount in first person or when self click-through is on.
+- Your target's nameplate stays visible at any distance while its head is on screen. This works with both standard names and custom nameplates.
 - Windows: starting many clients at once after installing or updating a plugin no longer leaves some of them without it ("cannot write ..."). One client now writes the shared copy in `cache/plugins` and the others use it.
 - Turn on **Breadcrumb trail** in the map window to see your last 30 seconds of travel as fading blue dots on the map and minimap. It starts off for each character.
 - An add-on can ask for a line in `InGame.cfg`, such as `/mono e3`, once you install it. Hailstone shows the line and asks where to add it: for every character, the picked server or one character, or not at all. It adds nothing that is there already. **Add to InGame.cfg...** in My add-ons asks again later, and Remove offers to take the line out. Add-on authors: the manifest's `ingame` record (`make_addon.py --ingame`).
@@ -303,6 +307,9 @@
 - The game uses less main memory: the plants' ground, the list of game files and the character files' name tables are stored once instead of several times, and on Linux, memory left free by a zone load goes back to the system. Measured on Linux: 0.3 GB less in the Bazaar and 0.5 GB less in Jaggedpine Forest.
 - Vulkan: the game uses about 0.6 GB less video memory at 4K. Shadow maps take 16 bits instead of 32 where the GPU can filter them, less memory is reserved and left unused, particle buffers grow when they are needed, and the colour copy for water is made only in zones with water.
 - Vulkan: classic lighting reads the ground's detail layers in the ground's own shader, as modern lighting does, instead of drawing them as shapes of their own. The picture stays the same.
+- Grass on a tile wholly outside the view is skipped in one step, cutting the CPU time that grass off screen takes.
+- Outdoors, the trees on the land past a zone's edge are skipped in groups when out of view, taking less processor time.
+- The zone viewer takes `--fov DEG`, its field of view across in degrees (45 to 120), as the client's Field of View option.
 
 ## 0.7.8-beta (2026-12-19)
 - On supporting servers, the Modern Server Management window can submit a quest text change or NPC rename for web review.
