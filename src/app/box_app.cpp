@@ -79,7 +79,9 @@
 #include "platform/process.h"
 #include "plugin/policy.h"
 #include "ui/lua/lua_host.h"
+#include "plugin/ui_bridge.h"
 #include "ui/remote_frame.h"
+#include "ui/ui_packs.h"
 #include "ui/settings_revision.h"
 #include "ui/texture_ids.h"
 #include "ui/ui_textures.h"
@@ -117,7 +119,8 @@ const char* box_usage() {
            "  --no-enter         stop at character select\n"
            "  --game-dir D       the asset folder (default: EQ_GAME_DIR, else the client's saved one)\n"
            "  --classic-dir D    the classic folder beside it\n"
-           "  --box-child        started by a box set\n";
+           "  --box-child        started by a box set\n"
+           "  --console          open a console window for log output\n";
 }
 
 BoxOptions parse_box_args(std::span<const std::string_view> args) {
@@ -141,6 +144,7 @@ BoxOptions parse_box_args(std::span<const std::string_view> args) {
         else if (is_arg(a, "--classic-dir")) value(o.classic_dir);
         else if (is_arg(a, "--no-enter")) o.no_enter = true;
         else if (is_arg(a, "--box-child")) o.box_child = true;
+        else if (is_arg(a, "--console")) o.console = true;
         // A box window's own: nothing to show, so the box takes them and does nothing with them, and BoxLauncher
         // can start either with the same arguments.
         else if (is_arg(a, "--minimized")) {}
@@ -1074,6 +1078,9 @@ void BoxLogin::set_ui(std::optional<BoxUi> ui) {
     lua_ui_.reset(); // its settings saved
     ui_setup_ = std::move(ui);
     layout_for_.clear();
+    plugin_ui_pack_.clear();
+    plugin_ui_sources_.clear();
+    plugin_ui_rescan_ = {};
     if (!ui_setup_) {
         ui::clear_ui_fonts();
         return;
@@ -1117,7 +1124,54 @@ void BoxLogin::set_ui(std::optional<BoxUi> ui) {
     textures_->set_all_art(u.game_art);
     ui_api_->reload_game_files(); // (as the window's on a new pack)
     ui_api_->reset_bags();
+    sync_plugin_windows();
     log::info("box: user interface {} for the display", u.pack_id);
+}
+
+void BoxLogin::sync_plugin_windows() {
+    if (!lua_ui_ || !ui_setup_) return;
+    plugin::UiBridge* bridge = automation_ ? &automation_->plugin_ui() : nullptr;
+    ui_host_.plugin_ui = bridge;
+    const BoxUi& u = *ui_setup_;
+    const auto now = std::chrono::steady_clock::now();
+    if (plugin_ui_resolving_.valid() &&
+        plugin_ui_resolving_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+        auto resolved = plugin_ui_resolving_.get();
+        const bool current = plugin_ui_resolving_pack_ == u.pack_id &&
+                             (bridge ? bridge->folders() == plugin_ui_resolving_sources_
+                                     : plugin_ui_resolving_sources_.empty());
+        if (current) {
+            std::vector<ui::lua::LuaUi::Folder> folders;
+            folders.reserve(resolved.size());
+            for (auto& [name, path] : resolved) folders.push_back({std::move(name), std::move(path)});
+            lua_ui_->set_folders(std::move(folders));
+        }
+    }
+    const bool same_sources = bridge ? bridge->folders() == plugin_ui_sources_ : plugin_ui_sources_.empty();
+    if (plugin_ui_pack_ == u.pack_id && same_sources && now < plugin_ui_rescan_) return;
+    if (plugin_ui_resolving_.valid()) return;
+    plugin_ui_pack_ = u.pack_id;
+    plugin_ui_sources_ = bridge ? bridge->folders() : decltype(plugin_ui_sources_){};
+    plugin_ui_rescan_ = now + std::chrono::seconds(1);
+    if (!bridge || plugin_ui_sources_.empty()) {
+        lua_ui_->set_folders({});
+        return;
+    }
+    ui::UiPack pack;
+    pack.id = u.pack_id;
+    pack.dir = u.pack_dir;
+    pack.base_dirs = u.base_dirs;
+    pack.base_ids = u.base_ids;
+    plugin_ui_resolving_pack_ = u.pack_id;
+    plugin_ui_resolving_sources_ = plugin_ui_sources_;
+    plugin_ui_resolving_ = core::file_writer().read([sources = plugin_ui_sources_, pack = std::move(pack)] {
+        std::vector<std::pair<std::string, std::filesystem::path>> folders;
+        for (const auto& [name, folder] : sources) {
+            auto path = ui::plugin_ui_folder(folder, pack);
+            if (!path.empty()) folders.emplace_back(name, std::move(path));
+        }
+        return folders;
+    });
 }
 
 void BoxLogin::load_ui_layout() {
@@ -1188,6 +1242,7 @@ void BoxLogin::frame_ui() {
     last_ui_frame_ = now;
     const int keyboard_request = GImGui->WantCaptureKeyboardNextFrame; // (NewFrame applies it, then clears it)
     ImGui::NewFrame();
+    sync_plugin_windows();
     ui_api_->begin_frame(true);
     lua_ui_->frame(true);
     // The scripts' and plugins' own ImGui windows (mq.imgui, OnUpdateImGui: E3's), as the window draws them after its

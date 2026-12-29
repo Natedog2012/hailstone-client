@@ -288,6 +288,15 @@ void use_own_console_for_output() {
 #endif
 }
 
+void open_own_console() {
+#if defined(_WIN32)
+    if (!GetConsoleWindow()) {
+        if (!AllocConsole()) return;
+    }
+    use_own_console_for_output();
+#endif
+}
+
 void set_console_title(std::string_view title) {
 #if defined(_WIN32)
     if (!GetConsoleWindow()) return;

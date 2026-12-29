@@ -545,6 +545,7 @@ void emit_box_sets(Out& o, const ui::LoginView& v) {
         o.boolean("launcher", s.launcher);
         o.integer("backgroundFps", s.background_fps);
         o.boolean("relaunch", s.relaunch);
+        o.boolean("showConsole", s.show_console);
         o.table();
         for (std::size_t j = 0; j < s.entries.size(); ++j) {
             const BoxEntry& e = s.entries[j];
@@ -1045,6 +1046,7 @@ bool box_do(lua_State* L, ui::LoginView& v, std::string_view what, std::optional
             set->max_loading = std::clamp(static_cast<int>(luaL_checkinteger(L, 3)), 1, kBoxMaxLoading);
         else if (key == "launcher") set->launcher = lua_toboolean(L, 3) != 0;
         else if (key == "relaunch") set->relaunch = lua_toboolean(L, 3) != 0;
+        else if (key == "showConsole") set->show_console = lua_toboolean(L, 3) != 0;
         else if (key == "backgroundFps")
             set->background_fps = std::clamp(static_cast<int>(luaL_checkinteger(L, 3)), -1, 1000);
         else return false;

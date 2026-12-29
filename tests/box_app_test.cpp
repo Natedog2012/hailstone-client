@@ -1088,6 +1088,13 @@ TEST_CASE("box: it takes the command line a box set starts a headless entry with
     CHECK(o.box_child);
     CHECK(o.game_dir == "/eq");
     CHECK(o.classic_dir == "/classic");
+    CHECK_FALSE(o.console);
+
+    BoxSet with_console = set;
+    with_console.show_console = true;
+    const auto con_args = app::box_start_args(e, with_console, a);
+    const std::vector<std::string_view> con_rest(con_args.begin() + 1, con_args.end());
+    CHECK(app::parse_box_args(con_rest).console);
 }
 
 TEST_CASE("box: its loop passes box.fps times a second, 144 unset, never fewer than 30") {
@@ -2701,18 +2708,16 @@ TEST_CASE("box: the display draws the shown box's windows: its UI told, frames a
         ImGui::NewFrame();
         ImDrawList& list = *ImGui::GetBackgroundDrawList();
         const int vertices_before = list.VtxBuffer.Size;
-        draw.draw(list, remote, nullptr);
-        // Without game files the font's texture is all there is, but for the pack's own pictures named by their
-        // content (the inventory's plate and class banner): the display never loads those for a box
-        // (ui::UiTextures::resolve, "c:"), so they alone are left out.
-        std::size_t indices = 0, content_pictures = 0;
+        ui::TextureNames names;
+        ui::UiTextures pictures(rig.game, names);
+        draw.draw(list, remote, &pictures);
+        // Without game files the font's texture is all there is; the pack's own pictures named by their content
+        // (the inventory's plate and class banner) are now sent as "u:" so the display resolves them through
+        // interface_file() rather than leaving them out.
+        std::size_t indices = 0;
         for (const auto& g : remote.last()->groups)
-            for (const auto& d : g.draws) {
-                const std::string* name = remote.name(d.texture);
-                if (d.index_count && name && name->starts_with("c:")) ++content_pictures;
-                else indices += d.index_count;
-            }
-        CHECK(draw.draws_left_out() == content_pictures);
+            for (const auto& d : g.draws) indices += d.index_count;
+        CHECK(draw.draws_left_out() == 0);
         CHECK(list.VtxBuffer.Size > vertices_before);
         CHECK(static_cast<std::size_t>(list.IdxBuffer.Size) >= indices);
         ImGui::Render();

@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <future>
 #include <memory>
 #include <array>
 #include <optional>
@@ -82,6 +83,7 @@ struct BoxOptions {
     std::string world;     // --world: play this world (a name or login-server id) instead of the account's
     bool no_enter = false; // --no-enter: stop at character select
     bool box_child = false; // --box-child: started by a box set (no updater; the same files either way)
+    bool console = false;   // --console: open a console window for log output on Windows
     bool help = false;
     std::string error; // empty: parsed
 };
@@ -292,6 +294,8 @@ public:
     // (request_ui_frame) while it is attached; between those it runs no frame. Kept across attaches and connections;
     // made again when the setup changes. Needs the automation (the UiApi); without it nothing is made.
     void set_ui(std::optional<BoxUi> ui);
+    // Syncs loaded plugins' Lua UI folders (ui/<pack>) into lua_ui_ so add-on windows draw in boxes.
+    void sync_plugin_windows();
     const std::optional<BoxUi>& ui() const { return ui_setup_; }
     void request_ui_frame() { ui_frame_wanted_ = true; }
     ui::lua::LuaUi* lua_ui() { return lua_ui_.get(); }
@@ -403,6 +407,12 @@ private:
     BoxDisplayOptions display_options_; // the display's options its windows read (app/box_options.h)
     bool drop_confirm_ = false;          // the ground drop's question up (UiHost::drop_confirm)
     std::unique_ptr<ui::lua::LuaUi> lua_ui_; // (after ui_api_: its hs functions call it)
+    std::string plugin_ui_pack_;
+    std::vector<std::pair<std::string, std::filesystem::path>> plugin_ui_sources_;
+    std::chrono::steady_clock::time_point plugin_ui_rescan_{};
+    std::string plugin_ui_resolving_pack_;
+    std::vector<std::pair<std::string, std::filesystem::path>> plugin_ui_resolving_sources_;
+    std::future<std::vector<std::pair<std::string, std::filesystem::path>>> plugin_ui_resolving_;
     bool ui_frame_wanted_ = false;
     std::uint64_t ui_frames_ = 0;
     std::chrono::steady_clock::time_point last_ui_frame_{};
