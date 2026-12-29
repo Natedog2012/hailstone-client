@@ -470,7 +470,8 @@ void ClientApp::draw_nameplates(const render::FrameInfo& frame, const glm::mat4&
         // Hailstone: the plate's bottom edge at the head, so a larger name (or more lines) grows upward, off the head.
         if (!p.canvas) p.pos.y -= size.y;
         const auto bounds = plate_layer_->bounds_of(p, size); // measured once a plate (the hit bounds below reuse it)
-        plate_boxes_.push_back({bounds.x, bounds.y, bounds.z, bounds.w, p.depth, p.target});
+        plate_boxes_.push_back({bounds.x, bounds.y, bounds.z, bounds.w, p.depth, p.target,
+                                !native_nameplates_.faded_out(plates_[i].id, plates_[i].incarnation)});
         plate_box_entries_.push_back(i);
     }
     game::plate_draw_order(plate_boxes_, plate_order_);

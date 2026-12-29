@@ -190,7 +190,11 @@ TEST_CASE("standard nameplates fade without a custom layout and wake on visible 
         return plate.alpha;
     };
     CHECK(draw(0) == 0.5f);
+    CHECK_FALSE(fixture.renderer.faded_out(7, 1));
     CHECK(draw(150) == 0);
+    CHECK(fixture.renderer.faded_out(7, 1)); // so it dims no name behind it
+    CHECK_FALSE(fixture.renderer.faded_out(7, 2)); // another spawn with its id
+    CHECK_FALSE(fixture.renderer.faded_out(8, 1));
     box.x0 += 10;
     plate.scale = 0.6f;
     fixture.renderer.begin_fades(200, input, false); // off screen

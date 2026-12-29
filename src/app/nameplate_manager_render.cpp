@@ -186,6 +186,14 @@ void Renderer::begin_fades(double now_ms, const FadeInput& input, bool combat)
     fade_settings_.emplace(*input.settings, combat || input.auto_attack, input.target, input.pet);
 }
 
+bool Renderer::faded_out(std::uint32_t id, std::uint64_t incarnation) const
+{
+    const auto it = fades_.find(id);
+    // (0.05: the client's test for a plate the mouse can still pick)
+    return it != fades_.end() && it->second.incarnation == incarnation && it->second.seen_ms == fade_time_ms_ &&
+           it->second.alpha <= 0.05f;
+}
+
 void Renderer::apply_fade(NameplateText& plate, const game::PlateBox& box, std::uint32_t id,
                           std::uint64_t incarnation, const game::NameplateCanvasCandidate* managed)
 {
@@ -211,7 +219,8 @@ void Renderer::apply_fade(NameplateText& plate, const game::PlateBox& box, std::
         content.target = plate.target;
     }
     const bool over = mouse_x_ >= box.x0 && mouse_x_ < box.x1 && mouse_y_ >= box.y0 && mouse_y_ < box.y1;
-    plate.alpha *= state.fade.step(*fade_settings_, fade_time_ms_, over, content);
+    state.alpha = state.fade.step(*fade_settings_, fade_time_ms_, over, content);
+    plate.alpha *= state.alpha;
 }
 
 void Renderer::reset()

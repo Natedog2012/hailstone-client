@@ -1299,6 +1299,7 @@ HotButtonInfo hot_button_info(UiHost& host, const game::HotButton& b, std::strin
                b.slot < game::kSocialPages * game::kSocialButtons) {
         const game::Social& s = host.hot_buttons->social(b.slot);
         info.color = social_text_color(s.color);
+        info.social_slot = b.slot;
         if (s.is_lua() && host.scripts) {
             ui::lua::paint::note(ui::lua::paint::kVolatile, "Lua social face"); // (its script's, any time)
             info.lua = true;

@@ -161,6 +161,10 @@ local function readBar(index)
   if not authored.fadeMode and result.fade then
     result.fadeMode = "Custom"
     if not authored.fadeChange then result.fadeChange = false end
+    -- Without an idle opacity of its own such a bar faded to the Display setting's share of its own opacity.
+    if not authored.fadeOpacity then
+      result.fadeOpacity = math.floor(result.fadeOpacity * result.opacity / 100 + 0.5)
+    end
   end
   result.fade = result.fadeMode == "Custom"
   if not authored.rows then result.rows = math.ceil(result.count / math.max(1, legacy.columns or SLOT_COUNT)) end

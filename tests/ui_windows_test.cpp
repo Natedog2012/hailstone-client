@@ -7032,6 +7032,11 @@ TEST_CASE("Hotbar Manager HUD: content changes wake only the affected bar and ig
             local v = info(w, id, ...)
             if id == "HB_Button1" then
                 alpha[w] = ui.GetStyleAlpha()
+                if w == "HotButtonWnd" then
+                    local x, y = ui.GetWindowPos()
+                    local width, height = ui.GetWindowSize()
+                    bar1 = { x + width / 2, y + height / 2 }
+                end
                 v.stackCount = ui.GetFrameCount()
                 v.checked = v.stackCount < 32
                 if v.checked then
@@ -7051,6 +7056,35 @@ TEST_CASE("Hotbar Manager HUD: content changes wake only the affected bar and ig
     CHECK(r.run("return alpha.HotButtonWnd == 1") == "true");
     r.frames(20);
     CHECK(r.run("return alpha.HotButtonWnd < .002") == "true");
+    // One Lua social in another's place: the same look, another script.
+    for (int social = 0; social < 2; ++social) store.social(social).lua = game::LuaSocial{"mq.cmd('/sit')", ""};
+    store.current(0, 1) = {game::HotButtonType::Social, 0, -1, -1, "0000000000000000", 0, "Lua"};
+    r.frames(60);
+    CHECK(r.run("return alpha.HotButtonWnd < .002") == "true");
+    store.current(0, 1).slot = 1;
+    r.frames(10);
+    CHECK(r.run("return alpha.HotButtonWnd == 1 and alpha.HotButtonWnd2 < .002") == "true");
+    // Out of sight and not woken by the mouse, it leaves the mouse to the world.
+    r.frames(40);
+    CHECK(r.run("return alpha.HotButtonWnd < .002") == "true");
+    const auto over_bar = [&] {
+        REQUIRE(r.run("return bar1 ~= nil") == "true");
+        lua_State* L = r.lua->state();
+        REQUIRE(luaL_dostring(L, "return bar1[1], bar1[2]") == LUA_OK);
+        ImGui::GetIO().AddMousePosEvent(static_cast<float>(lua_tonumber(L, -2)), static_cast<float>(lua_tonumber(L, -1)));
+        lua_pop(L, 2);
+        r.frames(3);
+        const bool over = ImGui::GetCurrentContext()->HoveredWindow != nullptr;
+        ImGui::GetIO().AddMousePosEvent(-100, -100);
+        r.frames(2);
+        return over;
+    };
+    CHECK_FALSE(over_bar());
+    REQUIRE(r.lua->set_setting("hud.hotbar.global.fadeHover", "1"));
+    r.frames(2);
+    CHECK(over_bar());
+    REQUIRE(r.lua->set_setting("hud.hotbar.global.fadeHover", "0"));
+    r.frames(60);
     store.at(0, 1, 0) = store.current(0, 0);
     store.at(0, 1, 1) = store.current(0, 1);
     store.set_page(0, 1); // identical visible assignments, different page
@@ -7080,6 +7114,10 @@ TEST_CASE("Hotbar Manager HUD: bar overrides and legacy fades survive changes to
     REQUIRE(r.lua->set_setting("hud.hotbar.3.fadeMode", "Off"));
     REQUIRE(r.lua->set_setting("hud.fades.HotButtonWnd3", "1"));
     REQUIRE(r.lua->set_setting("hud.fades.HotButtonWnd4", "1"));
+    // From before the manager's own idle opacity: half of the bar's own half opacity.
+    r.t.api->show("HotButtonWnd5", true);
+    REQUIRE(r.lua->set_setting("hud.hotbar.5.fade", "1"));
+    REQUIRE(r.lua->set_setting("hud.hotbar.5.opacity", "50"));
     ImGui::GetIO().AddMousePosEvent(-100, -100);
     r.frames(2);
     REQUIRE(r.run(R"lua(
@@ -7091,6 +7129,7 @@ TEST_CASE("Hotbar Manager HUD: bar overrides and legacy fades survive changes to
         function checkFades(first, second)
             return math.abs(alpha.HotButtonWnd - first) < .01 and math.abs(alpha.HotButtonWnd2 - second) < .01
               and alpha.HotButtonWnd3 == 1 and math.abs(alpha.HotButtonWnd4 - .5) < .01
+              and math.abs(alpha.HotButtonWnd5 - .25) < .01
         end
         return true
     )lua") == "true");

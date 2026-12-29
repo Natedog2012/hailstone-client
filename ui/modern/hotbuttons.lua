@@ -368,9 +368,9 @@ local function bar(index)
         -- Compare the visible assignment. A cooldown can also toggle checked,
         -- and a scripted social can put a live counter in its label.
         local name = not info.lua and info.label
-        if t.kind ~= info.kind or t.name ~= name or
+        if t.kind ~= info.kind or t.name ~= name or t.social ~= info.socialSlot or
             t.tex ~= info.tex or t.u0 ~= info.u0 or t.v0 ~= info.v0 then
-          t.kind, t.name = info.kind, name
+          t.kind, t.name, t.social = info.kind, name, info.socialSlot
           t.tex, t.u0, t.v0 = info.tex, info.u0, info.v0
           changed = true
         end

@@ -2051,7 +2051,7 @@ int HotButtonState(lua_State* L) {
 // from frame to frame) filled, or a new one. Fields: kind, label (hs.HotButton's), tex, u0, v0, u1, v1 (its icon, nil
 // when none); stackCount (total carried for a stackable item link, current stack for an inventory slot, nil
 // otherwise); social (true where hs.HotButtonFace gives a face) and with it color = {r, g, b}, lua, running, enabled,
-// faceCooldown (the face's cooldown), overlay, tooltip (nil otherwise); state (true where hs.HotButtonState gives
+// socialSlot (which social, from 0), faceCooldown (the face's cooldown), overlay, tooltip (nil otherwise); state (true where hs.HotButtonState gives
 // one: not empty) and with it checked, left, cooldown, top (with y0 / y1), and the spell gem's tint = {r, g, b,
 // iconAlpha} with iconAlpha (nil otherwise). The cool-down's colour is hs.CoolDownColor()'s. The color and tint
 // tables are refilled in place. `unavailable` is true for a Slam binding that the current form cannot use.
@@ -2059,7 +2059,7 @@ void push_hot_button_info(lua_State* L, const std::optional<HotButtonInfo>& hb, 
                           std::optional<std::array<std::int32_t, 2>> span = {}) {
     const HotButtonInfo empty;
     const HotButtonInfo& info = hb ? *hb : empty;
-    record::push(L, into, 26);
+    record::push(L, into, 27);
     // (the strings only when changed: no new ones each frame for a record the caller keeps)
     plugin::set_string_field(L, "kind", info.kind.c_str());
     plugin::set_string_field(L, "label", info.label.c_str());
@@ -2105,11 +2105,13 @@ void push_hot_button_info(lua_State* L, const std::optional<HotButtonInfo>& hb, 
         lua_setfield(L, -2, "running");
         lua_pushboolean(L, hb->enabled);
         lua_setfield(L, -2, "enabled");
+        lua_pushinteger(L, hb->social_slot);
+        lua_setfield(L, -2, "socialSlot");
         set_number(L, "faceCooldown", hb->cooldown);
         plugin::set_string_field(L, "overlay", hb->overlay.c_str());
         plugin::set_string_field(L, "tooltip", hb->tooltip.c_str());
     } else {
-        for (const char* f : {"color", "lua", "running", "enabled", "faceCooldown", "overlay", "tooltip"}) set_nil(L, f);
+        for (const char* f : {"color", "lua", "running", "enabled", "socialSlot", "faceCooldown", "overlay", "tooltip"}) set_nil(L, f);
     }
     const bool state = hb && hb->kind != "empty";
     lua_pushboolean(L, state);

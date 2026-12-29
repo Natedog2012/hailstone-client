@@ -845,6 +845,11 @@ function hud.Window(screen, title, opts, body)
   if rolled or opts.allowSmall then flags = flags | ui.WindowFlags.AlwaysAutoResize end
 
   local alpha = windowAlpha(key, k, layout, opts)
+  -- Out of sight, and the mouse does not bring it back: a click there is the world's, not a hidden button's.
+  local faded = fades[key]
+  if alpha < 0.01 and not layout and not opts.editorHandle and faded and (faded.over or faded.group) and not faded.onHover then
+    flags = flags | ui.WindowFlags.NoInputs
+  end
   noteManagedRect(opts.managed, x, y, w, h, windowName(k, title))
   style.Push() -- menus and tooltips
   ui.PushStyleVar(ui.StyleVar.WindowPadding, 0, 0)

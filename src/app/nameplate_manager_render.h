@@ -57,6 +57,8 @@ public:
         std::uint32_t font_revision, const ObservePlate& observe = {}, bool full_names = false);
     // After layout, both standard and custom captions have final bounds and an overlap opacity.
     void begin_fades(double now_ms, const FadeInput&, bool combat);
+    // Whether the last frame's idle fade left this plate out of sight: it then fades no name behind it.
+    bool faded_out(std::uint32_t id, std::uint64_t incarnation) const;
     void apply_fade(NameplateText&, const game::PlateBox&, std::uint32_t id, std::uint64_t incarnation,
                     const game::NameplateCanvasCandidate* managed = nullptr);
     void reset();
@@ -67,6 +69,7 @@ private:
         const ObservePlate&, std::optional<std::uint32_t> font_revision, bool full_names);
     struct PlateFade {
         IdleFade fade;
+        float alpha = 1;
         std::uint64_t incarnation = 0;
         double seen_ms = 0;
     };
