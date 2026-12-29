@@ -414,6 +414,13 @@ local function generalTab()
       local nv, changed = ui.SliderInt("##menus.scale", v, 75, 200, v .. " %")
       if changed then ui.SetSetting("menus.scale", string.format("%.2f", nv / 100)) end
     end)
+    -- inventory.lua's inventory.slot_size (default 36 px; 32..64 px)
+    row("Inventory Slot Size", "The default size of worn and carried slots in the Inventory window (32 to 64 px). Resizing the window still scales the paper doll slots up to 64 px.", function()
+      local v = math.floor((tonumber(ui.GetSetting("inventory.slot_size")) or 36) + 0.5)
+      if v < 32 then v = 32 elseif v > 64 then v = 64 end
+      local nv, changed = ui.SliderInt("##inventory.slot_size", v, 32, 64, v .. " px")
+      if changed then ui.SetSetting("inventory.slot_size", tostring(nv)) end
+    end)
     check("pet_window_popup", "Pet Window Auto-Popup", "The pet window opens when you get a pet.")
     check("target_click_help", "Target Click Shows Help",
       "Show help text when you left click on a target object or player.")
