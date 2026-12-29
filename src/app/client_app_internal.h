@@ -249,6 +249,7 @@
 
 #include <bit>
 #include <lua.hpp>
+#include "ui/cursor_locator.h"
 #include "ui/imgui_layer.h"
 #include "ui/lua/window_replay.h"
 #include "core/web_url.h"
@@ -3332,6 +3333,8 @@ private:
     // Hailstone: colour vision, con labels, minimum text size and screen effects (game/accessibility.h), also put in
     // force for the process (game::set_accessibility) and the UI layer (ui::ImGuiLayer::set_min_text_size).
     game::Accessibility accessibility_;
+    ui::CursorHotkey cursor_hotkey_;
+    bool cursor_pulse_ = false;
     void apply_accessibility();
     game::ChatSpeech chat_speech_;
     mutable platform::ChatSpeech speech_output_; // the voice picker starts discovery on its first read

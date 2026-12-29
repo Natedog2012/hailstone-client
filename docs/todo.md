@@ -1021,6 +1021,7 @@ The lists below name only what is still missing (checked against the registered 
   - [x] Opt-in color presets for raid, group, tells, guild and the target ring. The player's own colors survive.
     Ring and meter patterns, status symbols and chat channel tags can be switched separately from the colors.
   - [x] Con Labels on nameplates and extended target rows in both packs.
+  - [x] Find My Cursor at login and in game, with a dedicated Cursor tab under Accessibility in Modern, adjustable size, a high-contrast outline and a configurable locator shortcut.
   - [ ] The drunkenness first-person switch and the knockout overhead view under Screen Effects (left as the game has
     them: camera changes, not flashes).
   - [ ] Seen with a colour-blind player, and in a live session (checked with unit tests and login-screen screenshots

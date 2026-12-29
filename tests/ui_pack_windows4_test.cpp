@@ -2919,6 +2919,121 @@ return tostring(fillOnRow('BuffWindow', '295fbd', buffRects[2])
     ImGui::DestroyContext(ctx);
 }
 
+TEST_CASE("Find my cursor: Modern restores its own Accessibility tab and shares settings with login") {
+    test::ScratchDir scratch("ui_pack_find_cursor");
+    const auto dir = scratch.path();
+    fs::create_directories(dir / "game");
+    fs::copy(fs::path(__FILE__).parent_path().parent_path() / "ui" / "modern", dir / "modern",
+             fs::copy_options::recursive);
+    std::unique_ptr<ImGuiContext, decltype(&ImGui::DestroyContext)> ctx(ImGui::CreateContext(),
+                                                                      ImGui::DestroyContext);
+    ImGui::GetIO().IniFilename = nullptr;
+    ImGui::GetIO().BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+    auto options = game::load_accessibility(Config{});
+    Session s(dir, "modern");
+    int capture = 0, renewals = 0;
+    std::string hotkey = "Alt+F7";
+    s.host.find_option = [&](std::string_view name) -> std::optional<int> {
+        if (name == "cursor_hotkey_capture") return capture;
+        return game::accessibility_option(options, name);
+    };
+    s.host.option_choices = [&](std::string_view name) {
+        return name == "cursor_hotkey" ? std::vector<std::string>{hotkey} : std::vector<std::string>{};
+    };
+    s.host.set_option = [&](std::string_view name, int value) {
+        if (name == "cursor_hotkey_capture" && value == 2) ++renewals;
+        else if (name == "cursor_hotkey_capture") capture = value;
+        else if (name == "cursor_hotkey" && value == 0) hotkey = "Ctrl+Shift+L";
+        else game::set_accessibility_option(options, name, value);
+    };
+    REQUIRE(s.lua.set_setting("options.section", "Cursor"));
+    auto* L = s.lua.state();
+    REQUIRE(luaL_dostring(L, R"lua(
+        local checkbox, slider, button, text = ui.Checkbox, ui.SliderInt, ui.Button, ui.TextWrapped
+        seenText = {}
+        ui.TextWrapped = function(label, ...)
+            seenText[label] = true
+            return text(label, ...)
+        end
+        ui.Button = function(label, ...)
+            local clicked = button(label, ...)
+            if label == press then press = nil return true end
+            if press and label:match("##(.+)$") == press then press = nil return true end
+            return clicked
+        end
+        ui.Checkbox = function(label, ...)
+            local value, changed = checkbox(label, ...)
+            if toggle and label:match("##(.+)$") == toggle then toggle = nil return not value, true end
+            return value, changed
+        end
+        ui.SliderInt = function(label, ...)
+            local value, changed = slider(label, ...)
+            if label == "##cursor_size" then
+                seenSize = value
+                if resize then resize = nil return 225, true end
+            end
+            return value, changed
+        end
+        hs.ShowWindow("OptionsWindow", true)
+    )lua") == LUA_OK);
+    s.frames(3);
+    REQUIRE(luaL_dostring(L, "assert(seenText['Find My Cursor'] and not seenText['Con Labels'] and seenSize == nil);"
+                             "press = 'General##options-access'") == LUA_OK);
+    s.frames(2);
+    CHECK(s.lua.setting("options.section") == "Accessibility");
+    REQUIRE(luaL_dostring(L, "seenText = {}") == LUA_OK);
+    s.frames(1);
+    REQUIRE(luaL_dostring(L, "assert(seenText['Con Labels'] and not seenText['Find My Cursor']);"
+                             "press = 'Cursor##options-access'") == LUA_OK);
+    s.frames(2);
+    CHECK(s.lua.setting("options.section") == "Cursor");
+    REQUIRE(luaL_dostring(L, "assert(seenText['Find My Cursor']); toggle = 'find_cursor'") == LUA_OK);
+    s.frames(2);
+    REQUIRE(game::accessibility_option(options, "find_cursor") == 1);
+    REQUIRE(luaL_dostring(L, "assert(seenSize == 150); resize = true; toggle = 'cursor_outline'") == LUA_OK);
+    s.frames(2);
+    CHECK(game::accessibility_option(options, "cursor_size") == 225);
+    CHECK(game::accessibility_option(options, "cursor_outline") == 0);
+    REQUIRE(luaL_dostring(L, "assert(seenText['Alt+F7']); press = 'cursor_hotkey_capture'") == LUA_OK);
+    s.frames(2);
+    REQUIRE(capture == 1);
+    CHECK(renewals > 0);
+    capture = 2;
+    s.frames(2);
+    REQUIRE(luaL_dostring(L, "assert(seenText['Key unavailable. Try another or press Esc.']);"
+                             "press = 'cursor_hotkey_capture'") == LUA_OK);
+    s.frames(2);
+    CHECK(capture == 0);
+    CHECK(hotkey == "Alt+F7");
+
+    s.api.show("OptionsWindow", false);
+    s.host.in_game = s.host.ui_ready = false;
+    REQUIRE(luaL_dostring(L, "hs.InGame = function() return false end; hs.UI.session.InGame = hs.InGame;"
+                           "ui.SetSetting('test.login', 'settings'); seenSize = nil; toggle = 'cursor_outline';"
+                           "seenText = {}") == LUA_OK);
+    ui::LoginView login;
+    login.game_folders = {{"/games/rof2", false, true}};
+    s.host.login = &login;
+    s.frames(3);
+    CHECK(game::accessibility_option(options, "cursor_outline") == 1);
+    REQUIRE(luaL_dostring(L, "assert(seenText['Alt+F7']); press = 'cursor_hotkey_capture'") == LUA_OK);
+    renewals = 0;
+    s.frames(2);
+    REQUIRE(capture == 1);
+    CHECK(renewals > 0);
+    capture = 0;
+    hotkey = "Shift+F8";
+    s.frames(2);
+    REQUIRE(luaL_dostring(L, "assert(seenText['Shift+F8']); press = 'cursor_hotkey_reset'") == LUA_OK);
+    s.frames(2);
+    CHECK(hotkey == "Ctrl+Shift+L");
+    REQUIRE(luaL_dostring(L, "assert(seenSize == 225); toggle = 'find_cursor'") == LUA_OK);
+    s.frames(2);
+    CHECK(game::accessibility_option(options, "find_cursor") == 0);
+    CHECK(game::accessibility_option(options, "cursor_size") == 225);
+    CHECK(ImGui::FindWindowByName("UI errors") == nullptr);
+}
+
 TEST_CASE("UI packs (modern): Accessibility opens Color Vision without enabling it") {
     test::ScratchDir scratch("ui_pack_colour_vision");
     const auto dir = scratch.path();
@@ -3377,6 +3492,8 @@ TEST_CASE("UI packs (modern): Options global search edits settings and finds nat
         assert(not labels["Field of View"])
     )lua");
     CHECK(volume_writes == std::vector<int>{53});
+    search("find my cursor");
+    run(R"lua(assert(headings["Cursor"] and labels["Find My Cursor"] and not labels["Con Labels"]))lua");
     search("wood elf");
     run(R"lua(assert(labels["Wood Elf Male"] and labels["Wood Elf Female"]))lua");
     search("new models");

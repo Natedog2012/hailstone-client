@@ -316,6 +316,7 @@ bool Window::poll_events() {
     pointer_.wheel = 0.0f;
     bool activity = false;
     bool focus_lost = false;
+    bool filtered_text = false;
     auto key_event = [this](std::uint8_t code, bool down, bool repeat) {
         input_.key_events.push_back({code, down, repeat});
         if (down && !repeat && !input_.key_down[code]) input_.key_pressed[code] = true;
@@ -331,9 +332,25 @@ bool Window::poll_events() {
             StreamWindow::handle_event(target, ev);
             continue;
         }
+        // A shortcut owns its repeats and release, including a release while the login cover is up.
+        std::uint8_t key_code = 0;
+        if (ev.type == SDL_EVENT_KEY_DOWN || ev.type == SDL_EVENT_KEY_UP) {
+            key_code = dik_from_sdl_scancode(static_cast<int>(ev.key.scancode));
+            filtered_text = ev.type == SDL_EVENT_KEY_DOWN && filtered_keys_[key_code];
+            if (filtered_keys_[key_code]) {
+                if (ev.type == SDL_EVENT_KEY_UP) filtered_keys_.reset(key_code);
+                continue;
+            }
+        }
         switch (ev.type) {
         case SDL_EVENT_KEY_DOWN:
             if (swallow_.press(static_cast<std::uint32_t>(ev.key.scancode), ev.key.repeat)) continue;
+            if (key_filter_ && key_code && !ev.key.repeat && key_filter_(key_code)) {
+                activity = true;
+                filtered_keys_.set(key_code);
+                filtered_text = true;
+                continue;
+            }
             break;
         case SDL_EVENT_KEY_UP:
             if (swallow_.release(static_cast<std::uint32_t>(ev.key.scancode))) continue;
@@ -354,6 +371,8 @@ bool Window::poll_events() {
             break;
         case SDL_EVENT_TEXT_INPUT:
         case SDL_EVENT_TEXT_EDITING:
+            if (filtered_text) continue;
+            [[fallthrough]];
         case SDL_EVENT_MOUSE_WHEEL:
         case SDL_EVENT_FINGER_DOWN:
         case SDL_EVENT_FINGER_UP:
@@ -471,11 +490,12 @@ bool Window::poll_events() {
             break;
         case SDL_EVENT_KEY_DOWN:
         case SDL_EVENT_KEY_UP:
-            if (std::uint8_t code = dik_from_sdl_scancode(static_cast<int>(ev.key.scancode)))
-                key_event(code, ev.type == SDL_EVENT_KEY_DOWN, ev.key.repeat);
+            if (key_code) key_event(key_code, ev.type == SDL_EVENT_KEY_DOWN, ev.key.repeat);
             break;
         case SDL_EVENT_WINDOW_FOCUS_LOST:
             swallow_.release_all();
+            filtered_keys_.reset();
+            filtered_text = false;
             focus_lost = true;
             // Keys released while unfocused never report: let them all go.
             for (std::size_t c = 0; c < kKeyCodes; ++c)
@@ -495,7 +515,8 @@ bool Window::poll_events() {
     const SDL_Window* keyboard = SDL_GetKeyboardFocus();
     const bool* keys = SDL_GetKeyboardState(nullptr);
     for (std::size_t i = 0; i < input_.down.size(); ++i) {
-        input_.down[i] = (!keyboard || keyboard == window_) && keys[kScancodes[i]];
+        input_.down[i] = (!keyboard || keyboard == window_) && keys[kScancodes[i]] &&
+                         (filtered_keys_.none() || !filtered_keys_[dik_from_sdl_scancode(static_cast<int>(kScancodes[i]))]);
         input_.pressed[i] = input_.down[i] && !previous[i];
     }
     float mx = 0.0f, my = 0.0f;

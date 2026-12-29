@@ -16,10 +16,12 @@
 #include "core/frame_sections.h"
 #include "core/profile.h"
 #include "core/ui_revision.h"
+#include "ui/cursor_locator.h"
 #include "ui/lua/window_replay.h"
 #include "core/wipe.h"
 #include "render/culling.h"
 #include "game/visual_surface_patch.h"
+#include "game/keymap.h"
 #include "game/zone_exits.h"
 #include "ui/refresh_schedule.h"
 
@@ -143,6 +145,7 @@ int ClientApp::run() {
     std::vector<render::GpuSection> bench_gpu_frame;
     std::vector<BenchGpuPass> bench_gpu_passes;
     ui::RefreshSchedule hud_schedule;
+    ui::CursorLocator cursor;
     bool refresh_unsubmitted = false;
     // The cached HUD's last repaint, and why (hud_replay_allowed); the player's pose as last seen (Motion revision).
     auto last_hud_paint = Clock::time_point{};
@@ -159,6 +162,24 @@ int ClientApp::run() {
         platform::precise_sleep_until(frame_deadline);
         perf_ui_.mark(FramePhase::Sleep);
     };
+    // Use the same physical chord at login and in play. At each press the window already knows which
+    // modifiers preceded it, including modifiers released again before the next frame.
+    window_.set_key_filter([this](std::uint8_t code) {
+        const auto& input = window_.input();
+        if (!accessibility_.find_cursor || !ui_.visible() || (!input.focused && !input_script_) ||
+            window_.input_blocked() || mouse_look_.active ||
+            (actions_ui_ && (actions_ui_->key_capture().first >= 0 || actions_ui_->hotbar_binding_capture() ||
+                             actions_ui_->diagnostic_capture_active()))) return false;
+        const auto& down = input.key_down;
+        const game::KeyCombo key{code, down[0x2a] || down[0x36], down[0x1d] || down[0x9d], down[0x38] || down[0xb8]};
+        using Action = ui::CursorHotkey::Action;
+        const auto action = cursor_hotkey_.press(key.to_int(), accessibility_.cursor_hotkey, ImGui::GetIO().WantTextInput);
+        if (action == Action::Assign) set_option_value("cursor_hotkey", key.to_int());
+        if (action == Action::Assign || action == Action::Consume)
+            core::ui_revision::bump(core::ui_revision::Source::Ui);
+        if (action == Action::Pulse) cursor_pulse_ = true;
+        return action != Action::Pass;
+    });
     // Rebinding reads the physical scan codes from the window. Take those presses before ImGui or a box
     // can act on them, but still deliver releases for keys they already held.
     ui_.set_key_takers([this](int key, bool down) {
@@ -444,6 +465,11 @@ int ClientApp::run() {
                                  ui_hidden_ && automation_ && automation_->plugin_consent().has_value()));
         // The gamepad before the UI frame: its mode decides what ImGui gets from it (docs/gamepad.md).
         update_gamepad(dt);
+        // Scripted input (including a virtual pad) also drives a window in the background.
+        const bool cursor_overlay = accessibility_.find_cursor && ui_.visible() && !window_.input_blocked() &&
+                                    (window_.input().focused || input_script_);
+        ui_.set_cursor_overlay(cursor_overlay);
+        if (!cursor_overlay) cursor_hotkey_.request_capture(0);
         // /safelock: the windows get no mouse while the interface is locked (__ProcessMouseEvents).
         // Behind the loading screen (zone_settle_) neither do they, except to answer a native plugin question: the
         // loading screen is then a window over the others (ui::loading_overlay), which takes their presses.
@@ -462,7 +488,7 @@ int ClientApp::run() {
         cache_in.settling = zone_settling();
         // The capture must be renewed by its window every frame, even with a capped HUD refresh rate.
         cache_in.modal = ui_host_.client_confirm || (automation_ && automation_->plugin_consent().has_value()) ||
-                         (actions_ui_ && actions_ui_->diagnostic_capture_active());
+                         cursor_hotkey_.capture_status() != 0 || (actions_ui_ && actions_ui_->diagnostic_capture_active());
         cache_in.cache_supported = display_.hud_cache_supported();
         const bool cached_hud = hud_cache_used(cache_in);
         bool draw_hud = true;
@@ -559,6 +585,8 @@ int ClientApp::run() {
             conn_->smooth_vehicles(dt);
         }
         if (screen_ == Screen::InGame && player_ready_) update_player(dt);
+        const bool looking = screen_ == Screen::InGame && player_ready_ && mouse_look_.active;
+        cursor.update(cursor_overlay && !looking, std::exchange(cursor_pulse_, false), now);
         if (const game::Spawn* me = conn_ && screen_ == Screen::InGame ? conn_->world().player() : nullptr) {
             // The player's own movement and turns, for the HUD windows that show a location or a direction.
             const std::pair<glm::vec3, float> pose{me->position, me->heading};
@@ -694,6 +722,7 @@ int ClientApp::run() {
                 bench_ui_frame.lua_bytes = allocated;
             }
         }
+        cursor_hotkey_.finish_frame();
         lap.begin("market confirmation, loading overlay");
         if (draw_hud && ui_.visible() && screen_ == Screen::InGame && conn_) market_ui_.draw_confirmation_fallback(*conn_);
         if (draw_hud)
@@ -999,6 +1028,12 @@ int ClientApp::run() {
         const auto overlay = [&](render::FrameTarget& target) {
             lap.begin("ImGui render");
             if (draw_hud && in_game && ui_.visible()) draw_nameplate_personal(ui_host_);
+            if (cursor_overlay) {
+                // A remote popup hides the input position from the display's own windows.
+                const auto& in = window_.input();
+                const auto pos = box_input_.mouse() ? ImVec2(in.mouse_x, in.mouse_y) : ui::CursorLocator::position();
+                cursor.draw(*ui_.foreground_draw_list(), pos, accessibility_, ui_.scale(), now);
+            }
             const auto ui_record_start = opts_.bench_frames ? Clock::now() : Clock::time_point{};
             if (target.draws) target.hud = ui_.render(*target.draws, cached_hud);
             else ui_.render(*target.recording, cached_hud);

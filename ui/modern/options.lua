@@ -2360,9 +2360,25 @@ local function accessSpeech()
   end
   section("Channel filters", speechFilters)
 end
+local drawCursorHotkey = dofile("lib/cursor_hotkey.lua")
+local function cursorHotkey() drawCursorHotkey(setOption) end
+local function cursorSettings()
+  check("find_cursor", "Find My Cursor",
+    "Adjust the cursor size, high-contrast outline and locator hotkey at login and in game.")
+  if API.settings.Option("find_cursor") ~= 1 then
+    note("Turn this on to change the cursor size, outline and locator hotkey.")
+    return
+  end
+  slider("cursor_size", "Cursor Size", 100, 300, pct, "Enlarge the pointer without changing its speed.")
+  check("cursor_outline", "High-Contrast Outline", "Keep the cursor visible on light and dark backgrounds.")
+  row("Cursor Hotkey", "Press this key to pulse around the cursor.", cursorHotkey, "cursor_hotkey")
+end
+local function accessCursor() section("Cursor", cursorSettings) end
+-- Chat speech stays last: accessibilityPage leaves it out where there is no speech service.
 local accessViews = {
   { "General", "Accessibility", accessGeneral },
   { "Color Vision", "ColourVision", accessVision },
+  { "Cursor", "Cursor", accessCursor },
   { "Chat text-to-speech", "ChatSpeech", accessSpeech },
 }
 local function accessibilityPage()

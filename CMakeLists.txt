@@ -639,6 +639,7 @@ add_library(hailstone_engine STATIC
   src/platform/precise_sleep.cpp
   src/platform/private_file.cpp
   src/platform/read_only_directory.cpp
+  src/ui/cursor_locator.cpp
   src/ui/font_faces.cpp
   src/ui/imgui_layer.cpp
   src/ui/imgui_renderer.cpp

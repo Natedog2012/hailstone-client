@@ -18,7 +18,7 @@
 --                     Servers       My servers: the saved servers, each one's name, address, interface and files;
 --                                   Save, Delete. Find servers: Hailstone's list of servers (docs/server-index.md),
 --                                   each with Add and the add-ons it needs
---                     Settings      the music, interface, renderer, game files, display mode and resolution,
+--                     Settings      the music, cursor, interface, renderer, game files, display mode and resolution,
 --                                   texture and animation packs, character select's scene
 --                     Box set       the accounts that log in together, each in a window of its own, and what each
 --                                   plays
@@ -1115,6 +1115,8 @@ local function windowRows(s)
   end)
 end
 
+local cursorHotkey = dofile("lib/cursor_hotkey.lua")
+
 local function settingsCard(view, s, bh)
   P.Title("Settings", "This computer's, for every server", s)
   ui.BeginDisabled(view.busy)
@@ -1125,6 +1127,27 @@ local function settingsCard(view, s, bh)
       ui.SameLine()
       P.Faint("On the login, server and character screens")
     end)
+    local cursor = API.settings.Option("find_cursor")
+    if cursor ~= nil then
+      detail("Cursor", s, function()
+        local on, changed = ui.Checkbox("Find my cursor##find_cursor", cursor ~= 0)
+        if changed then API.settings.SetOption("find_cursor", on and 1 or 0) end
+        ui.PushTextWrapPos(0)
+        P.Faint("Use the hotkey to pulse around the cursor.")
+        ui.PopTextWrapPos()
+      end)
+      if cursor ~= 0 then
+        detail("Cursor size", s, function()
+          local size = API.settings.Option("cursor_size")
+          local value, changed = ui.SliderInt("##cursor_size", size, 100, 300, size .. " %")
+          if changed then API.settings.SetOption("cursor_size", value) end
+          local outline = API.settings.Option("cursor_outline")
+          local on, toggled = ui.Checkbox("High-contrast outline##cursor_outline", outline ~= 0)
+          if toggled then API.settings.SetOption("cursor_outline", on and 1 or 0) end
+        end)
+        detail("Hotkey", s, cursorHotkey)
+      end
+    end
     local loginCharacter = API.settings.Option("login_character")
     if loginCharacter ~= nil then
       detail("Show character", s, function()
