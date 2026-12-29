@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- In Chat Window Manager → Filters, select a window and enable **Ignore background tabs** to keep background messages from revealing the window or extending its visible time. Unread indicators still work. By default, messages in any tab reveal the window.
 - Standard names and all custom nameplate layouts, including Classic, can fade while idle. Set **Nameplate Manager → Standard Names → Idle fading** and choose **Apply draft**. Custom nameplates can stay disabled.
 - Modern's F11 Network Bar and minimap follow **Options → Interface → Idle fading**. Right-click the bar or Alt+right-click the minimap to change its settings. The minimap's lines and markers fade with the frame.
 - Modern Options groups the Interface controls under one heading, including in search results.

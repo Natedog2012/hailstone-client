@@ -490,7 +490,7 @@ TEST_CASE("Chat window script: a chat rolls up into its tab strip") {
     ImGui::DestroyContext(ctx);
 }
 
-TEST_CASE("Chat window script: idle fading follows messages in this window, including already unread tabs") {
+TEST_CASE("Chat window script: idle fading can ignore background tabs and keeps unread indicators") {
     namespace tabs = app::chat_tabs;
     test::ScratchDir scratch("chat_idle_fade");
     const auto dir = scratch.path();
@@ -537,6 +537,15 @@ TEST_CASE("Chat window script: idle fading follows messages in this window, incl
       ui.BeginCombo = function(id, ...)
         if id == "##fadeMode" then fadeX, fadeY = ui.GetCursorScreenPos() end
         return combo(id, ...)
+      end
+      local checkbox = ui.Checkbox
+      ui.Checkbox = function(id, checked)
+        local result, changed = checkbox(id, checked)
+        if id == "Ignore background tabs" then
+          ignoreX, ignoreY = ui.GetItemRect()
+          ignoring = result
+        end
+        return result, changed
       end
       ui.Selectable = function(id, ...)
         local selected = choice(id, ...)
@@ -588,8 +597,56 @@ TEST_CASE("Chat window script: idle fading follows messages in this window, incl
     step(510);
     CHECK(lua.run_for_test("", "return alpha[1] == 20 and alpha[2] == 20") == "true");
     lua.set_setting("hud.idleFade.fadeChange", "1");
-    lua.set_setting("hud.idleFade.fade", "0");
 
+    api.show("ChatWindowManagerWindow", true);
+    step();
+    step();
+    click("frameX", "frameY");
+    CHECK(lua.run_for_test("", "return ignoring == false") == "true");
+    click("ignoreX", "ignoreY");
+    REQUIRE(lua.setting("hud.fadeVisibleOnly.Chat1") == "1");
+    CHECK(lua.setting("hud.fadeVisibleOnly.Chat2").empty());
+    CHECK(lua.setting("hud.idleFade.Chat1").empty()); // Still inherits the global fade.
+    api.show("ChatWindowManagerWindow", false);
+    io.AddMousePosEvent(-1000, -1000);
+    step();
+    step(3100);
+    step(510);
+    view.add(ui::ChatChannel::OOC, "another message in an unread tab");
+    step();
+    step(510);
+    CHECK(tabs::tab(2).unread);
+    CHECK(lua.run_for_test("", "return alpha[1] == 20 and alpha[2] == 20") == "true");
+    // A background message arriving last in the same draw cannot mask the visible message.
+    view.add(ui::ChatChannel::Say, "visible");
+    view.add(ui::ChatChannel::OOC, "hidden");
+    step();
+    step(510);
+    CHECK(lua.run_for_test("", "return alpha[1] == 100 and alpha[2] == 20") == "true");
+    step(2000);
+    view.add(ui::ChatChannel::OOC, "do not extend the hold");
+    step();
+    step(1100);
+    step(510);
+    CHECK(lua.run_for_test("", "return alpha[1] == 20") == "true");
+    REQUIRE(tabs::select(1, 2));
+    step();
+    step(510);
+    CHECK_FALSE(tabs::tab(2).unread);
+    CHECK(lua.run_for_test("", "return alpha[1] == 100") == "true");
+    step(3100);
+    step(510);
+    view.add(ui::ChatChannel::Say, "Main is now in the background");
+    step();
+    step(510);
+    CHECK(tabs::tab(1).unread);
+    CHECK(lua.run_for_test("", "return alpha[1] == 20") == "true");
+    view.add(ui::ChatChannel::OOC, "Social is now visible");
+    step();
+    step(510);
+    CHECK(lua.run_for_test("", "return alpha[1] == 100") == "true");
+    REQUIRE(tabs::select(1, 1));
+    lua.set_setting("hud.idleFade.fade", "0");
     api.show("ChatWindowManagerWindow", true);
     step();
     step();
@@ -598,6 +655,9 @@ TEST_CASE("Chat window script: idle fading follows messages in this window, incl
     click("customX", "customY");
     REQUIRE(lua.setting("hud.idleFade.Chat1") == "Custom");
     CHECK(lua.setting("hud.idleFade.Chat2").empty());
+    CHECK(lua.run_for_test("", "return ignoring") == "true");
+    click("ignoreX", "ignoreY");
+    CHECK(lua.setting("hud.fadeVisibleOnly.Chat1") == "0");
     api.show("ChatWindowManagerWindow", false);
     io.AddMousePosEvent(-1000, -1000);
     lua.set_setting("hud.fadeDelay.Chat1", "200");
@@ -614,6 +674,12 @@ TEST_CASE("Chat window script: idle fading follows messages in this window, incl
         step(600); // Highlight toggles do not restart the hold.
         CHECK(lua.run_for_test("", "return alpha[1]") == "20");
     }
+    lua.set_setting("hud.fadeVisibleOnly.Chat1", "1");
+    step(); // Changing the option itself must not count as an arrival.
+    CHECK(lua.run_for_test("", "return alpha[1]") == "20");
+    view.add(ui::ChatChannel::OOC, "ignored by Custom too");
+    step();
+    CHECK(lua.run_for_test("", "return alpha[1]") == "20");
     view.add(ui::ChatChannel::Guild, "to another window");
     step();
     CHECK(lua.run_for_test("", "return alpha[1]") == "20");

@@ -12,8 +12,15 @@ return function(slot)
   local c = frames[slot]
   if not c then
     c = Fade.frame("Chat" .. slot)
+    c.keys.fadeVisibleOnly = "hud.fadeVisibleOnly." .. c.window
     c.ranges = ranges
     frames[slot] = c
   end
-  return c:read()
+  -- Which tabs can reveal a chat window stays local even when the UI supplies its fade.
+  local revision, owner = c.revision, c.owner
+  c:read()
+  if c.revision ~= revision or c.owner ~= owner then
+    c.fadeVisibleOnly = ui.GetSetting(c.keys.fadeVisibleOnly) == "1"
+  end
+  return c
 end

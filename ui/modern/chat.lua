@@ -382,15 +382,17 @@ for slot = 1, 32 do
     if not win then chats[slot] = nil; return end
     local c = state(slot)
     local tab = (win.tabs[win.tab] or {}).slot or slot
-    -- The text version also changes for formatting. Only actual arrivals (even on an already
-    -- unread tab) and tab switches wake the frame. Keep it visible during input and selection.
+    -- Track both arrival sequences so changing the filter itself never counts as a new message.
+    -- Text formatting and unread flashes leave both sequences alone.
     local settings = chatFade(slot)
     local fade = Fade.resolve(settings, nil, settings.legacy)
     c.winOpts.idleFade, c.winOpts.fadeOff = fade, settings.fadeMode == "Off"
     if fade then
-      c.winOpts.fadeChanged = c.tab ~= tab or c.lastMessage ~= win.lastMessage
+      local arrived = c.lastMessage ~= win.lastMessage
+      if settings.fadeVisibleOnly then arrived = c.lastVisibleMessage ~= win.lastVisibleMessage end
+      c.winOpts.fadeChanged = c.tab ~= tab or arrived
       c.winOpts.fadeActive = inputActive(c)
-      c.lastMessage = win.lastMessage
+      c.lastMessage, c.lastVisibleMessage = win.lastMessage, win.lastVisibleMessage
     end
     if c.tab ~= tab then c.version, c.tab = -1, tab end
     update(slot, c)

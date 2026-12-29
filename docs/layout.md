@@ -525,6 +525,8 @@ preserves the actions and keys of every slot.
 **Options → Interface → Idle fading** sets the character's managed HUD defaults (`hud.idleFade.*`).
 The Network Bar and minimap keep their overrides in `hud.idleFade.NetworkBarWindow` and
 `hud.idleFade.Minimap`. Like chat, each stores custom values by frame, such as `hud.fadeOpacity.Minimap`.
+Each chat window saves **Ignore background tabs** separately (`hud.fadeVisibleOnly.Chat1` for the first
+window, off by default), even when it inherits the global fade settings.
 
 In the Hotbar Manager, **Global settings → All hotbars** can override them for all numbered bars.
 **Fade numbered bars together** (`hud.hotbar.global.fadeTogether`, off by default) gives bars that

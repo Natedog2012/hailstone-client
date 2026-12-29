@@ -580,7 +580,10 @@ local Fade = dofile("lib/idle_fade.lua")
 local function fadeControls(window, x, y, w)
   local c, s = chatFade(window.slot), scale
   local inherited = c.fadeMode == "Use global" and not c.legacy and Fade.global()
-  local height = (c.fadeMode == "Custom" and 188 or inherited and 67 or 46) * s
+  local custom = c.fadeMode == "Custom"
+  local onChange = (custom and c.fadeChange) or (inherited and inherited.fade and inherited.fadeChange)
+  local extra = onChange and 33 * s or 0
+  local height = (custom and 188 or inherited and not onChange and 67 or 46) * s + extra
   rect(x, y, w, height, panel, 4)
   outline(x, y, w, height, border, 4)
   ui.PushID(window.slot)
@@ -591,24 +594,37 @@ local function fadeControls(window, x, y, w)
   if mode then ui.SetSetting(c.keys.fadeMode, Fade.modes[mode]) end
   if c.fadeMode == "Use global" then
     label(right, y + 14 * s, c.legacy and "Using window Fades" or "Following UI global", muted)
-    if inherited then
+    if inherited and not onChange then
       local note = not inherited.fade and "Idle fading is off in Options > Interface."
-        or inherited.fadeChange and "New messages in any tab and tab switches reveal this window."
         or "Show on change is off in Options > Interface."
       clippedLabel(left, y + 40 * s, w - 24 * s, 22 * s, note, muted)
     end
-  elseif c.fadeMode == "Custom" then
+  elseif custom then
     fadeCheck(c, "fadeHover", "Show on hover", left, y + 45 * s)
     fadeCheck(c, "fadeChange", "Show on change", middle, y + 45 * s)
-    if ui.IsItemHovered() then ui.SetTooltip("Show this window when any tab gets a message or you switch tabs.") end
-    label(left, y + 79 * s, "Keep visible while", muted)
-    fadeCheck(c, "fadeCombat", "In combat", left, y + 97 * s)
-    fadeCheck(c, "fadeTarget", "Have a target", middle, y + 97 * s)
-    fadeCheck(c, "fadePet", "Have a pet", right, y + 97 * s)
+    if ui.IsItemHovered() then ui.SetTooltip("Show this window for new messages and tab switches.") end
+  end
+  if onChange then
+    local row = y + (custom and 78 or 45) * s
+    fadeCheck(c, "fadeVisibleOnly", "Ignore background tabs", left, row)
+    local _, _, edgeX = ui.GetItemRect()
+    if ui.IsItemHovered() then
+      ui.SetTooltip("Background messages won't restart the timer. Unread indicators still work, and switching tabs still reveals chat.")
+    end
+    local room = x + w - edgeX - 24 * s
+    local note = c.fadeVisibleOnly and "Only the selected tab can trigger a fade-in." or "Messages in any tab reveal chat."
+    clippedLabel(edgeX + 12 * s, row + 4 * s, room, 22 * s, note, muted)
+  end
+  if custom then
+    local below = y + extra
+    label(left, below + 79 * s, "Keep visible while", muted)
+    fadeCheck(c, "fadeCombat", "In combat", left, below + 97 * s)
+    fadeCheck(c, "fadeTarget", "Have a target", middle, below + 97 * s)
+    fadeCheck(c, "fadePet", "Have a pet", right, below + 97 * s)
     for i, field in ipairs(c.ranges) do
       local px = left + (i - 1) * col
-      label(px, y + 133 * s, field.label, muted)
-      at(px, y + 151 * s)
+      label(px, below + 133 * s, field.label, muted)
+      at(px, below + 151 * s)
       ui.SetNextItemWidth(col - 12 * s)
       local value, changed = ui.SliderInt(field.id, c[field.key], 0, field.max)
       if changed then ui.SetSetting(c.keys[field.key], value) end

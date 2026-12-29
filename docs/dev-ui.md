@@ -877,15 +877,18 @@ visibility, hotbar paging and nameplate combat sizes still use the server flag a
 | Hotbar | Visibility for each numbered bar | The effective page or a displayed assignment changes. Stack counts, cooldowns and their check marks do not count. |
 | Hotbar | Spell Bar → Customize → Fading, or Fading on Discipline Window and Actions | Memorized spells, discipline assignments or the active discipline, action buttons, tabs and social pages. |
 | Unit Frame | Design → Frame → Visibility for each built-in frame | Changes to units, displayed vitals, effects or casts. Attached casts fade with Player. A detached Cast has its own settings. |
-| Chat Window | Select a window in Filters | A message reaches any of its tabs or the selected tab changes. Typing and selecting text keep the window visible. |
+| Chat Window | Select a window in Filters | A new message or a tab switch reveals the window. **Ignore background tabs** restricts message triggers to the selected tab. Typing and selecting text keep the window visible. |
 | Nameplate | Standard Names → Idle fading or Design → Shared defaults → Visibility | Standard names respond to caption, guild or owner line, color and target changes. Custom plates and Personal Resources track health, resources, target, marks and casts. Movement and elapsed cast time do not count. |
 | Network Bar (F11) | Right-click → Idle fading | The connection enters or leaves **No reply**. Ordinary ping, packet loss, FPS, history and countdown updates do not count. |
 | Minimap | Alt+right-click → Idle fading | Entering a zone, changing zoom or rotation mode, selecting a Find result or toggling Find marks. Moving, turning, moving markers and the game clock do not count. |
 
-In a busy chat window, every new message restarts **Stay visible**, including messages in background tabs.
-To let one window fade even while messages arrive, choose **Custom** in Chat Window Manager → Filters,
-clear **Show on change** and leave **Show on hover** enabled. When you finish typing or release a text
-selection, the countdown resumes even if no more messages arrive.
+By default, messages in any tab reveal its chat window and restart **Stay visible**. To limit that to the
+selected tab, open **Chat Window Manager → Filters**, select the window name and check **Ignore background tabs**
+under **Idle fading**. The checkbox appears when **Show on change** is enabled in **Use global** or **Custom**.
+Background tabs still mark unread messages, and switching tabs still reveals the window.
+
+To let a window fade even while messages arrive in the selected tab, choose **Custom**, clear **Show on change**
+and leave **Show on hover** enabled. When you finish typing or release a text selection, the countdown resumes.
 
 For example, choose **Custom** and enable **Show on change** and **Show on hover** for the Buff Bar.
 Set **Stay visible** to 5000 ms and apply the draft. A newly gained buff brings the tray back for five
