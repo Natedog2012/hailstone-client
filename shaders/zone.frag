@@ -119,6 +119,10 @@ layout(constant_id = 5) const bool kPlainSurface = false;
 // ground rings.
 const bool kPlainSurface = true;
 #define SURFACE(plain, any) (kPlainSurface ? (plain) : (any))
+#elif defined(HAILSTONE_ZONE_CLASSIC)
+// Classic's short build (render/zone_plain_build.h): the plain classic surfaces, lit as Classic lights them.
+const bool kPlainSurface = true;
+#define SURFACE(plain, any) (kPlainSurface ? (plain) : (any))
 #else
 #define SURFACE(plain, any) (any)
 #endif
@@ -1220,7 +1224,7 @@ vec3 classic_detail(vec3 base, uint kind, uint slot, vec2 uv) {
     return clamp(base * (1.0 + amount * (lift + detail)), 0.0, 1.0);
 }
 
-#if defined(HAILSTONE_TILE) || defined(HAILSTONE_ZONE_PLAIN)
+#if defined(HAILSTONE_TILE) || defined(HAILSTONE_ZONE_PLAIN) || defined(HAILSTONE_ZONE_CLASSIC)
 const uint kRareSurface = kUnlit | kWaterSurface | kLavaSurface | kWaterCopies | kNormalMap | kSpecular | kReflective |
                           kPackedNormal | kGlow | kAdditiveGlow | kMplCoverage | kLandSplat | kClassicRelief;
 #endif
@@ -1246,6 +1250,8 @@ void main() {
     // Both users of this build draw only opaque Modern scenery (in_depth_prepass). Leave the blended
     // materials out so the solid pipeline does not carry the water march or its scene texture bindings.
     g_modern = true;
+#elif defined(HAILSTONE_ZONE_CLASSIC)
+    g_modern = false;
 #else
     g_modern = SURFACE(true, scene.params.x > 0.5);
 #endif
