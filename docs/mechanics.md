@@ -1001,14 +1001,13 @@ the ID the server already supplied for that cast. A server may opt into a wider 
 
 #### Deleting a spell
 
-Only a Deletable spell (spells_us.txt field 149, the book's `deletable`) can be deleted: RoF2's Delete key in the
-book (CSpellBookWnd::WndNotification @0x75d5d0) asks "Are you absolutely sure you want to delete %1?" (eqstr 9065)
-first, then sends OP_DeleteSpell {book slot, 0}. Hailstone asks through Modern's menu or Delete key and Gamepad's R3
-(its own ways to the same question), and refuses while standing and moving, scribing, memorizing that spell or with
-a memorization or spell set under way. A spell on the cursor from that slot is let go when the request goes out; a
-spell in a gem stays there until it is forgotten. OP_DeleteSpell {slot, 1} from the server clears the slot (eqstr
-4028) and drops a picked slot; any other answer says eqstr 4029 and changes nothing. EQEmu also sends it on
-/unscribe.
+Only a Deletable spell (spells_us.txt field 149, the book's `deletable`) can be deleted: RoF2's Delete key in the book
+(CSpellBookWnd::WndNotification @0x75d5d0) asks for confirmation (eqstr 9065) first, then sends OP_DeleteSpell {book
+slot, 0}. Hailstone asks through Modern's menu or Delete key and Gamepad's R3 (its own ways to the same question), and
+refuses while standing and moving, scribing, memorizing that spell or with a memorization or spell set under way. A
+spell on the cursor from that slot is let go when the request goes out; a spell in a gem stays there until it is
+forgotten. OP_DeleteSpell {slot, 1} from the server clears the slot (eqstr 4028) and drops a picked slot; any other
+answer says eqstr 4029 and changes nothing. EQEmu also sends it on /unscribe.
 
 #### Memorising
 

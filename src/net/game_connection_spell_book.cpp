@@ -86,7 +86,7 @@ void GameConnection::spell_book_swap_click(int book_slot) {
 }
 
 bool GameConnection::delete_spell(int book_slot, std::uint32_t spell_id) {
-    // CSpellBookWnd::WndNotification VK_DELETE @0x75d5d0 asks after the "Are you absolutely sure...?" question
+    // CSpellBookWnd::WndNotification VK_DELETE @0x75d5d0 sends after its confirmation
     // (eqstr 9065) only for a Deletable spell (0x75c620 +0x23a). Hailstone keeps the swap click's sitting-or-still
     // rule and refuses while a scribe, a memorization of that spell or a spell set uses the book.
     if (!in_zone_before_exit() || book_slot < 0 || book_slot >= game::kSpellBookSize) return false;
