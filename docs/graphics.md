@@ -496,11 +496,11 @@ for the first part) draws for that, in eight parts (`render/scene_options.h` `ti
 | Part | What it does |
 | --- | --- |
 | `early_resolve` | With MSAA, the scene's last split (`begin_translucent`) resolves the samples and goes on with one: water, glass, particles and the haze draw into the resolved picture. The samples are then never stored, 400 MB each way at 4K with 4x. What is drawn after the split has unsmoothed edges of its own; what it is drawn over is smooth. The grass is drawn before the split, so its blades stay smooth, and so the water's copies of the scene hold it. Metal alone (`single_sample` in `render/metal/pipelines.mm` makes a multisampled pipeline's one-sample twin). |
-| `solid_shaders` | Characters' and objects' parts without an alpha test use builds of their shaders without discard and sample mask (`actor_solid.frag`, `object_solid.frag`), and none at all into the shadow maps. They are drawn first, then the parts with an alpha test. The motion builds also write the previous position and reactive mask. Objects under the isometric camera's cut keep the regular shader. |
+| `solid_shaders` | Characters' parts without an alpha test use builds of their shaders without discard and sample mask (`actor_solid.frag`), and none at all into the shadow maps, on every GPU in the scene's renderer (`solid_shaders` switches it for objects on a tile GPU and, with scene motion, for the zone's solid pipeline). They are drawn first, then the parts with an alpha test. The motion builds also write the previous position and reactive mask. Objects under the isometric camera's cut keep the regular shader. In the Vulkan and Metal scene renderer a character skips a lamp out of reach before the carried lamp's evenness (`actor.frag` `kLampFirst`, specialization constant 7); previews, OpenGL and Direct3D 12 leave it off. |
 | `cutout_prepass` | With MSAA, the depth pre-pass is left to the zone's cut-outs (`zone_cutout_prepass`): their depth, the solid ground, then their colour. The depth comes first because a discard has the GPU shade the ground waiting under it, hidden or not. With one sample the whole pre-pass stays. |
 | `layered_cubes` | The faces of the lamps' shadow cubes drawn in a frame are one rendering with a layer a face (`VkContext::begin_point_shadow_layers`, `*_point_shadow_layer.vert`), not one each. The live cubes' copies of their caches all come before it. |
 | `merged_passes` | Fewer renderings, for each one stores and loads the whole screen (a split of the scene at 4K costs 200 to 260 MB with one sample). The zone's edge fog is laid over the scene inside the final pass (`post_fused.frag`), not in one of its own. The bloom's six small steps are compute (`render/bloom_compute.h`), without renderings. The target ring is painted by the ground's own shaders, and the scene's last split is left out where nobody reads what it copies (both below). |
-| `plain_surfaces` | The zone's plain opaque surfaces (`zone_plain_surface`: the classic effect with no water, lava, EQG or texture pack maps, height map or classic relief, and no weather) use builds of `tile_zone.frag` and `tile_zone_light.frag` without the code for the rest (`kPlainSurface`, a specialization constant). Most of a zone is plain; the full build holds registers for everything it could be asked for. On a Radeon RX 9070 XT at 4K the zone's colour pass takes half the time. The motion builds use the same specialization for eligible surfaces. |
+| `plain_surfaces` | The zone's plain opaque surfaces (`zone_plain_surface`: the classic effect with no water, lava, EQG or texture pack maps, height map or classic relief, and no weather) use builds without the code for the rest (`kPlainSurface`, a specialization constant): `tile_zone.frag` and `tile_zone_light.frag` on a tile GPU (on a Radeon RX 9070 XT at 4K the zone's colour pass takes half the time), and on a desktop GPU without scene motion `plain_zone.frag`, `steady_plain_zone.frag` and `plain_zone_light.frag` (`HAILSTONE_ZONE_PLAIN`, `render/zone_plain_build.h`, without the tile builds' ground rings) for opaque draws and the light pass where `zone_plain_wanted` holds. Most of a zone is plain; the full build holds registers for everything it could be asked for. The motion builds use the same specialization for eligible surfaces. |
 | `near_cutouts` | The depth pre-pass draws the zone's cut-outs (leaves, fences) nearest first, in four bands of distance (`zone_band_runs`): a leaf behind one that is drawn already fails the depth test before its texture is read. A desktop GPU tests such a pixel after its shader, as the shader decides its depth, so neither its times nor its pixel counts change; the gain on Apple's is not measured yet. |
 | `clouds` | The volumetric clouds behind the world are marched a quarter as often, by the last frame's depth, with MSAA too; and their image has no more texels than a 4K screen's ("Volumetric clouds: cost and compositing"). |
 
@@ -538,7 +538,8 @@ The scene is split where a later draw reads its depth or colour, which `merged_p
   lighting it stays the decal, with its split. With temporal upscaling the integrated ring contributes its own
   opacity to the reactive mask and leaves the ground's motion intact.
 - Water, flames, particles and spells' bolts read the copies of `begin_translucent`. With none of them in view
-  (`FrameInfo::snapshot_unread`) the scene goes on without that split; MSAA then stays on for what is see-through too.
+  (`FrameInfo::snapshot_unread`) a one-sample frame without tile memory skips the split, and with `merged_passes`
+  the split is skipped on a tile GPU too and MSAA then stays on for what is see-through too.
 
 `/debug_tile_memory` switches the parts off and on in play, and `/debug_perf_gather` measures the frame without each
 (docs/dev-ui.md); the zone viewer's `--tile-off "<part> ..."` leaves them out of a run. `tests/renderer_module_test.cpp` draws a room without them and with each and compares the pictures;
@@ -622,7 +623,7 @@ The pre-pass supplies this frame's depth, including cutouts. The two reductions 
 8 by 8 and 64 by 64 pixel tiles. A clear pixel prevents that tile from hiding geometry. Each chunk tests the view
 planes, its placement's distance band including the fade, and the tiles under its projected bounds. Near-plane
 intersections and very large rectangles skip occlusion. With indirect draw counts, the renderer splits each material into
-consecutive runs of at most 1,024 chunks or the device's indirect draw limit, whichever is smaller. One workgroup
+consecutive runs of at most 256 chunks or the device's indirect draw limit, whichever is smaller. One workgroup
 packs each run in order. Submitting the runs in that order preserves depth ties. Without indirect counts or with
 more than 65,535 runs, rejected draws have zero instances and calls split at the device's limit. The CPU skips materials that drew nothing in the prepass.
 
@@ -878,9 +879,11 @@ though it retains the GPU buffers for the next trial. Memory figures are differe
 ### Profiling long material runs
 
 In Greater Faydark one material had 21,645 chunks. A single 64-lane workgroup needed 339 iterations.
-The 1,024-chunk limit brings the longest loop down to 16 iterations and raises the workgroup count from
-169 to 225. With `--gpu-timing --frames 750`, visibility selection fell from 0.240 to 0.033 ms. Depth
-reduction stayed at 0.022 ms. Limits of 128, 256 and 512 added draw calls without improving frame time.
+Each material is now split at 256 chunks, four 64-lane passes. An earlier measurement with a
+1,024-chunk limit brought the longest loop down to 16 iterations and raised the workgroup count from
+169 to 225. With `--gpu-timing --frames 750`, visibility selection fell from 0.240 to 0.033 ms then.
+Depth reduction stayed at 0.022 ms. That measurement found smaller limits (128, 256 and 512) added
+draw calls without improving frame time.
 
 Repeating the viewer benchmark above with three runs per path gave 2.963 ms for CPU and 2.892 ms for
 the split GPU path. The 2.4% gain falls below the adaptive threshold. With enhanced lighting on, CPU
@@ -1895,7 +1898,10 @@ In the modern lighting the scene is split for the water:
 1. The zone's opaque draws (`render::ZonePhase::Opaque`, water held back), placed objects and characters' opaque and
    alpha-tested parts (`render::ActorPhase::Opaque`).
 2. `begin_translucent` snapshots the resolved colour and depth (sample 0) into images `shadow_set()` binds as 1 and 2:
-   copies at one sample; with MSAA the colour is a copy and the depth is the resolved image itself, with no second copy.
+   copies at one sample, except that at one sample without tile memory the depth is read in place where nothing drawn
+   after the split writes depth (no grass), or the split is skipped where nothing reads the copies
+   (`render/depth_snapshot.h`); with MSAA the colour is a copy and the depth is the resolved image itself, with no
+   second copy.
    With MSAA and modern lighting the colour is resolved at the split only when water in view reads that copy;
    otherwise it is resolved once, at the scene's end, so places without water in view cost less GPU time. In the
    Bazaar at hour 23, 3840 x 2053 with SMAA off, total GPU time fell from 3.675 to 3.404 ms a frame at 4x MSAA (split
@@ -2060,6 +2066,11 @@ Options window.
   steady as without the pass; turning, 0.01 to 0.1 % of the pixels flicker by more than 2/255 against the 1 x 1
   picture, at most 0.002 % by more than 8/255. FSR 3.1's own pass takes 0.02 to 0.06 ms longer with `2x2`, for a
   reason not known.
+
+On a desktop GPU without scene motion the zone also builds plain-surface builds of its opaque colour and light
+pipelines (`HAILSTONE_ZONE_PLAIN`, `render/zone_plain_build.h`): `plain_zone.frag`, `steady_plain_zone.frag` with the
+calm distance, and `plain_zone_light.frag`. They are made only where the `.spv` exists; a missing module leaves that
+pipeline on its base build.
 
 #### Character lamp light
 
