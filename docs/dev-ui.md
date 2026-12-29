@@ -682,8 +682,9 @@ Open **EQ → UI Managers → Nameplate Manager** in Modern. **Design** edits a 
 style for NPCs, group members, other players, pets, mercenaries, corpses, and your own plate. Each type can be
 shown or hidden while it inherits the shared style. **Arrange** previews offsets and overlap separation against
 sample world anchors. Name rules are evaluated in order and match literal names.
-Under **Shared defaults → Visibility**, enable **Show plates through walls** and apply the draft to show custom
-plates through walls and closed doors.
+Under **Shared defaults → Visibility**, **Maximum distance** applies to all custom plates except your current
+target. Standard names also keep your target's name beyond their usual 250 units. Other visibility settings still
+apply. Enable **Show plates through walls** and apply the draft to show custom plates through walls and closed doors.
 Under **Shared defaults → Indicators**, use **Indicator scale** to size badges from 0.5 to 2.5 times their normal
 size. **Apply draft** saves the scale, including fractional values such as 1.25.
 

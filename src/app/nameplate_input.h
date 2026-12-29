@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cmath>
 #include <cstdint>
 #include <functional>
 #include <optional>
@@ -28,6 +29,12 @@ std::optional<game::PickSegment> nameplate_click_ray(const glm::mat4& inverse_sc
 std::optional<float> nameplate_scene_depth(const game::PickSegment& ray, const game::PickScene& scene,
                                           const glm::vec3& forward);
 bool nameplate_depth_visible(float plate_depth, const std::optional<float>& scene_depth);
+
+// The target keeps its plate beyond the usual range, at the same text scale as at the range limit.
+inline constexpr float kNameplateRange = 250.0f;
+inline bool nameplate_in_range(float distance, bool target) {
+    return std::isfinite(distance) && (target || distance <= kNameplateRange);
+}
 
 // A nameplate sits this far above the head (or the eye, for a spawn without a body top).
 inline constexpr float kNameplateHeadOffset = 1.5f;
