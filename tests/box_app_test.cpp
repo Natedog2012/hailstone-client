@@ -84,6 +84,7 @@
 #include "core/path_utf8.h"
 #include "ui/lua/lua_host.h"
 #include "ui/ui_textures.h"
+#include "mq_test_world.h"
 
 using namespace hailstone;
 using namespace hailstone::test;
@@ -2986,6 +2987,28 @@ TEST_CASE("box: the copy's model wears what the box wears, as the box's gear mov
     box.click_slot(net::ItemSlot::possessions(net::kSlotPrimary));
     CHECK(primary(box) == sword);
     CHECK(until([&] { return primary(*display.copy) == sword; }));
+
+    // A dyed slot: the copy keeps the dye while something is worn there, and shows a bare slot undyed.
+    net::PlayerProfile dyed = *display.copy->profile();
+    dyed.equipment_tint.resize(9);
+    dyed.equipment_tint[1] = 0xff123456u; // the chest's material slot
+    display.copy->set_profile_for_test(dyed);
+    const auto chest = net::ItemSlot::possessions(net::kSlotChest);
+    const auto tint = [&] {
+        const auto& world = display.copy->world();
+        return world.spawns.at(world.player_id).appearance.tint[1] & 0xffffffu;
+    };
+    const auto* sword_item = box.inventory().at(net::ItemSlot::possessions(net::kSlotPrimary));
+    REQUIRE(sword_item);
+    auto& items = net::GameConnectionTestAccess::inventory(box);
+    REQUIRE(items.put(chest, net::Item(*sword_item)));
+    box.click_slot(net::ItemSlot::possessions(net::kSlotPrimary)); // (a move, so the possessions are sent)
+    REQUIRE(until([&] { return primary(*display.copy) == 0 && display.copy->inventory().at(chest); }));
+    CHECK(tint() == 0x123456u);
+    REQUIRE(items.take(chest));
+    box.click_slot(net::ItemSlot::possessions(net::kSlotPrimary));
+    REQUIRE(until([&] { return primary(*display.copy) == sword && !display.copy->inventory().at(chest); }));
+    CHECK(tint() == 0);
 }
 
 TEST_CASE("box: over the stream link a watch builds the copy, a lost message is mended, a new epoch is a new copy") {
