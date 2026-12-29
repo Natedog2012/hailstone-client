@@ -8,24 +8,24 @@ local D = {}
 
 -- The banner of each class, class id 1..16 in the order of lib/social.lua's CLASSES.
 D.EMBLEMS = {
-  "assets/64adb2d46d30f21e6139091137a55679e342def773880d2fd619035e5a76a92b.png", -- Warrior
-  "assets/7a5dd4a38f842b52f8275467cd255870934d90ab56b9bc27ed12a66fec99ac5e.png", -- Cleric
-  "assets/8b68fb1c43c9b1f2968a758ae8aba337271e90e58c5da6f521180aeade2e17be.png", -- Paladin
-  "assets/df90f9eda50f0b2b84d92a5f0fb2c97457146f1890ab79b5d429efbb05e6f9ce.png", -- Ranger
-  "assets/b32b1e1b2396fef47fe1a70998fb32ba8a95ca7ff4b76cee6b50a1f91c4bfd38.png", -- Shadow Knight
-  "assets/013a2174fd046afa967bdd4b4ab4282c7210c32693ad8d64e892191745968a33.png", -- Druid
-  "assets/22de4c1650e16b9aa69f864d5314af3a2bb8a3f4d19b0339e3ab43c86b7dbe2f.png", -- Monk
-  "assets/2181a5ccf1677db6da91e19a4049699d191451bfd22d0e3ea60f07ff0fcf3fda.png", -- Bard
-  "assets/0e1fa95610d0b57444c2f6b964e01347c5eace6ccad273160dcf126b018c6b2d.png", -- Rogue
-  "assets/be184dcb80751ada0ff33e6ab4edb9fdbd7b43d2dac4e5dd4159a1d7ebf82559.png", -- Shaman
-  "assets/f4e70026e7a63f16b4c59a5002aab0809f0ea4a96cd3843abd8e55fc9754a8f5.png", -- Necromancer
-  "assets/2e9d37a3ef01346b9d139011dadece25ebcff561782dff7bc76cf53f78f57cca.png", -- Wizard
-  "assets/2623b0b11dfc6f5c30c0e00f5c86409af6892c0f7d804e715778a3ba209c4cc8.png", -- Magician
-  "assets/613270c33d39b56524287c03d38e76fcb20a1db2f620e7d0ecff4adb434b31f3.png", -- Enchanter
-  "assets/46fdaed890ae2d004712accd97d49cce242cde27cccca6f7ff91004e88912300.png", -- Beastlord
-  "assets/8dfbae00231129f14d670f4d5407facd6114081f2bf8de6398e0d99cd6620296.png", -- Berserker
+  "assets/0b26eb8169623bea50ca220040c9f7b828a45f63052469a437ea1a66e7f440ba.png", -- Warrior
+  "assets/305da5d212cf8220edf1890ac21d76d96188e792dafbe1f9abc47e2f9f903c49.png", -- Cleric
+  "assets/edb528203e2eae540ea9c0072b3c8e927d9c7676c8ee46bafb4552ba977e4ccc.png", -- Paladin
+  "assets/ef0a305fb1df3a0db1a3a2e8328df409ccf893d2490f5e91fc0bcb4d111e1cf1.png", -- Ranger
+  "assets/cb00f8f0db5839a37bb85189a0e3090fd903dd832a28a409058de7cde3202c2b.png", -- Shadow Knight
+  "assets/5af146fec60f606763c09bbe29ae00a4c447f01cb59180c2701812a8e9f9ea94.png", -- Druid
+  "assets/4b61d0cd19acbeb5c0307a9650d5004d84fa7a87203e102f5d4a2e59027f4346.png", -- Monk
+  "assets/7a67a329c09cf2123d8d457a202aa1d084a69ed213095fd2f02aaa8785eee183.png", -- Bard
+  "assets/e6e0f2650c0d8a764030261e75fe09a9334e51db7e974a39bf90963d34699059.png", -- Rogue
+  "assets/31bc0cb5520028be1984ba790dff5cd8f605ad960107ab3b350c9830a70d1b9b.png", -- Shaman
+  "assets/b3819b98c6ab0b7e1d169c3ad971f9ef51a951e7847a46fbfb8622de391a0059.png", -- Necromancer
+  "assets/074e754c6ddb660fce7eb4a0eed976d567a77c0ce98d30a463a3913cf472c0fe.png", -- Wizard
+  "assets/2d3215b14268ab9b369fac89c6596aca78b175b300bc0d68f8dcd1b8cb3ba866.png", -- Magician
+  "assets/f52c2bd55cb875fa9ba125b7b20eff6283edce68b40dca68ffecff9b60d42c58.png", -- Enchanter
+  "assets/28d7a63247901a81199a151645693104ac5752d45ebb04368d262a097defe49f.png", -- Beastlord
+  "assets/0487a7b58c48c022aa444b1565b77fb2a1ca73cdeb8d8f4d85f87f69c4bb792c.png", -- Berserker
 }
-D.PLATE = "assets/633176727265e66e996bf447f0af6a3e406be05aec16b4edab880859547b1fb0.png"
+D.PLATE = "assets/7997fe0bc61ba81c53535d8cac8cb4b9c0096f87fe83eb823ab9d3cc01744cc6.png"
 
 -- The seconds the art stands between two draws: slow enough to cost a boxed crew little, quick enough to move.
 D.INTERVAL = 0.1

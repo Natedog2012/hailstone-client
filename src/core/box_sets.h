@@ -53,6 +53,7 @@ struct BoxSet {
 inline constexpr int kBoxMaxDelay = 600;
 inline constexpr int kBoxMaxLoading = 64;
 inline constexpr std::size_t kBoxMaxEntries = 512;
+inline constexpr std::size_t kBoxMaxSets = 64; // a server's
 inline constexpr std::size_t kBoxMaxNameBytes = 64;
 inline constexpr std::size_t kBoxMaxTagBytes = 32;
 
@@ -70,6 +71,8 @@ std::string clean_box_set_name(std::string_view name);
 std::string clean_box_tag(std::string_view tag);
 // A name no set has yet (any case): `base`, else "<base> 2", "<base> 3" ...
 std::string unique_box_set_name(const BoxSets& sets, std::string_view base);
+// "<name>-imported" (the name cut to fit): where an import from MacroQuest puts a set whose name is taken.
+std::string imported_box_set_name(std::string_view name);
 BoxSet* find_box_set(BoxSets& sets, std::string_view name);
 const BoxSet* find_box_set(const BoxSets& sets, std::string_view name);
 

@@ -127,11 +127,12 @@ TEST_CASE("Inventory (modern): the paper doll draws the plate and the character'
             end
             hs.UI.assets.InterfaceImageByHash = function(name)
               seen.asked[#seen.asked + 1] = name
-              return FAKE_TEX, 720, 1456
+              return FAKE_TEX, 256, 512
             end
             local label = hs.UI.character.Label
+            class_label_text = "Necromancer"
             hs.UI.character.Label = function(t)
-              if t == 3 then return "Necromancer" end
+              if t == 3 then return class_label_text end
               return label(t)
             end)") == LUA_OK);
         const auto clear_seen = [&] { REQUIRE(luaL_dostring(L, "seen.images, seen.redraws, seen.asked = {}, {}, {}") == LUA_OK); };
@@ -152,10 +153,35 @@ TEST_CASE("Inventory (modern): the paper doll draws the plate and the character'
               return "the banner is not inside the plate"
             end
             local w, h = banner.x1 - banner.x0, banner.y1 - banner.y0
-            if math.abs(w / h - 720 / 1456) > 0.002 then return "the banner is not 720 x 1456" end
+            if math.abs(w / h - 256 / 512) > 0.002 then return "the banner is not 256 x 512" end
             if w < 40 or h < 80 then return "the banner is too small" end
             return "ok")") == "ok");
         const std::string first_y = run(L, "return seen.images[2].y0");
+
+        // On a multiclass server the label has one class per line: the first class picks the banner.
+        REQUIRE(luaL_dostring(L, "class_label_text = 'Warrior\\nCleric'") == LUA_OK);
+        clear_seen();
+        frame(1.0f / 60.0f);
+        CHECK(run(L, "return #seen.asked") == "2");
+        CHECK(run(L, "return seen.asked[1] == dollart.PLATE and seen.asked[2] == dollart.EMBLEMS[1]") == "true");
+        CHECK(run(L, "return #seen.images") == "2");
+        REQUIRE(luaL_dostring(L, "class_label_text = 'Necromancer'") == LUA_OK);
+        frame(1.0f / 60.0f);
+
+        // Inventory slot size preference: default 36 px keeps the window compact; raising it scales slots and window.
+        clear_seen();
+        frame(1.0f / 60.0f);
+        const double default_plate_h = std::stod(run(L, "return seen.images[1].y1 - seen.images[1].y0"));
+        CHECK(default_plate_h >= 310.0);
+        CHECK(default_plate_h <= 322.0);
+        REQUIRE(luaL_dostring(L, "ui.SetSetting('inventory.slot_size', '46')") == LUA_OK);
+        for (int i = 0; i < 3; ++i) frame(1.0f / 60.0f);
+        clear_seen();
+        frame(1.0f / 60.0f);
+        const double large_plate_h = std::stod(run(L, "return seen.images[1].y1 - seen.images[1].y0"));
+        CHECK(large_plate_h >= 398.0);
+        REQUIRE(luaL_dostring(L, "ui.SetSetting('inventory.slot_size', '36')") == LUA_OK);
+        for (int i = 0; i < 3; ++i) frame(1.0f / 60.0f);
 
         // It moves with the clock: a few seconds later the banner floats somewhere else.
         for (int i = 0; i < 5; ++i) frame(0.5f);
@@ -212,7 +238,7 @@ ui.window("Doll art", function()
   ui.SetNextWindowSize(220, 320)
   if ui.Begin("Doll art") then
     dollart.Draw(20, 20, 180, 280, 70, 40, 150, 260, 1, ui.Clock(), { 0.6, 0.4, 0.9 },
-      FAKE_TEX, 720, 1456, FAKE_TEX, 720, 1456)
+      FAKE_TEX, 256, 512, FAKE_TEX, 256, 512)
   end
   ui.End()
 end)

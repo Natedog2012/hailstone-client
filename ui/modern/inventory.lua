@@ -46,22 +46,39 @@ local SHORT = { -- names to show in an empty slot (hs.SlotName's are long)
 }
 local GENERAL_FIRST = 23
 
-local SLOT, GAP = 46, 6
-local LEFT_W = 5 * SLOT + 4 * GAP
+local SLOT_DEFAULT, SLOT_MIN, DOLL_MAX_SLOT = 36, 32, 64
+local LEFT_W = 5 * 46 + 4 * 6
 local STATS_W = 260
-local W = LEFT_W + 18 + STATS_W
+local BASE_W = LEFT_W + 18 + STATS_W
 local HEADER_H, TABS_H = 46, 28
-local DOLL_SLOT, DOLL_GAP = 46, 5
-local DOLL_MAX_SLOT = 64
-local DOLL_STEP = DOLL_SLOT + DOLL_GAP
-local DOLL_W = #DOLL_ROWS[1] * DOLL_STEP - DOLL_GAP
-local DOLL_H = #DOLL_ROWS * DOLL_STEP - DOLL_GAP
-local BODY_H = DOLL_H + 14
+local SLOT, DOLL_SLOT, DOLL_GAP = SLOT_DEFAULT, SLOT_DEFAULT, 4
+local W = BASE_W
+local BODY_H = (#DOLL_ROWS * (DOLL_SLOT + DOLL_GAP) - DOLL_GAP) + 14
 local FOOT_H = SLOT + 12 + 34 + 2 * 32 + 2
 local H = HEADER_H + TABS_H + BODY_H + FOOT_H
 -- The window is resizable, no smaller than W x its height (OPTS.size): the pages get the width and the extra height
 -- (bodyW, bodyH: design pixels, set each frame by body).
 local bodyW, bodyH = W, BODY_H
+local appliedSlotSize = SLOT_DEFAULT
+
+local function applySlotSize()
+  local v = tonumber(ui.GetSetting("inventory.slot_size"))
+  if not v then v = SLOT_DEFAULT else
+    v = math.floor(v + 0.5)
+    if v < SLOT_MIN then v = SLOT_MIN elseif v > DOLL_MAX_SLOT then v = DOLL_MAX_SLOT end
+  end
+  if v == appliedSlotSize then return end
+  appliedSlotSize = v
+  SLOT, DOLL_SLOT = v, v
+  DOLL_GAP = v <= 32 and 3 or v <= 42 and 4 or 5
+  local dollW = #DOLL_ROWS[1] * (DOLL_SLOT + DOLL_GAP) - DOLL_GAP
+  local dollH = #DOLL_ROWS * (DOLL_SLOT + DOLL_GAP) - DOLL_GAP
+  local leftW = math.max(LEFT_W, dollW + 8)
+  W = math.max(BASE_W, leftW + 18 + STATS_W, 10 * SLOT + 9 * 4)
+  BODY_H = dollH + 14
+  FOOT_H = SLOT + 12 + 34 + 2 * 32 + 2
+  H = HEADER_H + TABS_H + BODY_H + FOOT_H
+end
 
 local page = "character" -- character, stats, bandolier, currency
 local FACE_PICK = { tooltip = "Change Appearance" }
@@ -80,7 +97,8 @@ local dollLabel, dollClass = nil, nil
 local function classId()
   local text = API.character.Label(3)
   if text ~= dollLabel then
-    local entry = social.Class(text)
+    local first = text and (text .. "\n"):match("^%s*(.-)%s*\n") or ""
+    local entry = first ~= "" and social.Class(first) or nil
     dollLabel, dollClass = text, entry and entry.bit + 1 or nil
   end
   return dollClass
@@ -773,6 +791,7 @@ end
 
 ui.window("Inventory", function()
   if not API.session.InGame() then return end
+  applySlotSize()
   OPTS.resizable[1], OPTS.resizable[2] = OPTS.size()
   hud.Dialog(WINDOW, "Inventory", OPTS, body)
 end)

@@ -91,14 +91,15 @@ std::string seconds_text(std::uint32_t ms) {
 
 } // namespace
 
-ActionsUi::ActionsUi(Config& config, std::filesystem::path config_path)
-    : config_(config), config_path_(std::move(config_path)) {
+ActionsUi::ActionsUi(Config& config, std::filesystem::path config_path, bool physical_keyboard)
+    : config_(config), config_path_(std::move(config_path)), physical_keyboard_(physical_keyboard) {
     reload_keymap();
 }
 
 void ActionsUi::reload_keymap() {
     keymap_.release_all(pending_key_releases_);
     cancel_key_capture();
+    cancel_diagnostic_capture();
     discard_hotbar_bindings();
     keymap_.reset_defaults(config_.get_bool("UseWASDDefault", true));
     keymap_.load(config_);
@@ -125,6 +126,7 @@ void ActionsUi::copy_key_bindings(const std::filesystem::path& from_file) {
     // End any commands held under the old mapping before processing input with the new one.
     keymap_.release_all(pending_key_releases_);
     cancel_key_capture();
+    cancel_diagnostic_capture();
     keymap_ = std::move(copied);
 }
 
@@ -141,7 +143,7 @@ void ActionsUi::press_social(std::int32_t social) {
 
 std::vector<game::KeyMap::Event> ActionsUi::process_keys(const platform::InputState& in, bool keyboard_free) {
     auto out = std::exchange(pending_key_releases_, {});
-    if (process_hotbar_binding_keys(in, out)) return out;
+    if (process_binding_keys(in, out)) return out;
     // InputState represents the end of the frame. Reconstruct modifier transitions to carry a quick chord's
     // state all the way to hotbar dispatch, even if the modifier was released again in this frame. Each key then
     // goes with the modifiers held when it went down, not those held when the frame ended: a fast Shift+1 tapped
@@ -192,6 +194,7 @@ std::vector<game::KeyMap::Event> ActionsUi::process_keys(const platform::InputSt
 }
 
 void ActionsUi::enter_zone(const std::filesystem::path& hot_buttons_ini) {
+    cancel_diagnostic_capture();
     discard_hotbar_bindings();
     store_.set_paging_context({});
     std::string who = hot_buttons_ini.string();
@@ -210,6 +213,7 @@ void ActionsUi::enter_zone(const std::filesystem::path& hot_buttons_ini) {
     store_.load(char_ini_);
     sets_.load(char_ini_);
     store_.load_lua(lua_socials_dir());
+    ++hotbutton_revision_;
     if (hooks_.forget_lua_social) hooks_.forget_lua_social(-1); // another character's socials
     state_ = {};
     log::info("hot buttons: {}", char_ini_path_.string());
@@ -229,7 +233,10 @@ void ActionsUi::copy_char_ini_sections(const IniFile& from, std::initializer_lis
     for (std::string_view section : sections)
         for (const std::string& key : from.keys(section))
             if (auto v = from.get(section, key)) char_ini_.set(section, key, *v);
-    if (reload) store_.load(char_ini_);
+    if (reload) {
+        store_.load(char_ini_);
+        ++hotbutton_revision_;
+    }
     sets_.load(char_ini_); // ([HBLoadouts] may be one of them)
     if (!char_ini_path_.empty()) char_ini_.save_later(char_ini_path_);
     dirty_ = false;
@@ -298,7 +305,7 @@ void ActionsUi::set_page(int bar, int page) {
 }
 
 void ActionsUi::update_hotbar_paging(const platform::InputState& input, const net::GameConnection* ready) {
-    const bool keyboard = ready && input.focused;
+    const bool keyboard = ready && input.focused && !diagnostic_capture_active();
     const auto& down = input.key_down;
     const auto focus_pet = ready ? ready->pets().focused : 0;
     store_.set_paging_context({
@@ -1281,6 +1288,7 @@ void ActionsUi::draw_actions(net::GameConnection& conn, const mech::Character* c
 }
 
 void ActionsUi::reset_keys() {
+    cancel_diagnostic_capture();
     keymap_.reset_defaults(config_.get_bool("UseWASDDefault", true));
     keymap_.save(config_);
     config_.save(config_path_);
@@ -1329,13 +1337,13 @@ void ActionsUi::draw_keys(net::GameConnection& conn) {
             ImGui::TableNextRow();
             ImGui::TableNextColumn();
             std::uint32_t label = game::command_label_eqstr(cmd);
-            ImGui::TextUnformatted(label ? conn.strings().format(label, {}).c_str() : game::command_name(cmd));
+            ImGui::TextUnformatted(label ? conn.strings().format(label, {}).c_str() : game::command_label_fallback(cmd));
             for (int bank = 0; bank < 2; ++bank) {
                 ImGui::TableNextColumn();
                 ImGui::PushID(cmd * 2 + bank);
                 bool capturing = capture_.command == cmd && capture_.bank == bank;
                 std::string text = capturing ? "..." : game::key_text(keymap_.binding(cmd, bank));
-                if (ImGui::Button(text.c_str(), ImVec2(-1, 0))) capture_ = {cmd, bank};
+                if (ImGui::Button(text.c_str(), ImVec2(-1, 0))) capture_key(cmd, bank);
                 if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
                     keymap_.bind(cmd, bank, game::KeyCombo{});
                     keymap_.save(config_);

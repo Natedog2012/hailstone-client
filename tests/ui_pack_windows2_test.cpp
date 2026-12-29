@@ -314,7 +314,7 @@ TEST_CASE("UI packs: the Box Set window shows the server's sets with their ticks
         pick.rows = {{"main", "Mainchar", "World", "", false, false, true},
                      {"alt1", "Altone", "World", "healers", true, false, false},
                      {"alt2", "Alttwo", "World", "", false, true, false},
-                     {"alt3", "", "World", "", true, false, false}};
+                     {"alt3", "", "World", "", true, false, false, true}};
         pick.ticked = 2;
         Session s(dir, pack);
         s.host.box_pick = &pick;
@@ -325,6 +325,27 @@ TEST_CASE("UI packs: the Box Set window shows the server's sets with their ticks
         s.frames(3);
         CHECK(s.host.box_pick_asked);
         CHECK(no_errors());
+        // Box before each character (this window's own and Alttwo's, online, greyed out): the second drawn is Altone's
+        if (std::string_view(pack) == "modern") {
+            REQUIRE(luaL_dostring(s.lua.state(), R"lua(
+                BOXES = {}
+                local checkbox = ui.Checkbox
+                ui.Checkbox = function(label, on, ...)
+                  local value, changed = checkbox(label, on, ...)
+                  if label == "Box" and BOXES then
+                    BOXES[#BOXES + 1] = tostring(on)
+                    if #BOXES == 2 then return not on, true end
+                  end
+                  return value, changed
+                end)lua") == LUA_OK);
+            s.host.box_pick_action.reset();
+            s.frames(1);
+            CHECK(s.lua.run_for_test("", "local b = table.concat(BOXES, ' ') BOXES = nil return b") == "false false false true");
+            REQUIRE(s.host.box_pick_action);
+            CHECK(s.host.box_pick_action->first == static_cast<int>(ui::BoxPickAction::ToggleBox));
+            CHECK(s.host.box_pick_action->second == 1);
+            s.host.box_pick_action.reset();
+        }
         // with a launch running beside the sets, and with no set to start
         ui::BoxLaunchView launch;
         launch.set = "Raid";
@@ -618,6 +639,217 @@ TEST_CASE("UI packs (modern): warmed Discipline, Actions and their manager previ
     }
 }
 
+TEST_CASE("UI packs: keybinding diagnostics reuse a stable review between changes") {
+    namespace sections = core::frame_sections;
+    for (const std::string pack : {"modern", "gamepad"}) {
+        CAPTURE(pack);
+        test::ScratchDir scratch("key_review_frames");
+        const auto dir = scratch.path();
+        fs::create_directories(dir / "game");
+        fs::copy(fs::path(__FILE__).parent_path().parent_path() / "ui" / pack, dir / pack, fs::copy_options::recursive);
+        std::unique_ptr<ImGuiContext, decltype(&ImGui::DestroyContext)> ctx(ImGui::CreateContext(), ImGui::DestroyContext);
+        ImGui::GetIO().IniFilename = nullptr;
+        ImGui::GetIO().BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+        Config config;
+        app::ActionsUi actions(config, dir / "hailstone.ini");
+        Session s(dir, pack);
+        s.host.actions = &actions;
+        s.host.hot_buttons = &actions.hot_buttons();
+        s.lua.set_entry_scripts({"key_diagnostics.lua"});
+        REQUIRE(actions.keymap().bind(static_cast<int>(game::KeyCommand::INVENTORY), 1, {0x11}));
+        REQUIRE(actions.keymap().bind(static_cast<int>(game::KeyCommand::JUMP), 0, {}));
+        auto& button = actions.hot_buttons().at(2, 3, 4);
+        button.type = game::HotButtonType::Social;
+        button.slot = 9;
+        auto& editor = s.host.key_diagnostics;
+        constexpr std::string_view section = "Lua window Keybinding diagnostics";
+        auto sample = [&](bool open, bool change) {
+            CAPTURE(open);
+            CAPTURE(change);
+            s.api.show("KeyDiagnosticsWindow", open);
+            s.frames(20);
+            REQUIRE(s.api.replaces("KeyDiagnosticsWindow"));
+            REQUIRE(editor.view(s.host).rows.size() == 2);
+            const auto initial = editor.view(s.host).revision;
+            sections::take();
+            sections::take_bytes();
+            constexpr int frames = 60;
+            for (int i = 0; i < frames; ++i) {
+                if (change) {
+                    const auto revision = editor.view(s.host).revision;
+                    REQUIRE(editor.action(s.host, "select", i % 2 + 1, 0, revision).empty());
+                }
+                s.frames(1);
+            }
+            const auto sizes = sections::take_bytes();
+            const auto times = sections::take();
+            REQUIRE(s.lua.load_status().errors.empty());
+            const auto size = std::ranges::find_if(sizes, [&](const auto& v) { return v.first == section; });
+            const auto time = std::ranges::find_if(times, [&](const auto& v) { return v.first == section; });
+            REQUIRE(size != sizes.end());
+            REQUIRE(time != times.end());
+            CAPTURE(size->second / frames);
+            CAPTURE(time->second / frames);
+            if (!change) {
+                CHECK(editor.view(s.host).revision == initial);
+                CHECK(size->second < 512 * frames);
+            }
+            CHECK(size->second < 16384 * frames);
+        };
+        sample(false, false);
+        sample(true, false);
+        sample(true, true);
+    }
+}
+
+TEST_CASE("UI packs: remap a conflicting shortcut from either bank and move a key only on Apply") {
+    for (const std::string pack : {"modern", "gamepad"}) {
+        CAPTURE(pack);
+        test::ScratchDir scratch("key_review_capture");
+        const auto dir = scratch.path();
+        fs::create_directories(dir / "game");
+        fs::copy(fs::path(__FILE__).parent_path().parent_path() / "ui" / pack, dir / pack, fs::copy_options::recursive);
+        std::unique_ptr<ImGuiContext, decltype(&ImGui::DestroyContext)> ctx(ImGui::CreateContext(), ImGui::DestroyContext);
+        auto& io = ImGui::GetIO();
+        io.IniFilename = nullptr;
+        io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+        Config config;
+        app::ActionsUi actions(config, dir / "hailstone.ini");
+        actions.enter_zone(dir / "hotbuttons.ini");
+        const game::KeyCombo w{0x11}, space{0x39};
+        const int jump = static_cast<int>(game::KeyCommand::JUMP);
+        REQUIRE(actions.keymap().bind(static_cast<int>(game::KeyCommand::INVENTORY), 0, w));
+        REQUIRE(actions.keymap().binding(jump, 0) == space);
+        actions.keymap().save(config);
+        REQUIRE(config.save_now(dir / "hailstone.ini"));
+        Session s(dir, pack);
+        s.display_size = {1600, 1000};
+        s.host.actions = &actions;
+        s.host.hot_buttons = &actions.hot_buttons();
+        s.lua.set_entry_scripts({"key_diagnostics.lua"});
+        s.api.show("KeyDiagnosticsWindow", true);
+        s.frames(3);
+        const auto& review = s.host.key_diagnostics.view(s.host);
+        REQUIRE(review.rows.size() == 1);
+        REQUIRE(review.rows[0].choices.size() == 2);
+        const int command = review.rows[0].choices[0].command;
+        // Measure the first action's controls in each pack. Leave hit testing and click dispatch to ImGui.
+        REQUIRE(s.lua.run_for_test("", R"lua(
+            local button = ui.InvisibleButton
+            ui.InvisibleButton = function(id, ...)
+                local clicked = button(id, ...)
+                if id == measure then
+                    local x, y, right, bottom = ui.GetItemRect()
+                    hitX, hitY, measure = (x+right)/2, (y+bottom)/2, nil
+                end
+                return clicked
+            end
+            v = hs.UI.settings.KeyDiagnostics({})
+            function refresh() return hs.UI.settings.KeyDiagnostics(v) == v end
+            return true
+        )lua") == "true");
+        auto click = [&](const std::string& id) {
+            CAPTURE(id);
+            s.lua.run_for_test("", "hitX, hitY, measure = nil, nil, '" + id + "'");
+            s.frames(1);
+            auto* lua = s.lua.state();
+            REQUIRE(lua_getglobal(lua, "hitX") == LUA_TNUMBER);
+            REQUIRE(lua_getglobal(lua, "hitY") == LUA_TNUMBER);
+            io.AddMousePosEvent(static_cast<float>(lua_tonumber(lua, -2)), static_cast<float>(lua_tonumber(lua, -1)));
+            lua_pop(lua, 2);
+            s.frames(2);
+            io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+            s.frames(1);
+            io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+            s.frames(2);
+            REQUIRE(s.lua.load_status().errors.empty());
+        };
+        click("##alternate");
+        REQUIRE(s.lua.run_for_test("", "return refresh() and v.captureChoice == 1 and v.captureBank == 2") == "true");
+        click("##cancel");
+        CHECK(s.lua.run_for_test("", "return refresh() and v.captureChoice == 0 and v.pending == 0") == "true");
+        click("##primary");
+        REQUIRE(actions.diagnostic_capture_active());
+        REQUIRE(s.lua.run_for_test("", "return refresh() and v.captureChoice == 1 and v.captureBank == 1") == "true");
+        platform::InputState input;
+        input.key_events = {{space.code, true, false}, {space.code, false, false}};
+        CHECK(actions.process_keys(input, true).empty());
+        s.frames(2);
+        REQUIRE(s.lua.run_for_test("", R"lua(
+            assert(refresh() and #v.conflicts > 0 and v.captureKey ~= "")
+            newKey = v.captureKey
+            return type(v.conflicts[1]) == "string"
+        )lua") == "true");
+        click("##move");
+        CHECK(s.lua.run_for_test("", R"lua(
+            assert(refresh() and #v.conflicts == 0 and v.captureBank == 0 and v.remaining == 0)
+            local row = v.rows[1]
+            local owner = row.choices[1]
+            return row.edited and row.resolved and owner.primaryChanged and owner.primary == newKey and not owner.owns
+        )lua") == "true");
+        CHECK(actions.keymap().binding(command, 0) == w);
+        CHECK(actions.keymap().binding(jump, 0) == space);
+        click("##apply");
+        CHECK(actions.keymap().binding(command, 0) == space);
+        CHECK_FALSE(actions.keymap().binding(jump, 0).bound());
+        CHECK(s.host.key_diagnostics.view(s.host).rows.empty());
+    }
+}
+
+TEST_CASE("UI packs (modern): diagnostics mark only the selected hotbutton's visible page and spell gem") {
+    test::ScratchDir scratch("ui_pack_diagnostic_target");
+    const auto dir = scratch.path();
+    fs::create_directories(dir / "game");
+    fs::copy(fs::path(__FILE__).parent_path().parent_path() / "ui" / "modern", dir / "modern", fs::copy_options::recursive);
+    std::unique_ptr<ImGuiContext, decltype(&ImGui::DestroyContext)> ctx(ImGui::CreateContext(), ImGui::DestroyContext);
+    ImGui::GetIO().IniFilename = nullptr;
+    ImGui::GetIO().BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+
+    game::HotButtonStore store;
+    Session s(dir, "modern");
+    s.host.hot_buttons = &store;
+    s.lua.set_entry_scripts({"hotbuttons.lua", "spellgems.lua"});
+    s.api.show("HotButtonWnd", true);
+    s.api.show("CastSpellWnd", true);
+    REQUIRE(s.lua.run_for_test("", R"lua(
+        reads, marks, page, gem = 0, 0, 1, 2
+        hs.KeyDiagnosticTarget = function()
+            reads = reads + 1
+            if page then return 1, page, 3, gem end
+        end
+        hs.GemInfo = function(_, id, into)
+            into.shown = id ~= 'CSPW_Spell0'
+            return into
+        end
+        local rect = ui.DrawRect
+        ui.DrawRect = function(x, y, right, bottom, r, g, b, a, ...)
+            local c = modern_colors.xp
+            if r == c[1] and g == c[2] and b == c[3] and a == 1 then marks = marks + 1 end
+            return rect(x, y, right, bottom, r, g, b, a, ...)
+        end
+        return true
+    )lua") == "true");
+    auto check = [&](std::string_view next, int reads, int marks) {
+        CAPTURE(next);
+        REQUIRE(s.lua.run_for_test("", "reads, marks = 0, 0; " + std::string(next) + "; return true") == "true");
+        s.frames(1);
+        REQUIRE(s.lua.load_status().errors.empty());
+        CHECK(s.lua.run_for_test("", "return reads") == std::to_string(reads));
+        CHECK(s.lua.run_for_test("", "return marks") == std::to_string(marks));
+    };
+    s.frames(2);
+    check("page, gem = 1, 2", 0, 0);
+    s.api.show("KeyDiagnosticsWindow", true);
+    check("page, gem = 1, 2", 1, 2);
+    check("page = 2", 1, 1);
+    check("gem = 1", 1, 0); // the hidden gem is not the first visible one
+    check("page, gem = 1, 0", 1, 1);
+    check("page = nil", 1, 0);
+    s.api.show("KeyDiagnosticsWindow", false);
+    check("page = 1", 0, 0);
+    CHECK_FALSE(s.api.replaces("KeyDiagnosticsWindow"));
+}
+
 TEST_CASE("UI packs (modern): switching warmed hotbar pages keeps slot records and reads both key banks once") {
     test::ScratchDir scratch("ui_pack_hotbar_active_paging");
     const auto dir = scratch.path();
@@ -738,6 +970,69 @@ TEST_CASE("UI packs (modern): a hotbar colour still draws without allocation aft
     const auto bar = std::ranges::find_if(rows, [](const auto& row) { return std::string_view(row.first) == "Lua window Hotbuttons"; });
     REQUIRE(bar != rows.end());
     CHECK(bar->second < 128 * samples);
+}
+
+TEST_CASE("UI packs: target health and hate patterns and warnings follow Color Vision independently") {
+    for (const std::string_view pack : {"modern", "gamepad"}) {
+        CAPTURE(pack);
+        test::ScratchDir scratch("ui_pack_target_cues");
+        const auto dir = scratch.path();
+        fs::create_directories(dir / "game");
+        fs::copy(fs::path(__FILE__).parent_path().parent_path() / "ui" / pack, dir / pack, fs::copy_options::recursive);
+        std::unique_ptr<ImGuiContext, decltype(&ImGui::DestroyContext)> ctx(ImGui::CreateContext(), ImGui::DestroyContext);
+        ImGui::GetIO().IniFilename = nullptr;
+        ImGui::GetIO().BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+        Session s(dir, std::string(pack));
+        if (pack == "modern") s.lua.set_entry_scripts({"target.lua"});
+        else s.lua.set_entry_scripts({"hud.lua", "hudextras.lua"});
+        lua_State* L = s.lua.state();
+        auto run = [&](const char* code) {
+            if (luaL_dostring(L, code) != LUA_OK) FAIL(lua_tostring(L, -1));
+        };
+        run(R"lua(
+            local gauge, label, option, draw = hs.Gauge, hs.Label, hs.Option, ui.DrawLine
+            local hp, hate, settings = 18, 92, {}
+            hs.WindowShown = function(w) return w == "TargetWindow" or w == "AggroMeterWnd" end
+            hs.TargetIdentity = function() return 10, true end
+            hs.Gauge = function(id, ...)
+              if id == 6 then return hp / 100, "Target", hp end
+              if id == 149 then return hate / 100, "", hate end
+              return gauge(id, ...)
+            end
+            hs.Label = function(id, ...)
+              if id == 28 then return "Target" end
+              if id == 29 then return tostring(hp) end
+              if id == 305 then return tostring(hate) end
+              return label(id, ...)
+            end
+            hs.Option = function(key) return settings[key] or option(key) end
+            function sample(mode, patterns, symbols, health, share)
+              settings.colour_vision, settings.vision_patterns, settings.vision_symbols = mode, patterns, symbols
+              hp, hate, strokes = health, share, 0
+              ui.SetSetting("test.target.cues", tostring(mode) .. patterns .. symbols)
+            end
+            ui.DrawLine = function(x, y, x2, y2, ...)
+              if y ~= y2 then strokes = strokes + 1 end
+              return draw(x, y, x2, y2, ...)
+            end
+            sample(0, 1, 1, 18, 92)
+        )lua");
+        s.frames(2);
+        auto check = [&](const char* sample, const char* assertion) {
+            run(sample);
+            s.frames(1);
+            REQUIRE(s.lua.load_status().errors.empty());
+            run(assertion);
+        };
+        check("sample(0, 1, 1, 18, 92)", "baseline = strokes");
+        check("sample(1, 0, 0, 18, 92)", "assert(strokes == baseline)");
+        check("sample(1, 1, 0, 18, 0)", "assert(strokes > baseline)");
+        check("sample(1, 1, 0, 0, 92)", "assert(strokes > baseline)");
+        check("sample(1, 0, 1, 25, 75)", "assert(strokes == baseline)");
+        check("sample(1, 0, 1, 24, 75)", "assert(strokes > baseline)");
+        check("sample(1, 0, 1, 25, 76)", "assert(strokes > baseline)");
+        check("sample(0, 1, 1, 18, 92)", "assert(strokes == baseline)");
+    }
 }
 
 TEST_CASE("UI packs: clicking the target of target health bar requests and applies the new target") {
@@ -3346,7 +3641,7 @@ local rows = {
   "Blocked Buffs", "Blocked Pet Buffs", "Auras",
   "Miscellaneous", "Bazaar Search", "Barter Search", "Tribute", "PvP Stats", "Mail", "Mercenaries",
   "Inventory", "Network Bar", "Options", "Help", "Everquest Help", "Box Set", "Lua Scripts", "Web Browser", "Report a Bug",
-  "Camp & Quit",
+  "Game Help", "Keybinding Diagnostics", "Camp & Quit",
   "Marketplace", "Real Estate", "Manage", "Plot Search", "Real Estate Items", "Plugins",
 }
 if modernPack then

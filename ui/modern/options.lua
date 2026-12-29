@@ -18,6 +18,7 @@ local T = dofile("lib/theme.lua")
 local snap = dofile("lib/snap.lua")
 local esc = dofile("lib/escape.lua")
 local interfaceStatus = dofile("lib/interface_status.lua")
+local petLayout = dofile("lib/pet_layout.lua")
 local OptionContributions = dofile("lib/option_contributions.lua")
 local C = T.color
 local WINDOW = "OptionsWindow"
@@ -307,6 +308,7 @@ end
 local function ticks(name, label, text, tooltip) slider(name, label, 0, 20, text, tooltip) end
 
 local function pct(v) return string.format("%d %%", v) end
+local function deg(v) return v .. "°" end
 
 -- ---------------------------------------------------------------- General
 -- The original's General page (and its Mail page): game options, kept per character (options.ini, over eqclient.ini).
@@ -373,6 +375,8 @@ local function generalTab()
     check("fast_item_destroy", "Fast Item Destroy",
       "Toggle whether you want to destroy items without a confirmation window.")
     check("loot_all_confirm", "Confirm Loot All", "Toggle whether you want to loot all with a confirmation window.")
+    check("temporary_item_warning", "Temporary Item Warning",
+      "Hailstone: when you camp, show temporary items in your inventory, bank and shared bank that may disappear while you're offline.")
     combo("fast_drop", "Fast Drop", { "With confirmation", "Without confirmation", "Never" },
       "Dropping an item on the ground: whether it asks first, or never drops it.", { 0, 1, -1 })
     combo("loot_no_drop", "Loot No Drop Items", { "Always", "Not Usable", "Never" },
@@ -409,6 +413,13 @@ local function generalTab()
       local v = math.floor((tonumber(ui.GetSetting("menus.scale")) or 1.25) * 100 + 0.5)
       local nv, changed = ui.SliderInt("##menus.scale", v, 75, 200, v .. " %")
       if changed then ui.SetSetting("menus.scale", string.format("%.2f", nv / 100)) end
+    end)
+    -- inventory.lua's inventory.slot_size (default 36 px; 32..64 px)
+    row("Inventory Slot Size", "The default size of worn and carried slots in the Inventory window (32 to 64 px). Resizing the window still scales the paper doll slots up to 64 px.", function()
+      local v = math.floor((tonumber(ui.GetSetting("inventory.slot_size")) or 36) + 0.5)
+      if v < 32 then v = 32 elseif v > 64 then v = 64 end
+      local nv, changed = ui.SliderInt("##inventory.slot_size", v, 32, 64, v .. " px")
+      if changed then ui.SetSetting("inventory.slot_size", tostring(nv)) end
     end)
     check("pet_window_popup", "Pet Window Auto-Popup", "The pet window opens when you get a pet.")
     check("target_click_help", "Target Click Shows Help",
@@ -473,6 +484,141 @@ local MIN_TEXT_SIZES = { 0, 10, 11, 12, 13, 14, 16, 18, 20, 24 }
 local MIN_TEXT_NAMES = {}
 for i, v in ipairs(MIN_TEXT_SIZES) do MIN_TEXT_NAMES[i] = v == 0 and "Off" or (v .. " pt") end
 
+-- The View sliders have a Default button. Keep their draw callbacks and labels across frames.
+local function viewSlider(name, label, min, max, text, tooltip, default)
+  local id, reset = "##" .. name, "Default##" .. name
+  local value, shown
+  local function draw()
+    ui.SetNextItemWidth(ui.GetContentRegionAvail() - 70 * U)
+    local nv, changed = ui.SliderInt(id, value, min, max, shown)
+    if changed then setOption(name, nv) end
+    tip(tooltip)
+    ui.SameLine()
+    if ui.Button(reset, 62 * U, 0) then setOption(name, default) end
+  end
+  return function()
+    local v = API.settings.Option(name)
+    if v == nil then lastRowShown = false return end
+    if v ~= value then value, shown = v, text(v) end
+    row(label, tooltip, draw, name)
+  end
+end
+local fieldOfView = viewSlider("fov", "Field of View", 45, 120, deg,
+  "Degrees across the screen. The original's is 63.", -1)
+local shoulderOffset = viewSlider("shoulder_offset", "Shoulder Offset", 0, 40, pct,
+  "Press Toggle camera view (F9 by default) to cycle over your right and left shoulders. "
+  .. "The offset is a percentage of the camera distance. Set it to 0% to skip both views.", 25)
+
+local function colorButton(name, rgb, id, child)
+  local r, g, b = (rgb >> 16 & 0xff) / 255, (rgb >> 8 & 0xff) / 255, (rgb & 0xff) / 255
+  ui.PushStyleColor(ui.Col.Button, r, g, b, 1)
+  ui.PushStyleColor(ui.Col.ButtonHovered, r, g, b, 0.85)
+  ui.PushStyleColor(ui.Col.ButtonActive, r, g, b, 0.7)
+  if ui.Button(id, 60 * U, 0) and canChange(name) then API.windows.ClickChild(WINDOW, child) end
+  ui.PopStyleColor(3)
+end
+
+local INDICATOR_VIEWS = { "Arrows", "Labels", "Opacity and Fade", "Colors" }
+local INDICATOR_EDGES = { "Auto", "Left/right edges", "Top/bottom edges", "Left only", "Right only", "Top only", "Bottom only" }
+local INDICATOR_SHAPES = { "Arrow", "Chevron", "Triangle" }
+local INDICATOR_COLORS = { "Above", "Level", "Below", "Text", "Panel" }
+local indicatorView = 1
+
+local function indicatorDistance(name, label, lo, hi, tooltip)
+  local v = API.settings.Option(name)
+  if v == nil then return end
+  row(label, tooltip, function()
+    local text = v == 0 and "Off" or v .. " units"
+    local step, changed = ui.SliderInt("##" .. name, v // 10, lo // 10, hi // 10, text)
+    if changed then setOption(name, step * 10) end
+  end, name)
+end
+
+local function indicatorOptions()
+  check("group_indicators", "Show Offscreen Arrows",
+    "Show the direction of group members outside your view in this zone, where map markers are allowed.")
+  -- Search all four views, even when the arrows are off. Changing a detail never enables the overlay.
+  local searching = search ~= ""
+  if not searching and API.settings.Option("group_indicators") ~= 1 then return end
+  check("group_indicator_all", "Show All Members",
+    "Show all eligible group members. Turn this off to use your current pins again.")
+  if API.settings.Option("group_indicator_all") == 1 then
+    note("Pins are hidden while showing everyone. Your selections are kept.")
+  else
+    note("Pin a member in the Group window or right-click their name to switch their arrow on or off.")
+  end
+  if not searching then
+    row("Customize Indicators", nil, function()
+      if ui.BeginCombo("##group_indicator_view", INDICATOR_VIEWS[indicatorView]) then
+        for i, title in ipairs(INDICATOR_VIEWS) do
+          if ui.Selectable(title, i == indicatorView) then indicatorView = i end
+        end
+        ui.EndCombo()
+      end
+    end)
+  end
+  if searching or indicatorView == 1 then
+    combo("group_indicator_placement", "Placement", INDICATOR_EDGES,
+      "Choose which screen edges can hold arrows. Each arrow still points toward its member.")
+    combo("group_indicator_shape", "Arrow Shape", INDICATOR_SHAPES, "Choose an arrow, chevron or triangle.")
+    slider("group_indicator_size", "Indicator Scale", 60, 180, pct,
+      "Scale the arrows and their labels together. 100% is the normal size at your current UI scale.")
+    slider("group_indicator_inset", "Edge Inset", 4, 80, function(v) return v .. " px" end,
+      "Leave at least this much space between the arrows and the edge of the view.")
+    check("group_indicator_background", "Label Background", "Show a panel behind the text.")
+  end
+  if searching or indicatorView == 2 then
+    check("group_indicator_name", "Show Name", "Identify the member by name or group slot.")
+    if searching or API.settings.Option("group_indicator_name") ~= 0 then
+      check("group_indicator_compact", "Use F-Key Labels", "Use the group slot (F2 to F6) in place of the member's name.")
+    end
+    check("group_indicator_rear", "Show Behind", "Add Behind to the label for members behind the camera.")
+    check("group_indicator_distance", "Show Distance", "Show the distance to each member in world units, including height.")
+    check("group_indicator_health", "Show Health", "Show each member's HP percentage when available.")
+    check("group_indicator_elevation", "Show Elevation Label",
+      "Show whether each member is above, below or level with you. Arrow colors still show elevation when this is off.")
+    if searching or API.settings.Option("group_indicator_elevation") ~= 0 then
+      check("group_indicator_numbers", "Show Height Difference",
+        "Show the number of units above or below you alongside the elevation cue.")
+    end
+    slider("group_indicator_height", "Level Within", 0, 30, function(v) return v .. " units" end,
+      "Treat members this many units above or below your feet as level with you.")
+  end
+  if searching or indicatorView == 3 then
+    slider("group_indicator_opacity", "Opacity", 20, 100, pct, "How solid the arrows and their labels look before fading.")
+    indicatorDistance("group_indicator_fade", "Start Fading At", 0, 2000,
+      "Fade distant indicators beyond this distance. Set to zero to turn fading off.")
+    if searching or (API.settings.Option("group_indicator_fade") or 0) > 0 then
+      indicatorDistance("group_indicator_fade_span", "Fade Distance", 10, 1000,
+        "How far beyond the start the indicator reaches its minimum opacity.")
+      slider("group_indicator_fade_min", "Minimum Opacity", 0, 100, pct,
+        "Percentage of the chosen opacity left after the fade. Zero hides distant indicators completely.")
+    end
+  end
+  if searching or indicatorView == 4 then
+    local any, canReset = false, true
+    for _, part in ipairs(INDICATOR_COLORS) do
+      local name = "group_indicator_color_" .. part:lower()
+      local rgb = API.settings.Option(name)
+      if rgb then
+        any, canReset = true, canReset and canChange(name)
+        row(part .. " Color", "Click to choose a color.", function()
+          colorButton(name, rgb, "##" .. name, "GroupIndicatorColor" .. part)
+        end, name)
+      end
+    end
+    if any then
+      row("", "Restore the default group indicator colors.", function()
+        if not canReset then ui.BeginDisabled() end
+        if ui.Button("Default Colors##group_indicators") and canReset then
+          API.windows.ClickChild(WINDOW, "GroupIndicatorColorDefault")
+        end
+        if not canReset then ui.EndDisabled() end
+      end)
+    end
+  end
+end
+
 local function displayTab()
   section("Window", function()
     combo("window_mode", "Display Mode", { "Windowed", "Borderless Fullscreen", "Fullscreen" },
@@ -532,24 +678,14 @@ local function displayTab()
     combo("hero_forge_armor", "Hero's Forge Armor",
       { "None", "Me", "My Group", "My Raid", "All PCs", "Me + NPCs", "Group + NPCs", "Raid + NPCs", "All" },
       "Whose Hero's Forge armor is shown. Changes at once.")
-    local fov = API.settings.Option("fov")
-    if fov ~= nil then
-      row("Field of View", "Degrees across the screen. The original's is 63.", function()
-        local w = ui.GetContentRegionAvail()
-        ui.SetNextItemWidth(w - 70 * U)
-        local nv, changed = ui.SliderInt("##fov", fov, 45, 120, fov .. "°")
-        if changed then setOption("fov", nv) end
-        ui.SameLine()
-        if ui.Button("Default##fov", 62 * U, 0) then setOption("fov", -1) end
-      end, "fov")
-    end
+    fieldOfView()
+    shoulderOffset()
   end)
   -- Hailstone's isometric camera (docs/isometric.md): the iso_* options, also /camera.
   section("Isometric Camera", function()
     check("click_move", "Click to Move in Every Camera",
       "Click the ground to walk there, and click a door, an item or an NPC out of reach to walk to it and use it, "
       .. "in the other cameras too. The isometric camera always moves this way.")
-    local deg = function(v) return v .. "°" end
     check("iso_camera", "Isometric Camera",
       "Look down on your character from above and to one side, and click to move. /camera iso and /camera behind "
       .. "switch too; a hot button with /camera toggle gives it a key.")
@@ -622,6 +758,11 @@ local function displayTab()
         end
       end)
     end
+    row("Pet layout", "Stock uses your Unit Frame Manager design. Pack view shows additional pets when available.",
+      petLayout.Combo)
+    if petLayout.Current() ~= "Stock" then
+      row("Show pet banner", "Use the larger illustrated header on all three pet dashboards.", petLayout.BannerCheckbox)
+    end
     -- The original's General page font button and list (the system's faces; /fontface).
     local fonts = API.settings.OptionChoices("font_face")
     if fonts and #fonts > 0 then
@@ -668,19 +809,12 @@ local function displayTab()
     check("offer_layout_copy", "Offer Layouts to New Characters",
       "Hailstone: a character's first time in the world opens Copy Layout, to start from another character's windows, hot buttons and settings.")
   end)
+  section("Offscreen Group Indicators", indicatorOptions)
   -- Hailstone's accessibility options (game/accessibility.h; docs/dev-ui.md "Accessibility"), the player's own
   -- (hailstone.ini accessibility.*, shared by every character).
   section("Accessibility", function()
-    T.RefreshColourVision() -- this UI's meaning colours follow a change at once (lib/palettes.lua colourVision)
-    local modes = API.settings.OptionChoices("colour_vision")
-    if modes and #modes > 0 then
-      combo("colour_vision", "Colour Vision", modes,
-        "Hailstone: colours chosen to stay apart for that kind of colour blindness: the con colours (target, names, "
-        .. "map, chat) and this UI's health, good and bad colours. Red-green modes use Okabe and Ito's set, "
-        .. "blue-yellow Paul Tol's.")
-    end
     check("con_labels", "Con Labels",
-      "Hailstone: show con colours in words on targets, nameplates and extended targets.")
+      "Hailstone: show con colors in words on targets, nameplates and extended targets.")
     combo("min_text_size", "Minimum Text Size", MIN_TEXT_NAMES,
       "Hailstone: no text in the windows is drawn smaller than this. Windows made for smaller text may crowd.",
       MIN_TEXT_SIZES)
@@ -688,14 +822,14 @@ local function displayTab()
       "Hailstone: how strongly full-screen effects show: the lightning's flash, the camera shaking and being drunk "
       .. "warping the view. 0 % turns them off.")
   end)
-  -- Hailstone's target ring settings (app/target_ring.cpp; docs/graphics.md "The target ring"): its colour for each
-  -- con (the colour picker, hs.ClickChild TargetRingColor<n>), how opaque and how bright it is, and its cues.
+  -- Hailstone's target ring settings (app/target_ring.cpp; docs/graphics.md "The target ring"): its color for each
+  -- con (the color picker, hs.ClickChild TargetRingColor<n>), how opaque and how bright it is, and its cues.
   section("Target Ring", function()
     check("target_ring_cues", "Cues",
       "Hailstone: the ring sweeps in when you change target, and turns faster and pulses while you auto attack.")
     check("target_ring_xray", "Through Models",
       "Hailstone: the part of the ring hidden behind characters and walls shows faintly through them.")
-    slider("target_ring_opacity", "Opacity", 25, 200, pct, "How solid the ring is, against the con colour's own.")
+    slider("target_ring_opacity", "Opacity", 25, 200, pct, "How solid the ring is, against the con color's own.")
     slider("target_ring_glow", "Glow", 0, 100, pct, "How brightly the ring's core shines (with the bloom).")
     -- Max Size (game::cap_ring_radius): 4 .. 40 units, and the slider's top end (41) is Off, the original's size.
     local maxSize = API.settings.Option("target_ring_max_size")
@@ -714,15 +848,8 @@ local function displayTab()
       local rgb = API.settings.Option(name)
       if rgb then
         canResetColours = canResetColours and canChange(name)
-        row(con[1], "Hailstone: the ring's colour for a target that cons " .. con[2] .. ". Click to change it.", function()
-          local r, g, b = (rgb >> 16 & 0xff) / 255, (rgb >> 8 & 0xff) / 255, (rgb & 0xff) / 255
-          ui.PushStyleColor(ui.Col.Button, r, g, b, 1)
-          ui.PushStyleColor(ui.Col.ButtonHovered, r, g, b, 0.85)
-          ui.PushStyleColor(ui.Col.ButtonActive, r, g, b, 0.7)
-          if ui.Button("##ringcolor" .. i, 60 * U, 0) and canChange(name) then
-            API.windows.ClickChild(WINDOW, "TargetRingColor" .. (i - 1))
-          end
-          ui.PopStyleColor(3)
+        row(con[1], "Hailstone: the ring's color for a target that cons " .. con[2] .. ". Click to change it.", function()
+          colorButton(name, rgb, "##ringcolor" .. i, "TargetRingColor" .. (i - 1))
         end, name)
       end
     end
@@ -1184,6 +1311,8 @@ local function graphicsTab()
       "Grass, flowers and ferns on the newer zones' open ground, and Hailstone's grass on classic zones such as East Commonlands (/showgrass).")
     slider("flora_distance", "Flora Distance", 400, 2400, units,
       "How far round the camera shrubs, flowers, ferns and the newer zones' own plants are drawn. Past 400 units they thin out with distance. Further is slower. Hailstone's grass has its own: End Distance under Grass - Far.")
+    slider("night_life", "Fireflies and Wisps", 0, 200, pct,
+      "How many groups of fireflies and will-o-wisps gather over the grass outdoors on clear nights, and how many are in each (modern lighting). The nearest groups light the ground faintly. 0% is none.")
     slider("grass_blade_width", "Blade Width", 25, 300, pct,
       "How wide each blade of Hailstone's grass is, near and far. Wider covers more of the ground.")
     slider("grass_face", "Face Camera", 0, 100, pct,
@@ -1385,6 +1514,7 @@ local function graphicsTab()
     if API.settings.Option("sharpness") ~= nil then setOption("sharpness", 10) end
     setOption("max_camera_distance", 60)
     if API.settings.Option("flora_distance") ~= nil then setOption("flora_distance", 400) end
+    if API.settings.Option("night_life") ~= nil then setOption("night_life", 100) end
     if API.settings.Option("grass_tweaks") ~= nil then setOption("grass_tweaks", 0) end
   end
 end
@@ -1608,7 +1738,8 @@ local function listSearchRows(id, rows, context, filter)
   return list.matches
 end
 
-local beforeKeySearch
+local beforeKeySearch, diagnosticCount, diagnosticLabel
+local diagnosticHelp = "Review conflicting shortcuts and broken hotbuttons."
 local function restoreKeyFilter()
   if beforeKeySearch ~= nil then
     API.windows.ComboSelect(WINDOW, KEYS_FILTER, beforeKeySearch)
@@ -1616,8 +1747,10 @@ local function restoreKeyFilter()
   end
 end
 
-local function keyBindings()
-  local choices, selected = API.windows.ComboInfo(WINDOW, KEYS_FILTER)
+local function keyBindings(pings)
+  local list = pings and "PingAssignmentList" or KEYS_LIST
+  local choices, selected
+  if not pings then choices, selected = API.windows.ComboInfo(WINDOW, KEYS_FILTER) end
   local searchableRows
   if search ~= "" then
     -- Search all commands while the result list is shown, then return Controls to the player's filter.
@@ -1629,7 +1762,8 @@ local function keyBindings()
     local rows = API.windows.ListInfo(WINDOW, KEYS_LIST)
     if not rows then return end
     searchableRows = listSearchRows(KEYS_LIST, rows, "Key Bindings", selected)
-    if #searchableRows == 0 and not searchMatch("Default Keys", nil, "Key Bindings") then return end
+    if #searchableRows == 0 and not searchMatch("Default Keys", nil, "Key Bindings")
+        and not searchMatch("Keybinding Diagnostics", diagnosticHelp, "Key Bindings") then return end
   end
   resultHeading()
   heading("Key Bindings")
@@ -1643,11 +1777,25 @@ local function keyBindings()
       end
       ui.EndCombo()
     end
-    ui.SameLine()
+    if ui.GetContentRegionAvail() >= 500 * U then ui.SameLine() end
   end
-  if ui.Button("Default Keys", 0, 0) then API.windows.Button(WINDOW, "OKP_DefaultKeysButton") end
-  ui.TextDisabled("Click a key to change it, then press the new key (Escape clears it). Red: the key is bound to another command too.")
-  local rows = searchableRows and #searchableRows or API.windows.ListInfo(WINDOW, KEYS_LIST)
+  if pings then
+    ui.TextWrapped("Select a key and press its replacement. Escape clears it. Red marks a shared key.")
+  else
+    if ui.Button("Default Keys", 0, 0) then API.windows.Button(WINDOW, "OKP_DefaultKeysButton") end
+    local count = API.settings.KeyDiagnosticCount()
+    if count ~= diagnosticCount then
+      diagnosticCount, diagnosticLabel = count, "Diagnostics (" .. count .. ")"
+    end
+    ui.SameLine()
+    if ui.Button(diagnosticLabel, 0, 0) then
+      API.windows.Show("KeyDiagnosticsWindow", true)
+      openedManager = true
+    end
+    tip(diagnosticHelp)
+    ui.TextDisabled("Click a key, then press its replacement. Escape clears it. Red keys are shared.")
+  end
+  local rows = searchableRows and #searchableRows or API.windows.ListInfo(WINDOW, list)
   if not rows then return end
   local availW, availH = ui.GetContentRegionAvail()
   local keyWidth = math.min(120 * U, availW * 0.25)
@@ -1668,7 +1816,7 @@ local function keyBindings()
         local kc = texts.colors and texts.colors[c]
         if kc then ui.PushStyleColor(ui.Col.Text, kc[1], kc[2], kc[3], 1) end
         if ui.Selectable((t ~= "" and t or "-") .. "##" .. r .. "_" .. c, false) then
-          API.windows.ListClick(WINDOW, KEYS_LIST, r, "left", c - 1)
+          API.windows.ListClick(WINDOW, list, r, "left", c - 1)
         end
         if kc then ui.PopStyleColor() end
         if kc and ui.IsItemHovered() then showTip("This key is bound to another command too.") end
@@ -1684,7 +1832,7 @@ local function keyBindings()
         ui.TableNextRow()
         ui.TableNextColumn()
         local _, rowY = ui.GetCursorScreenPos()
-        local texts = rowY + lineH >= viewY and rowY <= viewY + viewH and API.windows.ListRow(WINDOW, KEYS_LIST, r)
+        local texts = rowY + lineH >= viewY and rowY <= viewY + viewH and API.windows.ListRow(WINDOW, list, r)
         if not texts then
           ui.Dummy(0, lineH)
         else
@@ -1703,6 +1851,22 @@ local function keyBindings()
     end
     ui.EndTable()
   end
+end
+
+local pingAudiences = { "Automatic", "Group", "Raid" }
+local function pingRadius(v) return v .. " px" end
+local function pingSettings()
+  check("ping_enabled", "Enable pings", "Enable built-in Beacon pings for this character.")
+  combo("ping_audience", "Send to", pingAudiences, "Automatic sends to your raid when raided, otherwise your group. Choose Group to prefer your subgroup. Servers without a ping relay receive only the [PING] chat line.")
+  check("ping_mute", "Mute ping sounds", "Keep the visual markers without playing a sound.")
+  check("ping_hide_bar", "Hide quick controls", "The bar only appears in a group or raid. Drag the grip to move it. Shortcuts still work when hidden.")
+  slider("ping_radius", "Wheel radius", 64, 120, pingRadius, "Size of the ping wheel in pixels. The default is 82.")
+end
+
+local function pingsPage()
+  section("Beacon pings", pingSettings)
+  -- Controls already includes these commands in a global search.
+  if search == "" then keyBindings(true) end
 end
 
 local function controlsTab()
@@ -2028,7 +2192,7 @@ end
 -- ---------------------------------------------------------------- window
 local WINDOW_SECTIONS = { Window = true, ["Frame Rates"] = true }
 local RENDER_SECTIONS = { Particles = true, Picture = true, ["Character Models and Lighting (restart)"] = true }
-local HUD_SECTIONS = { Interface = true, ["Target Ring"] = true, Windows = true }
+local HUD_SECTIONS = { Interface = true, ["Offscreen Group Indicators"] = true, ["Target Ring"] = true, Windows = true }
 local CHARACTER_SECTIONS = { Character = true, Combat = true, Items = true, Purchases = true,
   ["Mercenaries and Offline Mode"] = true, ["Movement and Clicking"] = true }
 local SOCIAL_SECTIONS = { Social = true, Mail = true }
@@ -2040,6 +2204,44 @@ local function graphicsPage()
   rememberGraphicsStart()
   graphicsPreset()
   drawSections(displayTab, WINDOW_SECTIONS)
+  local stream = API.settings.Option("streamer_supported")
+  if stream ~= nil then
+    section("Streamer Mode (Vulkan only)", function()
+      if stream == 0 then
+        row("Stream output", "Streamer Mode requires Vulkan.", function()
+          ui.TextWrapped("Available in the main client running Vulkan.")
+        end)
+        return
+      end
+      check("streamer_mode", "Open Stream Output",
+        "Privacy for streaming or recording. The separate window omits the game UI, chat, tells and nameplates. "
+        .. "It stays black outside the world. Your own screen stays unchanged. Turn off Frame Generation first.")
+      note("Use OBS Window Capture for “Hailstone Stream Output”. On Windows, select “Window title must match”. "
+        .. "Capturing the game or desktop can reveal private details.")
+      check("streamer_vitals", "Show Vitals on Stream", "Show health, mana and endurance bars without your name.")
+      combo("streamer_fps", "Stream Frame Limit", { "15 FPS", "30 FPS", "60 FPS" },
+        "The most frames per second copied to the stream window. Lower this to reduce the work of copying frames.")
+      combo("streamer_resolution", "Stream Resolution", { "720p", "1080p", "Native" },
+        "Fit the whole image within 1280 × 720 or 1920 × 1080 without enlarging it, or use the game's native resolution.")
+      note("720p and 1080p are maximum sizes. Native uses the game's full resolution and can slow the game the most.")
+    end)
+  end
+  if API.settings.Option("camera_fade_enabled") ~= nil then
+    section("Camera Obstruction Fading", function()
+      check("camera_fade_enabled", "Fade Obstructions",
+        "Fade models that block your view. In first person, only nearby allies and companions can fade, "
+        .. "and only if you turn on their options below. Fading keeps your click-through settings.")
+      check("camera_fade_equipment", "Your Equipment",
+        "Fade your weapons, shield or attached helmet when they block the view.")
+      check("camera_fade_self", "Your Character", "Fade your character when the third-person camera gets very close.")
+      check("camera_fade_allies", "Group and Raid",
+        "Fade other players in your group or raid. Enemies and your current target stay visible.")
+      check("camera_fade_pets", "Pets and Mercenaries",
+        "Fade your own pets and mercenaries and those of your group or raid. Your current target stays visible.")
+      slider("camera_fade_minimum", "Minimum Opacity", 5, 80, pct,
+        "How much of an obstruction remains visible at full fade. Lower values make it easier to see through.")
+    end)
+  end
   if search ~= "" or ui.CollapsingHeader("Advanced rendering") then
     graphicsTab()
     drawSections(displayTab, RENDER_SECTIONS)
@@ -2092,17 +2294,288 @@ local function chatPage()
   chatViews[chatView][3]()
 end
 
+local vision = dofile("lib/colour_vision.lua")
+local accessView = 1
+local function accessGeneral() drawSections(displayTab, ACCESS_SECTIONS) end
+local function accessVision()
+  if search == "" then
+    vision.draw(U, setOption, canChange)
+    return
+  end
+  section("Color Vision", function()
+    local modes = API.settings.OptionChoices("colour_vision")
+    if modes and #modes > 0 then
+      combo("colour_vision", "Color Vision", modes,
+        "Colorblind presets for chat, targets and the HUD. Off restores your own colors.")
+      T.RefreshColourVision()
+    end
+    for _, cue in ipairs(vision.cues) do check(cue.key, cue.label, cue.tip) end
+  end)
+end
+-- The page's helpers have a block of their own: Lua allows a file 200 locals at its top level.
+local accessSpeech
+do
+-- Only the choice of editor and the unsaved preset name live here. The client owns the rules, including
+-- each channel's filters, so changing a preset never turns on automatic speech.
+local speechRules = {
+  { "Tells", "speech_tell" }, { "Raid", "speech_raid" }, { "Group", "speech_group" },
+  { "Guild", "speech_guild" }, { "Channels", "speech_custom" }, { "Say", "speech_say" },
+  { "Shout", "speech_shout" }, { "OOC", "speech_ooc" }, { "Auction", "speech_auction" },
+}
+for _, rule in ipairs(speechRules) do
+  rule.names, rule.include, rule.exclude = rule[2] .. "_names", rule[2] .. "_include", rule[2] .. "_exclude"
+end
+local filterRule, speechName, speechError = nil, "", nil
+
+local function saveSpeechPreset()
+  local name = speechName:match("^%s*(.-)%s*$")
+  if name ~= "" and canChange("speech_save") then API.settings.SetSpeechText("speech_save", name) end
+  local index = API.settings.Option("speech_preset") or 0
+  local current = API.settings.OptionChoices("speech_preset")[index + 1]
+  if index >= 5 and current and current:lower() == name:lower() then
+    speechName, speechError = "", nil
+    ui.CloseCurrentPopup()
+  else
+    speechError = "Choose a name other than a built-in preset. You can save up to eight presets."
+  end
+end
+
+local function speechPresets()
+  local presets = API.settings.OptionChoices("speech_preset")
+  combo("speech_preset", "Preset", presets, "Choose reading rules. Custom keeps your last edits.")
+  local index = API.settings.Option("speech_preset") or 0
+  row("Saved presets", "Save your reading rules without changing your voice settings.", function()
+    if ui.Button("Save as...##speech") then
+      speechName, speechError = "", nil
+      ui.OpenPopup("Save speech preset")
+    end
+    if ui.BeginPopup("Save speech preset") then
+      local width = math.min(330 * U, ui.GetIO().width * 0.8)
+      ui.SetNextItemWidth(width)
+      if ui.IsWindowAppearing() then ui.SetKeyboardFocusHere() end
+      local entered
+      speechName, entered = ui.InputTextWithHint("##speech_save", "Preset name", speechName, 33,
+        ui.InputTextFlags.EnterReturnsTrue)
+      ui.PushTextWrapPos(width)
+      ui.TextWrapped(speechError or "Save as replaces a preset with the same name.")
+      ui.PopTextWrapPos()
+      if ui.Button("Save##speech") or entered then saveSpeechPreset() end
+      ui.SameLine()
+      if ui.Button("Cancel##speech") then ui.CloseCurrentPopup() end
+      ui.EndPopup()
+    end
+    if index >= 5 and presets[index + 1] and canChange("speech_delete") then
+      if ui.GetContentRegionAvail() > ui.CalcTextSize("Save as...  Delete...") + 42 * U then ui.SameLine() end
+      if ui.Button("Delete...##speech") then ui.OpenPopup("Delete speech preset") end
+      if ui.BeginPopup("Delete speech preset") then
+        ui.Text("Delete “" .. presets[index + 1] .. "”?")
+        if ui.Button("Delete##speech") then setOption("speech_delete", 1) ui.CloseCurrentPopup() end
+        ui.SameLine()
+        if ui.Button("Cancel##delete-speech") then ui.CloseCurrentPopup() end
+        ui.EndPopup()
+      end
+    end
+  end, "speech_save")
+end
+
+local function speechChannels()
+  -- The sender modes are shared by all nine sources. Read the list only once for this draw.
+  local senders = API.settings.OptionChoices("speech_tell")
+  for _, rule in ipairs(speechRules) do
+    local key = rule[2]
+    local before = API.settings.Option(key)
+    if before ~= nil then
+      combo(key, rule[1], senders, "Choose whose messages to read. Set names and phrases under Channel filters.")
+      local mode = API.settings.Option(key)
+      if mode ~= before and mode ~= 0 then filterRule = rule end
+    end
+  end
+end
+
+local voiceHelp = "Choose a local voice for chat and the test message."
+local testHelp = "Test the voice even when automatic speech is off, or stop all queued speech."
+local speechVoices
+local function speechPlayback()
+  -- Requesting the voice list starts asynchronous discovery. Unrelated Options searches should not start it.
+  if matches("Voice", voiceHelp) or matches("Preview", testHelp) then
+    -- The worker publishes its list once. Until then poll only the index, including for late browser voices.
+    if not speechVoices then speechVoices = API.settings.OptionChoices("speech_voice") end
+    local voice
+    if #speechVoices == 0 then
+      voice = API.settings.Option("speech_voice") or -1
+      if voice >= 0 then speechVoices = API.settings.OptionChoices("speech_voice") end
+    end
+    local available = #speechVoices > 0
+    if available then
+      combo("speech_voice", "Voice", speechVoices, voiceHelp)
+    else
+      if voice ~= -1 then ui.RedrawIn(0.25) end
+      row("Voice", voiceHelp, function()
+        ui.TextWrapped(voice == -1 and "No local voice available" or "Finding local voices...")
+      end)
+    end
+    row("Preview", testHelp, function()
+      ui.BeginDisabled(not available or not canChange("speech_test"))
+      if ui.Button("Test voice") then setOption("speech_test", 1) end
+      ui.EndDisabled()
+      if ui.GetContentRegionAvail() > ui.CalcTextSize("Test voice  Stop") + 36 * U then ui.SameLine() end
+      if ui.Button("Stop##speech") then setOption("speech_stop", 1) end
+    end)
+  end
+  slider("speech_speed", "Speed", 50, 200, pct, "Reading speed relative to the voice's usual pace.")
+  slider("speech_volume", "Volume", 0, 100, pct, "Volume of spoken chat.")
+  check("speech_sender", "Read sender", "Say the sender's name before each message.")
+  check("speech_channel", "Announce channel", "Say the channel before each message.")
+  check("speech_dedupe", "Skip repeats", "Ignore the same message from the same sender for 30 seconds.")
+end
+
+local function speechField(key, label, hint, help)
+  local value = API.settings.SpeechText(key)
+  if type(value) ~= "string" then return end
+  row(label, help, function()
+    local text, changed = ui.InputTextWithHint("##" .. key, hint, value, 161)
+    if changed and value ~= text and canChange(key) then API.settings.SetSpeechText(key, text) end
+  end, key)
+end
+
+local function speechFilters()
+  if not filterRule or (API.settings.Option(filterRule[2]) or 0) == 0 then
+    filterRule = nil
+    for _, rule in ipairs(speechRules) do
+      if (API.settings.Option(rule[2]) or 0) ~= 0 then filterRule = rule break end
+    end
+  end
+  if not filterRule then
+    row("Channel filters", "Choose players and filter phrases.", function()
+      ui.TextWrapped("Choose a sender group for at least one channel first.")
+    end)
+    return
+  end
+  if (API.settings.Option("speech_custom") or 0) ~= 0 then
+    speechField("speech_channels", "Joined channels", "Healers, General", "Use joined channel names, separated by commas. Blank reads none.")
+  end
+  row("Edit filters for", "Each enabled channel can have its own players and phrases.", function()
+    if ui.BeginCombo("##speech_filter", filterRule[1]) then
+      for _, rule in ipairs(speechRules) do
+        if (API.settings.Option(rule[2]) or 0) ~= 0 and ui.Selectable(rule[1], rule == filterRule) then
+          filterRule = rule
+        end
+      end
+      ui.EndCombo()
+    end
+  end)
+  if API.settings.Option(filterRule[2]) == 4 then
+    speechField(filterRule.names, "Named players", "Lyra, Bram", "Separate player names with commas. Blank reads none.")
+  end
+  speechField(filterRule.include, "Must contain any", "cure, heal, move out", "Require any of these comma-separated phrases. Leave blank for all messages.")
+  speechField(filterRule.exclude, "Skip if it contains", "afk, selling", "Skip messages containing any of these comma-separated phrases.")
+end
+
+local function speechSwitch()
+  check("speech_enabled", "Read chat aloud", "Enable automatic text-to-speech (TTS) for incoming chat. Off by default.")
+  speechPresets()
+end
+function accessSpeech()
+  if search ~= "" then
+    section("Chat text-to-speech", function()
+      speechSwitch()
+      speechChannels()
+      speechPlayback()
+      speechFilters()
+    end)
+    return
+  end
+  section("Chat text-to-speech", speechSwitch)
+  local width, savedWidth = ui.GetContentRegionAvail(), labelWidth
+  local channelLabel = ui.CalcTextSize("Channels") + 6 * U
+  local rulesWidth = channelLabel + ui.CalcTextSize("Raid leader or main assist") + 60 * U
+  if width >= rulesWidth + math.max(228 * U, ui.CalcTextSize("Announce channel") + 96 * U)
+      and ui.BeginTable("##speech-columns", 2, ui.TableFlags.SizingFixedFit) then
+    ui.TableSetupColumn("Rules", ui.TableColumnFlags.WidthFixed, rulesWidth)
+    ui.TableSetupColumn("Speech", ui.TableColumnFlags.WidthStretch, 0)
+    ui.TableNextRow()
+    ui.TableNextColumn()
+    labelWidth = channelLabel
+    section("Reading rules", speechChannels)
+    ui.TableNextColumn()
+    labelWidth = math.min(120 * U, (width - rulesWidth) * 0.46)
+    section("Voice & playback", speechPlayback)
+    ui.EndTable()
+    labelWidth = savedWidth
+  else
+    section("Voice & playback", speechPlayback)
+    section("Reading rules", speechChannels)
+  end
+  section("Channel filters", speechFilters)
+end
+end
+local drawCursorHotkey = dofile("lib/cursor_hotkey.lua")
+local function cursorHotkey() drawCursorHotkey(setOption) end
+local function cursorSettings()
+  check("find_cursor", "Find My Cursor",
+    "Adjust the cursor size, high-contrast outline and locator hotkey at login and in game.")
+  if API.settings.Option("find_cursor") ~= 1 then
+    note("Turn this on to change the cursor size, outline and locator hotkey.")
+    return
+  end
+  slider("cursor_size", "Cursor Size", 100, 300, pct, "Enlarge the pointer without changing its speed.")
+  check("cursor_outline", "High-Contrast Outline", "Keep the cursor visible on light and dark backgrounds.")
+  row("Cursor Hotkey", "Press this key to pulse around the cursor.", cursorHotkey, "cursor_hotkey")
+end
+local function accessCursor() section("Cursor", cursorSettings) end
+-- Chat speech stays last: accessibilityPage leaves it out where there is no speech service.
+local accessViews = {
+  { "General", "Accessibility", accessGeneral },
+  { "Color Vision", "ColourVision", accessVision },
+  { "Cursor", "Cursor", accessCursor },
+  { "Chat text-to-speech", "ChatSpeech", accessSpeech },
+}
+local function accessibilityPage()
+  -- A headless box has no speech service. It must not inherit the display's selected speech tab.
+  local count = API.settings.Option("speech_enabled") ~= nil and #accessViews or #accessViews - 1
+  if accessView > count then accessView = 1 end
+  if search ~= "" then
+    for i = 1, count do accessViews[i][3]() end
+    return
+  end
+  local width = ui.GetContentRegionAvail()
+  local used = 0
+  for i = 1, count do
+    local view = accessViews[i]
+    local w = ui.CalcTextSize(view[1]) + 30 * U
+    if used > 0 and used + w < width then ui.SameLine() else used = 0 end
+    local active, a = i == accessView, C.accent
+    if active then ui.PushStyleColor(ui.Col.Button, a[1], a[2], a[3], 0.2) end
+    ui.PushStyleVar(ui.StyleVar.FrameBorderSize, 0)
+    local pressed = ui.Button(view[1] .. "##options-access", w)
+    ui.PopStyleVar()
+    if active then
+      ui.PopStyleColor()
+      local x, _, right, bottom = ui.GetItemRect(true)
+      ui.DrawLine(x, bottom, right, bottom, a[1], a[2], a[3], 1, 2 * U)
+    end
+    if pressed and not active then accessView = i ui.SetScrollY(0) end
+    used = used + w + 10 * U
+  end
+  ui.Spacing()
+  local view = accessViews[accessView]
+  ui.PushID(view[2])
+  view[3]()
+  ui.PopID()
+end
+
 local PAGES = {
   { "Graphics & Display", "Graphics", graphicsPage, group = "Client", target = "section:display",
     extraTarget = "section:graphics", help = "Window mode, frame rates and rendering quality" },
   { "Interface", "Interface", interfacePage, help = "HUD, nameplates, layouts and tooltips" },
   { "Controls", "Controls", controlsPage, help = "Mouse, camera and keyboard bindings" },
   { "Audio", "Audio", audioTab, help = "Volume, individual sounds and effects" },
-  { "Accessibility", "Accessibility", function() drawSections(displayTab, ACCESS_SECTIONS) end,
-    help = "Colour vision, text size and screen effects" },
+  { "Accessibility", "Accessibility", accessibilityPage, help = "Shared across all characters" },
   { "Gameplay", "General", function() drawSections(generalTab, CHARACTER_SECTIONS) end, group = "In Game",
     help = "Character, combat, loot and interactions" },
   { "Chat & Social", "Chat", chatPage, help = "Message filters, colors, privacy and mail" },
+  { "Pings", "Pings", pingsPage,
+    help = "Point at a player, NPC or the ground. Tap the wheel key for Alert, or hold it, flick and release. The default key is G." },
   { "Files & Cache", "Advanced", function() gameFiles() advancedTab() end, group = "System",
     help = "Game files and shared asset memory" },
   { "Addons", "Plugins", addonsPage, help = "Settings and sections supplied by active add-ons" },
@@ -2114,6 +2587,10 @@ for i, page in ipairs(PAGES) do
   page.nav = page[1] .. "##options-page"
 end
 local restoreSection = ui.GetSetting("options.section")
+for i, view in ipairs(accessViews) do
+  PAGE_BY_SECTION[view[2]] = PAGE_BY_SECTION.Accessibility
+  if restoreSection == view[2] then accessView = i end
+end
 local selectedPage = PAGE_BY_SECTION[restoreSection] or 1
 if restoreSection == "Colors" then chatView = 3 end
 if restoreSection == "Social" then chatView = 2 end
@@ -2160,6 +2637,7 @@ local function pages()
   local want = API.windows.TabPage(WINDOW, "OPTW_OptionsSubwindows")
   if want and want >= 0 then API.windows.SetTabPage(WINDOW, "OPTW_OptionsSubwindows", -1) end
   if want == 4 then navigate(PAGE_BY_SECTION.Chat) chatView = 1 end
+  if want == 100 then navigate(PAGE_BY_SECTION.Pings) end
   local io = ui.GetIO()
   if io.ctrl and ui.IsWindowFocused(3) and ui.IsKeyPressed(ui.Key.K) then ui.SetKeyboardFocusHere() end
   ui.SetNextItemWidth(-1)
@@ -2202,7 +2680,8 @@ local function pages()
       resultPage = nil
       if not foundResults then ui.TextDisabled("No settings match your search.") end
     end
-    local sectionName = selectedPage == PAGE_BY_SECTION.Chat and chatViews[chatView][2] or page[2]
+    local sectionName = selectedPage == PAGE_BY_SECTION.Chat and chatViews[chatView][2]
+      or selectedPage == PAGE_BY_SECTION.Accessibility and accessViews[accessView][2] or page[2]
     if savedSection ~= sectionName then
       ui.SetSetting("options.section", sectionName)
       savedSection = sectionName

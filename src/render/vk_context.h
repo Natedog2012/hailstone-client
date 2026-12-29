@@ -38,6 +38,7 @@
 #include "render/point_shadows.h"
 #include "render/post_settings.h"
 #include "render/readback.h"
+#include "render/stream_readback.h"
 #include "render/retire_queue.h"
 #include "render/rhi.h"
 #include "render/scene_helpers.h"
@@ -47,6 +48,7 @@
 #include "render/swapchain_size.h"
 #include "render/temporal.h"
 #include "render/upscaler_provider.h"
+#include "render/vulkan/frame_dump.h"
 #include "render/gpu.h"
 #include "render/gpu_fallbacks.h"
 #include "render/zone_fog.h"
@@ -394,6 +396,10 @@ public:
     // The triangles and pixels of each pass, a profiler's build only (render/pass_counters.h). For the parts of a
     // secondary buffer.
     PassCounters& pass_counters() { return pass_counters_; }
+    // /debug_framedump: the next frame begun writes its log to `folder`/frame.txt, after `header`, once the GPU is done
+    // with it (render/vulkan/frame_dump.h). frame_dump: for the renderers' own lines and counts.
+    virtual void dump_next_frame(std::filesystem::path folder, std::vector<std::string> header);
+    VulkanFrameDump& frame_dump() { return frame_dump_; }
     std::span<const GpuSection> gpu_sections() const { return gpu_sections_; }
     // How long the frames wait for the GPU and for the display as they begin, and how the swapchain presents.
     const FrameWaits& frame_waits() const { return frame_waits_; }
@@ -575,6 +581,10 @@ public:
     void screenshot_generated(bool on) { screenshot_generated_ = on; }
     // The swapchain's images can be read back (screenshots).
     bool can_screenshot() const { return screenshots_supported_; }
+    // Display::stream_frame. Kept separate from the screenshot path, which includes the HUD.
+    virtual bool stream_supported(int max_height = 720) const;
+    virtual bool stream_frame(const FrameInfo& frame, bool capture, std::uint64_t epoch, const StreamConsumer& consume,
+                              int max_height = 720);
     // The GPU and its driver, for bug reports: "AMD Radeon RX 7900 XTX (radv, Mesa 25.2.1), Vulkan 1.4.321".
     const std::string& gpu_description() const { return gpu_description_; }
     // The GPU's name alone ("AMD Radeon RX 7900 XTX").
@@ -697,8 +707,21 @@ private:
                           std::string comment, FrameSink sink);
     void finish_readback(Readback& shot, bool save) noexcept;
     void drain_screenshots() noexcept;
+    struct StreamReadback {
+        StreamSlot slot;
+        Extent size{};
+        VkBuffer buffer = VK_NULL_HANDLE;
+        VmaAllocation allocation = VK_NULL_HANDLE;
+        const std::byte* mapped = nullptr;
+        VkImage scaled = VK_NULL_HANDLE; // transfer only, made when the swapchain exceeds the output limit
+        VmaAllocation scaled_allocation = VK_NULL_HANDLE;
+    };
+    Extent stream_output_size(int max_height) const;
+    void release_stream(StreamReadback& stream);
+    void copy_stream(const FrameInfo& frame, StreamReadback& stream);
     struct Frame {
         Readback readback;
+        StreamReadback stream;
         SceneSplits splits;
         VkCommandPool pool = VK_NULL_HANDLE;
         VkCommandBuffer cmd = VK_NULL_HANDLE;
@@ -767,7 +790,8 @@ private:
         far_rest_frames_ = 0;
     }
     VkDescriptorSet draw_far_history(const FrameInfo& frame, const glm::mat4& view, const glm::mat4& proj,
-                                     const AoView& ao_view, glm::vec2 depth_terms, bool ao, float fog_clear);
+                                     const AoView& ao_view, glm::vec2 depth_terms, bool ao, float fog_clear,
+                                     bool skip);
     void create_shadow_resources();
     bool shadow_request_applied_ = false;
     // The sun's shadow map is needed in the zone in play; true until a zone says otherwise, as it always was.
@@ -914,6 +938,10 @@ private:
     // shaders; `push` is the pipeline's push constants.
     void draw_into(VkCommandBuffer cmd, const Image& target, VkExtent2D extent, VkPipeline pipeline,
                    VkPipelineLayout layout, VkDescriptorSet set, const void* push, std::uint32_t push_size);
+    // The calm distance's history pass with its depth attachment (shaders/far_history.frag, render/far_skip.h): the
+    // pixels nearer than `depth_value` fail its test and stay cleared (0, 0, 0, 0); `depth` is read and sampled.
+    void draw_far_history_skip(VkCommandBuffer cmd, const Image& target, const Image& depth, VkDescriptorSet set,
+                               const void* push, std::uint32_t push_size, float depth_value);
     // The same into several targets of one size at once (the pipeline's colour attachments, in order).
     static constexpr std::size_t kMaxDrawTargets = 4;
     void draw_into(VkCommandBuffer cmd, std::span<const Image* const> targets, VkExtent2D extent, VkPipeline pipeline,
@@ -1043,6 +1071,7 @@ private:
     std::uint64_t uploaded_bytes_ = 0;
     bool gpu_clock_ = false; // the extension is on: a profiler's build only
     [[no_unique_address]] PassCounters pass_counters_;
+    VulkanFrameDump frame_dump_;
     PassLabel pass_label_; // gpu_pass's open label
     // Ends gpu_pass's label at the mark `name` (nullptr: the frame's end); a label that does not match its mark is
     // logged once, to keep the capture's groups the timer's rows.
@@ -1066,15 +1095,18 @@ private:
         glm::mat4 proj{1.0f};
     };
     // The calm distance beside SMAA (far_steady_): its pass's sets (scene, AO, depth, the other picture twice, the
-    // edge's fog) and the post sets that read each of its pictures, from a pool of their own; the post pass into
-    // smaa_color_ and the edge fog's upsample that leaves the alpha.
+    // edge's fog), the pass's sets with the depth read-only (far_skip), and the post sets that read each of its
+    // pictures, from a pool of their own; the post pass into smaa_color_ and the edge fog's upsample that leaves the
+    // alpha.
     bool far_steady_failed_ = false; // could not be made: not tried again
     VkDescriptorSetLayout far_set_layout_ = VK_NULL_HANDLE;
     VkDescriptorPool far_pool_ = VK_NULL_HANDLE;
     std::array<VkDescriptorSet, 2> far_history_sets_{};
+    std::array<VkDescriptorSet, 2> far_skip_sets_{};
     std::array<VkDescriptorSet, 2> far_post_sets_{};
     VkPipelineLayout far_layout_ = VK_NULL_HANDLE;
     VkPipeline far_history_pipeline_ = VK_NULL_HANDLE;
+    VkPipeline far_skip_pipeline_ = VK_NULL_HANDLE;
     VkPipeline post_steady_pipeline_ = VK_NULL_HANDLE;
     VkPipeline zone_fog_up_steady_pipeline_ = VK_NULL_HANDLE;
     std::array<Image, 2> far_history_{};  // written in turn, each pass reading the other
@@ -1301,6 +1333,8 @@ private:
     std::array<char, 64> last_marker_{};
     void remember_marker(std::string_view name);
     bool screenshots_supported_ = false; // the swapchain was made with TRANSFER_SRC
+    int stream_height_ = -1;
+    std::optional<VkFilter> stream_filter_; // no blits in this format: only native-sized readbacks
     std::filesystem::path screenshot_path_;
     ScreenshotMode screenshot_mode_ = ScreenshotMode::File;
     std::uint32_t screenshot_max_width_ = 0;

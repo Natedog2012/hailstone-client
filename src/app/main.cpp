@@ -290,6 +290,7 @@ void usage() {
         "                     screenshots compared exactly)\n"
         "  --no-horizon       viewer: no land round the zone (--lighting modern; display.horizon_hills)\n"
         "  --no-land-trees    viewer: the land round the zone without its trees\n"
+        "  --fov DEG          viewer: field of view across, in degrees (45 .. 120; default 63.3, the client's 90 units)\n"
         "  --stand            viewer: the camera at eye height on the highest floor under --pos's x y\n"
         "                     (no higher than its z)\n"
         "  --no-clouds        viewer: the painted clouds, not the volumetric ones (--lighting modern;\n"
@@ -436,6 +437,14 @@ Options parse_args(int argc, char** argv) {
             o.yaw_deg = std::strtof(argv[i + 1], nullptr);
             o.pitch_deg = std::strtof(argv[i + 2], nullptr);
             i += 2;
+        } else if (arg("--fov")) {
+            need(1);
+            const char* const text = argv[++i];
+            char* end = nullptr;
+            const float degrees = std::strtof(text, &end);
+            if (end == text || *end != '\0' || !std::isfinite(degrees))
+                throw std::runtime_error(std::string("--fov needs a number of degrees: ") + text);
+            o.fov_deg = degrees;
         } else if (arg("--screenshot")) {
             need(1);
             o.screenshot = hailstone::platform::screenshot_path(argv[++i]).string();

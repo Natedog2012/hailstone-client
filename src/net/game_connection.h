@@ -286,6 +286,9 @@ enum class ConnectionState : std::uint8_t {
 
 const char* to_string(ConnectionState state);
 
+// Only a command from a player-facing control can wait for the player to answer a camp warning.
+enum class CommandSource { Automated, Player };
+
 // What the client waits for from the server in `state`, as a section of a profiler's timeline (core::profile::Section);
 // null: nothing. The client works in these too (ZoneEntering handles what comes in), so it is the longest it waited.
 constexpr const char* server_wait(ConnectionState state) {
@@ -2752,6 +2755,10 @@ public:
 
     // ---- groups and pets (game/group.h; net/game_connection_group.cpp) ----
     const game::GroupState& group() const { return group_; }
+    const game::RecentTeammates& recent_teammates() const { return recent_teammates_; }
+    game::RecentTeammates& recent_teammates() { return recent_teammates_; }
+    // An explicit invite from Recent teammates never accepts an incoming invitation.
+    bool invite_teammate(const std::string& name);
     const game::PetState& pets() const { return pets_; }
     // The exact readings from the optional server encounter expire between refreshes.
     const GroupVital* group_vital(std::uint32_t spawn_id) const;
@@ -3247,7 +3254,7 @@ public:
     // original's command table (game/slash_commands.h, prefix matching in
     // table order); ';' and '[' lines go to the chat server; anything else is
     // said on the default channel.
-    void send_command(const std::string& line);
+    void send_command(const std::string& line, CommandSource source = CommandSource::Automated);
     // Also used for stock social directives, which have their own interpreter.
     bool allow_server_command(std::string_view name);
     // The same decision without the denial notice, for a feature that keeps running after its command (/mapfilter's
@@ -3434,11 +3441,21 @@ public:
     // is set the chat commands and socials send nothing.
     bool chat_blocked() const { return chat_blocked_; }
     bool chat_server_connected() const;
+    bool is_ignored(const std::string& name) const;
     // A trusted login setting. Changing the cap never grants a fresh minute of sends.
     void set_addon_ucs_settings(AddonUcsSettings settings) { addon_ucs_settings_ = settings; }
     std::string_view ucs_status(std::string_view channel = {}, bool joined_only = false) const;
     std::string_view ucs_send(std::string_view topic, std::string_view payload,
                               std::string_view channel = {}, bool joined_only = false); // empty on success
+    // Hailstone extension. Subscribe only when the current zone offers a ping relay.
+    struct PingMessage {
+        std::string sender, payload;
+    };
+    // Select again after zoning, even for the same team.
+    void set_ping_sharing(bool enabled);
+    std::string_view ping_status() const;
+    std::string_view send_ping(std::string_view payload); // empty on success, never retries a rejected send
+    std::optional<PingMessage> poll_ping();
     // ---- client option commands (net/game_connection_options.cpp; game/option_commands.h) ----
     // /quit and /exit (Cmd_quit @0x4e63a0, Cmd_exit @0x4e64c0): the client closes the connection and quits; the app
     // takes the request once.
@@ -3481,7 +3498,13 @@ public:
     void camp();
     // Cmd_camp @0x4e8b80: CanUseCommandNow, then the kind from the argument's first four letters, case ignored:
     // eqstr 13258 "desk" 1 (the desktop), 13259 "server" 2 (the server list), else 0 (character select).
-    void camp_command(const std::string& args);
+    void camp_command(const std::string& args, CommandSource source = CommandSource::Automated);
+    // Hailstone: the UI can defer a camp before sitting or saving by returning true. It owns the pending
+    // destination until it dismisses the warning or calls confirm_camp in the same zone.
+    void set_camp_warning_handler(std::function<bool(std::uint32_t)> handler) {
+        camp_warning_handler_ = std::move(handler);
+    }
+    void confirm_camp(std::uint32_t kind);
     // Hailstone (option fast_camp, off by default; docs/mechanics.md): the camp's OP_Logout goes at once instead of
     // after the 30 s. A stock EQEmu zone ends the camp properly only when its own 29 s timer has run (or for a GM);
     // a logout before that leaves the character link dead in the zone for Zone:ClientLinkdeadMS (90 s by default).
@@ -4143,6 +4166,8 @@ private:
     void grouproles_command(const std::string& args);
     void groupleader_command();
     void reset_group_for_zone();
+    void remember_teammates();
+    bool send_group_invite(const std::string& name);
     // Everything the old zone leaves behind, at the hand-off (OP_ZoneServerInfo) or an observer's zone change;
     // `hand_off` also ends the world link (OP_WorldComplete) so the zone can be connected.
     void reset_for_zone_change(bool hand_off);
@@ -4250,7 +4275,7 @@ private:
     void attack_command(const std::string& args);
     void target_by_name(const std::string& name);
     // Social (net/game_connection_social.cpp).
-    bool run_slash_command(std::size_t index, const std::string& args);
+    bool run_slash_command(std::size_t index, const std::string& args, CommandSource source);
     // game::expand_chat_variables with the current target and the pet window's pet.
     std::string expand_chat_text(std::string_view text, bool sending = true) const;
     void send_channel(std::uint32_t channel, const std::string& target, const std::string& text);
@@ -4328,6 +4353,9 @@ private:
     void addon_ucs_list(std::string_view list);
     void handle_chat_server_event(const struct ChatServerEvent& e);
     void reset_social_for_zone();
+    void reset_ping_relay();
+    void offer_ping_relay(bool offered);
+    void handle_ping_relay(const AppPacket& p);
     std::string target_name_or(const std::string& args) const;
     // PvP rule set 4 and PlayerZoneClient::NotOnSameDeity(local player, spawn, no spell): the guild (12244), raid
     // (395) and group (12271) invitations refuse the other deity team.
@@ -4359,7 +4387,6 @@ private:
     std::filesystem::path chat_log_written_;
     bool seconds_log_ = false;
     float distance_to(std::uint32_t spawn_id) const;
-    bool is_ignored(const std::string& name) const;
     void reset_player_for_zone();
     void handle_zone_instance_list(const AppPacket& p);
     void handle_pvp_leaderboard_detail(const AppPacket& p);
@@ -4373,6 +4400,7 @@ private:
     void handle_death(const Death& d);
     void handle_zone_to_bind(const AppPacket& p);
     bool riding_in_motion() const;
+    void request_camp(std::uint32_t kind, bool check_warning);
     void cancel_camp(std::uint32_t eqstr);
     // Save @0x52ae60 (OP_Save, `kind` its third argument) and SavePCForce @0x51d4d0 with argument 0
     // (OP_SaveOnZoneReq): the PC's position, armour, actors, minutes played and air supply (SaveRequest).
@@ -5613,7 +5641,10 @@ private:
 
     // Groups and pets.
     game::GroupState group_;
+    game::RecentTeammates recent_teammates_;
     GroupVitals group_vitals_;
+    std::deque<PingMessage> ping_inbox_;
+    bool ping_sharing_ = false, ping_relay_offered_ = false, ping_subscribed_ = false;
     bool group_vitals_offered_ = false;
     bool group_vitals_waiting_ = false;
     std::optional<std::int64_t> group_vitals_requested_ms_, group_vitals_received_ms_;
@@ -5628,6 +5659,7 @@ private:
     // RefreshPetState's has-pet test after PetID changes: when a pet comes, ReissueToggledPetCommands.
     void update_pet_presence();
 
+    std::function<bool(std::uint32_t)> camp_warning_handler_;
     std::chrono::steady_clock::time_point camp_started_{};
     bool camp_client_fast_camp_blocked_ = false;
     int camp_notices_ = 0;          // 12684 lines shown (one per 5 s)

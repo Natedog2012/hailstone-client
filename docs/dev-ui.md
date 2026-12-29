@@ -190,6 +190,40 @@ colour again: the history does not keep who wrote a line.
 They are kept as `ChannelMap0..108` in the character's UI ini and `User_1..153` in its `chat.ini`. An older file
 (ChannelMap0..56, User_1..99) loads with the new ones on the main window at their defaults.
 
+## Beacon pings
+
+In Modern and Gamepad, **Options → Pings** (or `/ping settings`) controls the character's pings. They are
+off until **Enable pings** is ticked, since each call posts a chat line the whole audience sees. Once on, the
+defaults show markers, sound and the movable quick bar in a group or raid. The wheel radius starts at 82 pixels
+(range 64–120). Pings and the bar are inactive while solo. **Automatic** sends to the raid when raided
+and otherwise to the group. Choose **Group** to prefer your subgroup in a raid. When only one audience
+is available, the client uses it. Each call posts a readable `[PING]` line to that audience.
+Settings Profiles keeps the audience choice per character. It groups the other four preferences under Alerts
+and keeps the seven shortcuts local. A saved key takes precedence over a conflicting new default.
+
+- Point at a nameplate, a body or visible ground. Tap **G** for Alert. Hold it for 180 ms to see the wheel, or
+  flick immediately. Move more than 12 pixels from the press point and release in the desired direction.
+  The wheel sits off to the side. The pointer never has to reach it. Returning to the centre after a flick,
+  releasing a stationary hold, right-clicking or pressing Escape cancels. A gamepad binding and
+  `/keypress PING_WHEEL` use the same gesture. Losing focus or disconnecting the pad cancels the hold.
+- Clockwise from the top, **Ctrl+Shift+1** through **6** send Alert, Assist, Moving here, Low mana, Regroup
+  and Camp. Low mana defaults to yourself. The initial pick stays locked during a flick. The current target is
+  only a fallback when a world pick misses. Pinging never changes the combat target.
+- Drag the quick bar's grip to move it. Click the audience to switch between group and raid when both
+  are available. **Hide quick controls** leaves the keyboard shortcuts available.
+  Click **Ping** to choose a call and then click its destination. The centre switches aiming modes.
+  `/ping`, `/pings` and `/beacon` open the wheel. Follow the command with `alert`, `assist`, `move`, `mana`,
+  `regroup` or `camp` and optionally `target`, `self`, `cursor` or `ground`. For example, `/ping assist target`
+  uses your selection. Switch audiences with `/ping auto`, `/ping group` or `/ping raid`.
+- Calls last seven seconds. A camp stays put until replaced, cleared by its sender with `/ping clear`, or lost
+  on leaving the audience or zone. Ignoring a sender also retires their active markers and banner.
+  Three calls are allowed in eight seconds per sender. Marker data uses the [zone relay](protocol/session.md)
+  where offered. Without the relay, only the readable group or raid chat line goes out.
+
+The live world pass positions markers with nameplates and draws ground rings in spare slots after target,
+assist and movement indicators. The controls ask the cached HUD to refresh during a gesture and when a charge
+returns. The two Options pages read the same client settings and key list.
+
 ## Quest Journal and Quest Tracker
 
 #### The journal
@@ -650,8 +684,9 @@ Open **EQ → UI Managers → Nameplate Manager** in Modern. **Design** edits a 
 style for NPCs, group members, other players, pets, mercenaries, corpses, and your own plate. Each type can be
 shown or hidden while it inherits the shared style. **Arrange** previews offsets and overlap separation against
 sample world anchors. Name rules are evaluated in order and match literal names.
-Under **Shared defaults → Visibility**, enable **Show plates through walls** and apply the draft to show custom
-plates through walls and closed doors.
+Under **Shared defaults → Visibility**, **Maximum distance** applies to all custom plates except your current
+target. Standard names also keep your target's name beyond their usual 250 units. Other visibility settings still
+apply. Enable **Show plates through walls** and apply the draft to show custom plates through walls and closed doors.
 Under **Shared defaults → Indicators**, use **Indicator scale** to size badges from 0.5 to 2.5 times their normal
 size. **Apply draft** saves the scale, including fractional values such as 1.25.
 
@@ -714,11 +749,12 @@ available in **Design**, **Arrange**, and **Presets & Copy**. The add-on owns it
 
 Player and Party can show exact values when available. Cast can stay attached to Player or use its own movable window. When a spell is interrupted, an always-visible cast bar returns to its empty state immediately. Extended Targets retains its server slot actions and add-on row hooks. Add-ons can [register their own managed windows](plugins.md#unit-frame-manager), including raid rosters. Use `--ui-demo unit-frames` to try the manager with sample data offline.
 
-Select **Pet** to customize its health and target bars, command-button columns, and buff icons. **Frame → Visibility**
+Select **Pet** to customize the Stock layout's health and target bars, command-button columns, and buff icons. **Frame → Visibility**
 controls hiding the frame when you have no pet, showing additional pets, and clicking a pet's health to target it.
 Use **Commands** to change the grid or hide it and **Effects** to dock, size, or filter buff icons. Exact pet HP
 uses the values supplied by the server when available. **Hailstone Default** restores the stock Pet layout and
-its saved Pet HP readout preference. Pet presets leave the frame's Arrange settings in place.
+its saved Pet HP readout preference. Pet presets leave the frame's Arrange settings in place. To see these
+design changes while using a dashboard, switch **Pet layout** back to **Stock**.
 
 **Value Ledger** puts current / maximum values in a shared column. Target and Extended Targets use the percentages and threat values the client actually receives. Party resources fall back to percentages when the server sends them without a current or maximum value. **Twin Rails** uses textured side rails around health. **Glass** uses gradients and top and bottom resource strips.
 
@@ -835,6 +871,24 @@ Each entry names the window and what is particular to it; the `hs.*` calls behin
   The Modern frame's right-click menu and Gamepad's **Options > Interface** let you choose **None**, **Percentage**, **Value** (current / maximum), or **Both** separately for member HP, mana, endurance (stamina), and group pet HP. Member HP defaults to Percentage. The other group readouts default to None.
 
 - **PetInfoWindow** has a separate HP readout with the same four modes, defaulting to Percentage. Right-click the Modern Pet frame or use **Options > Interface** in Gamepad. That Gamepad setting also controls the pet HUD readout.
+- **Options > Interface > Pet layout** switches the Pet window immediately. Modern also has **Pet layout**
+  in the frame's right-click menu and the dashboard's **...** menu. The choice is saved for each UI pack.
+  - **Stock** (default) keeps the original 14 button assignments and any Unit Frame Manager design.
+  - **Commands** puts Attack and Back off above the movement buttons and Taunt, Hold and Focus switches.
+    Choose **List** for effect names, then **Icons** to switch back.
+  - **Compact** keeps Attack, Back off, Follow, Guard, Taunt and Hold in two rows.
+  - **Pack view** adds clickable health bars for up to two additional pets if the server supplies them.
+    Clicking a pet targets it. Commands still go to the focused pet.
+  - On Modern the arrow folds the commands down to Attack and Back off. **...** includes the remaining
+    commands and asks before dismissing a pet. Unavailable commands are dimmed. A command already assigned
+    to a Stock button can be dragged onto a hotbar. Switch to Stock to change the assignments.
+    The three Modern dashboards default to a smaller window with the pet's name and HP on one line.
+    To restore the larger illustrated header, choose **Show banner** from the right-click or **...** menu,
+    or enable **Options > Interface > Show pet banner**. All three dashboards share the setting.
+    Right-click the frame to choose the dashboard HP readout (both values and percentage by default)
+    or hide the icon timers. The dashboard pages through up to 97 effects.
+    Click an effect for spell information or right-click for the usual pet buff menu.
+  - Gamepad adapts the layouts to the controller dialog. See [Gamepad](gamepad.md) for button assignments.
   Exact values appear when the server [supplies them](../server/README.md#group-and-pet-vitals). A percentage-only server still shows percentages in Percentage and Both. An unavailable value leaves its text blank. Choices are saved separately in each UI pack's settings.
 
 - **BuffWindow** and **ShortDurationBuffWindow**: the defaults are the compact horizontal icon trays with remaining time under each icon, a transparent background, and no title bar or drag resizing. Icons fill from right to left and pulse near expiry.
@@ -879,7 +933,7 @@ Each entry names the window and what is particular to it; the `hs.*` calls behin
 
 - **InventoryWindow**: the worn grid, numbers by EQType, carried slots, coins. The **Change Appearance** icon beside the character header opens the appearance editor. **Dye** opens the Armor Dye window. Testing: `test.inv.page=character|stats|bandolier|currency`.
   - An item or coin dropped between the worn slots goes to `IW_CharacterView`: CInventoryWnd::HandleLButtonUp's auto-equip (eqstr 5290 when it stays), or the coin back to the purse.
-  - The paper doll's art is Hailstone's own (`lib/dollart.lua`), not the stock window's animated class figure: a dark plate behind the whole worn grid and the character's class banner in the middle two columns of rows 2 to 5, with a glow, a turning halo and rising motes in the class colour. The pictures are packaged PNGs named by their content (`API.assets.InterfaceImageByHash`); a client without that read draws the plain slots. The art reads nothing that changes without its own redraw, which it asks for every 0.1 s (`ui.Clock`, `ui.RedrawIn`): a cached HUD keeps a window that draws only the art until then, and the Inventory window is no more volatile with the art than without it. Tests: `tests/inventory_doll_art_test.cpp`.
+  - The paper doll's art is Hailstone's own (`lib/dollart.lua`), not the stock window's animated class figure: a dark plate behind the whole worn grid and the character's class banner in the middle two columns of rows 2 to 5, with a glow, a turning halo and rising motes in the class colour. The pictures are packaged PNGs named by their content (`API.assets.InterfaceImageByHash`); a client without that read draws the plain slots. The art reads nothing that changes without its own redraw, which it asks for every 0.1 s (`ui.Clock`, `ui.RedrawIn`): a cached HUD keeps a window that draws only the art until then. Both worn and carried slots default to 36 px (`H = 552`), adjustable from 32 to 64 px via **Options > Interface > Inventory Slot Size** (`inventory.slot_size`); resizing the window scales the paper-doll slots up to 64 px. Tests: `tests/inventory_doll_art_test.cpp`.
   - Stats page: every attribute and resist as total, base, heroic and cap, item bonuses, and `hs.CharacterStats`'s regeneration, unbuffed pools and defense (`app/lua_ui_stats.cpp`).
   - Bandolier page (Hailstone's: the stock window has none), drawn from `lib/bandolier.lua` over the hidden BandolierWnd.
   - Alt. Currency page: "Show all" (`AltCurr_DisplayMissingButton`), card click selects that row of `AltCurr_PointList`, Claim and Reclaim are `AltCurr_CreateItemButton` and `AltCurr_ReclaimButton`.
@@ -937,6 +991,79 @@ In a group, right-click a member's name in the Group window, or your own in the 
 - In the gamepad pack, Y on a Group window row opens it (docs/gamepad.md).
 
 Rules: docs/mechanics.md "Group roles". The controls use the GroupWindow / PlayerWindow models (`app/lua_ui_hud.cpp`) and the `OP_GroupRoles` sender `/grouproles` uses. `ui.StyleVar.WindowMinSize` is bound for windows under ImGui's 32 px default.
+
+#### Offscreen group indicators
+
+**Options > Interface > Offscreen Group Indicators** is a Hailstone convenience, off by default. Enable
+**Show Offscreen Arrows** and click the pin on a Modern group card, or right-click a member's name and choose
+**Show offscreen arrow**. On Gamepad, press Y on the member in Group. Anyone can pin another member.
+Selecting a pin leaves your target and group roles alone. A filled pin stays on the card while the member
+is in view. The edge labels themselves take no clicks. **Show All Members** hides the pins and tracks
+everyone eligible. Turn it off to use your previous selections again.
+
+An arrow shows which way to turn from the camera. **Behind** means the member is behind the camera.
+By default, blue with an up chevron means higher, amber with a down chevron means lower, and green with an equals sign
+means level. Height compares the members' feet in world units. A small difference counts as level even
+when the models are different sizes. This is a bearing, with no path or floor detection.
+
+Use **Customize Indicators** in either pack to choose what you see.
+
+- **Arrows** lets you pick a shape, change the inset, or remove the label background. Drag **Indicator Scale**
+  to resize arrows and labels together from 60% to 180% of their normal size at your UI scale. Auto puts
+  each arrow where the bearing meets the edge. Restricting the edges moves the arrows without changing
+  where they point.
+- **Labels** lets you combine a name or F-key, Behind, elevation, 3D distance between feet and HP
+  percentage when known. Turn off all five for arrows alone. The arrow colour still shows elevation.
+- **Opacity and Fade** can dim distant members. For example, start at 50 units with a fade distance of
+  100 and a minimum of 25%. At 100 units an indicator retains 62.5% of its opacity. At 150 units and
+  beyond it retains 25%. A minimum of zero hides it at the end of the fade.
+- **Colors** opens the picker for each height cue, the main text and the background. **Default Colors**
+  resets just these five colours.
+
+The character's `hailstone.ini` stores the following display options. Colour values are decimal RGB
+integers in the file, shown here in hexadecimal.
+
+| Setting | Default | Effect |
+| --- | --- | --- |
+| `display.group_indicators` | 0 | Enable the overlay and its controls |
+| `display.group_indicator_all` | 0 | Show all eligible members instead of individual pins |
+| `display.group_indicator_placement` | 0 | Auto, sides, top/bottom, left, right, top or bottom (0–6) |
+| `display.group_indicator_shape` | 0 | Arrow, chevron or triangle (0–2) |
+| `display.group_indicator_size` | 100 | Scale arrows and text together (60–180%) |
+| `display.group_indicator_height` | 4 | Count differences up to this many world units as level (0–30) |
+| `display.group_indicator_inset` | 10 | Space from the 3D view's edge in scaled UI pixels (4–80) |
+| `display.group_indicator_background` | 1 | Draw a panel behind each label |
+| `display.group_indicator_name` | 1 | Identify members by name or key |
+| `display.group_indicator_elevation` | 1 | Show the elevation symbol and text |
+| `display.group_indicator_numbers` | 1 | Show the amount above or below |
+| `display.group_indicator_compact` | 0 | Label by the member's F2–F6 key instead of name |
+| `display.group_indicator_rear` | 1 | Label members behind the camera |
+| `display.group_indicator_distance` | 0 | Show 3D distance in world units |
+| `display.group_indicator_health` | 0 | Show known HP percentages |
+| `display.group_indicator_opacity` | 100 | Base opacity (20–100%) |
+| `display.group_indicator_fade` | 0 | Distance to start fading (0 off, up to 2000 units) |
+| `display.group_indicator_fade_span` | 100 | Additional distance to reach the minimum (10–1000 units) |
+| `display.group_indicator_fade_min` | 25 | Percentage of base opacity retained (0–100%) |
+| `display.group_indicator_color_above` | `#82D2FF` | Higher members |
+| `display.group_indicator_color_level` | `#B1EFD8` | Level members |
+| `display.group_indicator_color_below` | `#FFBD85` | Lower members |
+| `display.group_indicator_color_text` | `#F1F7FF` | Name, Behind, HP and distance |
+| `display.group_indicator_color_panel` | `#0E121B` | Label background |
+
+Pins follow names across row changes and zoning. While the new zone's roster is pending, pins stay
+selected and arrows stay hidden. A refreshed roster drops pins for missing members. Leaving the group,
+disbanding or switching characters clears the pins.
+A missing, dead, offline, invisible or out-of-zone member has no arrow. The map's marker permission and vanilla
+mode apply. A member inside the camera frame has no arrow even if a wall hides the nameplate. The overlay
+moves labels around windows and other arrows, uses an F-key when a name is too wide, and skips a label if
+there is no room. A headless box drawing its Group window remotely has no local overlay or pin controls.
+
+The group window exposes `Hailstone_GroupPin1` through `Hailstone_GroupPin5`. Read the checked value with
+`hs.UI.windows.ChildState` and toggle with `hs.UI.windows.ClickChild` using the left button. The native
+overlay (`app/group_indicators.cpp`) uses the current unjittered view on each rendered frame, independently
+of the cached Lua windows. It skips marker permission queries for members in view or fully faded out.
+For offscreen candidates it reuses an owned spawn snapshot, checks permission on every frame and
+rechecks the actor and bearing after callbacks.
 
 #### Group invite, Auto-Inventory and unit frame children
 
@@ -1027,7 +1154,8 @@ Testing: `test.open.<screen>=<seconds>`, `test.select.<window>.<list>=<row>`.
 
 Helper: `lib/social.lua`.
 
-- **FriendsWindow**: friends and ignored, add, Who / Remove.
+- **FriendsWindow** has Friends, Ignored and [Recent Teammates](mechanics.md#recent-teammates)
+  tabs. The Players menu and `/recent` select the Recent tab directly.
 - **RaidWindow**: twelve reflowing group cards, ungrouped players above, roles, search, the invitation banner. Leave and Make Leader ask first, Make Leader naming the selected member (Hailstone, as the gamepad pack).
   Both packs offer Invite Expedition and Invite Task before the first member joins. These use the native roster buttons and need no target.
   - A member dropped on a card, or "Move here", is selected in the game's list and that group's button pressed. The game enables those buttons only in a locked raid, so an unlocked raid's leader gets it locked first. A full group refuses the drop.
@@ -1140,6 +1268,27 @@ The main button's cascade menu keeps the game's rows and commands, laid out by `
 
 #### The Options window
 
+**Temporary Item Warning** is under **Gameplay → Items** in Modern and **Game** in Gamepad.
+Both packs use `temporary_item_warning`, saved per character and on by default. The [camp question](mechanics.md#camp)
+has the same setting under **Options**. The client draws it above the active pack, with the inventory icon,
+stack count and location of each temporary item. Bank and shared bank entries from the saved snapshot
+are marked **last seen**. The list refreshes only when inventory or bank data changes while the question
+is up. No Lua window or inventory poll runs during ordinary play.
+
+Choose **Graphics & Display → Camera Obstruction Fading** in Modern or **Camera** in Gamepad to change which
+models fade when they block your view. Your equipment and your character up close can fade by default.
+Mounts stay solid. The switches for group and raid members and for friendly pets and mercenaries start off.
+In first person, only those two switches affect which models can fade. The isometric camera keeps its
+own controls. **Minimum Opacity** sets how visible a fully faded model remains (5–80%, initially 15%). Switching
+fading off keeps these choices. Changes apply immediately and are saved per character. Settings Profiles lists
+them under **Graphics**. See [camera fading options](ui-api.md#camera-fading-options) for the keys.
+
+Modern's **Graphics & Display** and Gamepad's **Display** control [Streamer Mode](graphics.md#streamer-mode-vulkan-only).
+The main Vulkan client reports `streamer_supported` as 1. Only then are `streamer_mode`, `streamer_vitals`,
+`streamer_fps` and `streamer_resolution` available. The first two are switches. The last two use indices
+0, 1 and 2 for 15, 30 and 60 FPS and for 720p, 1080p and Native respectively.
+Only trusted UI pack code can set these options through Lua. The stream receives no Lua draw lists.
+
 **Chat & Social** (Gamepad **Game**) offers chat keepalive and the default channel for new windows.
 Changes to these two settings apply to all characters after a restart. Existing windows keep their channel.
 Server filtering, swarm pet death messages and player inspection apply immediately to the current character.
@@ -1239,25 +1388,61 @@ Tests: `tests/qol_options_test.cpp`, `tests/qol_policy_test.cpp`, `tests/map_fil
 Hailstone's own presentation options (not RoF2 rules), the player's and not a character's (`hailstone.ini`
 `accessibility.*`, a shared key: docs/layout.md). The defaults change nothing. `game/accessibility.h` holds them;
 the client puts them in force for the process (`game::set_accessibility`) and the UI layer when they load or change.
-Modern shows them under Options > Accessibility and Gamepad under Options > Interface. The client's own ImGui
-screens read the same settings.
+Modern groups them under Options > Accessibility. General has Con Labels, Minimum Text Size and Screen Effects.
+Color Vision has the preset and its four independent cues. Cursor has Find My Cursor, Cursor Size, High-Contrast
+Outline and Cursor Hotkey. Options remembers the last tab and searches all three. Gamepad keeps these settings
+under Options > Interface. The client's own ImGui screens read the same settings.
 
 | Option (`hs.Option`) | Key | Values | What it does |
 | --- | --- | --- | --- |
-| `colour_vision` | `accessibility.colour_vision` | 0 off, 1 deuteranopia, 2 protanopia, 3 tritanopia (`option_choices("colour_vision")` names them) | The con colours from a colour-blind-safe set, everywhere `game::con_rgb` is used: the target window, con-coloured names, the map's spawns, the consider message and chat's con colours, extended targets. The packs lay the mode's meaning colours over the palette (`colourVision` in `lib/palettes.lua`). |
-| `con_labels` | `accessibility.con_labels` | 0 / 1 | The target's con colour in words ("Red") beside its name: the host gives the target box (`A_TargetBoxStaticAnim*`) the name as its tooltip, which the packs' target windows read (`hs.ChildTooltip`); the ImGui target screen writes it too. Nameplates and extended targets also show the word. The extended target gauge tooltip supplies it without changing the name used for targeting. |
+| `colour_vision` | `accessibility.colour_vision` | 0 off, 1 deuteranopia, 2 protanopia, 3 tritanopia, 4 high contrast | Changes con colors wherever `game::con_rgb` is used, including targets, names, map spawns and consider messages. The UI packs also change their health, good and bad colors. |
+| `vision_chat` | `accessibility.vision_chat` | 0 / 1 | Use the preset for raid, group, tell and guild lines, including scrollback. |
+| `vision_ring` | `accessibility.vision_ring` | 0 / 1 | Use the con palette for the personal target ring. |
+| `vision_patterns` | `accessibility.vision_patterns` | 0 / 1 | Mark [target difficulty](graphics.md#the-target-ring) on the outer band. Stripe target health diagonally and divide aggro into segments. |
+| `vision_symbols` | `accessibility.vision_symbols` | 0 / 1 | Add chat channel tags, a low-health warning and high-aggro chevrons. |
+| `con_labels` | `accessibility.con_labels` | 0 / 1 | The target's con color in words ("Red") beside its name: the host gives the target box (`A_TargetBoxStaticAnim*`) the name as its tooltip, which the packs' target windows read (`hs.ChildTooltip`); the ImGui target screen writes it too. Nameplates and extended targets also show the word. The extended target gauge tooltip supplies it without changing the name used for targeting. |
 | `min_text_size` | `accessibility.min_text_size` | 0 off, else 10..24 points at 100 % display scale | No UI text smaller than this (`ui/text_floor.h`). |
 | `screen_effects` | `accessibility.screen_effects` | 0..100 %, 100 default | Scales the lightning's flash (`WeatherLook::flash`), OP_CameraEffect's shake (`game::scaled_shake`) and drunkenness' field-of-view widening. |
+| `find_cursor` | `accessibility.find_cursor` | 0 off (default), 1 on | Draw a custom pointer and enable the locator hotkey. |
+| `cursor_size` | `accessibility.cursor_size` | 100..300 %, 150 default | Size relative to the display scale, while Find My Cursor is on. |
+| `cursor_outline` | `accessibility.cursor_outline` | 0 / 1, 1 default | Give the enabled pointer a yellow fill with dark and white edges. |
+| `cursor_hotkey` | `accessibility.cursor_hotkey` | KeyCombo integer, Ctrl+Shift+L by default | The physical key and modifiers for the locator, shared across all characters. |
 
-Colour sets:
+**Find My Cursor** is also available before login under Settings in Modern and More options in Gamepad.
+Turn it on and select **Change** beside **Cursor Hotkey** to record a new shortcut. Press a letter, digit,
+F1 through F12, Insert, Delete, Backspace or Pause, optionally with Ctrl, Alt or Shift. Alt+F4 is reserved.
+Escape cancels. **Reset** restores **Ctrl+Shift+L**. The hotkey takes priority over game bindings while
+enabled. Typing in a text field and editing other key bindings keep their usual input.
+
+Press the hotkey to draw rings around the pointer for 1.1 seconds. They follow the pointer and shrink
+toward the click position. Screen Effects controls how far they travel. At zero they stay in place and fade.
+The live foreground draws the pointer above the cached HUD, including the gamepad and accelerated mouse pointers.
+Mouse look hides it. Switching the feature off restores the usual pointer and remembers the size and outline.
+
+The built-in packs get the key label from `OptionChoices("cursor_hotkey")[1]` and reset it by setting
+`cursor_hotkey` to 0. The transient `cursor_hotkey_capture` option reads 0 when idle, 1 while waiting or 2
+after an unavailable key. The editing row sets it to 1 to start, 2 on each subsequent paint to keep listening
+and 0 to cancel. A hidden editor or loss of focus ends capture. Only trusted pack code may start a capture
+or change the binding through the settings API.
+
+**Enable Color Vision** starts off. While off, the Modern preset buttons change only the sample. **Original**
+and **Grayscale** affect only the preview. The four cue switches configure the chosen preset and stay inactive
+while the mode is off. A new player gets all four when first enabling the mode. A player already using a
+con palette keeps the previous behaviour until they select the extra cues. The same switches apply across presets.
+
+Switching off restores the player's colors from Chat & Social > Colors and the Target Ring pickers. Chat tags
+are drawn only in the UI. Messages, links, logs and chat routing keep their original contents.
+
+Color sets:
 
 - Deuteranopia and protanopia: Okabe and Ito's Color Universal Design set (Okabe & Ito 2008). The cons are grey,
   bluish green `#009E73`, sky blue `#56B4E9`, blue `#0072B2`, white, yellow `#F0E442` and vermillion `#D55E00`. The
-  packs' health and bad colours are vermillion, low health reddish purple `#CC79A7`, good sky blue and pet / ready
+  packs' health and bad colors are vermillion, low health reddish purple `#CC79A7`, good sky blue and pet / ready
   bluish green.
 - Tritanopia: Paul Tol's "vibrant" scheme (Tol 2021, SRON/EPS/TN/09-002). The cons are grey `#BBBBBB`, teal
   `#009988`, cyan `#33BBEE`, blue `#0077BB`, white, orange `#EE7733` and red `#CC3311`. Health and bad are red, low
   health and good cyan. Under tritanopia the three cool cons differ mostly in lightness; Con Labels names them.
+- High contrast uses bright text on dark chat backgrounds, with yellow and orange for the hardest cons.
 - Every pack palette keeps its WCAG checks with each mode laid over it (`tests/lua_scripts_test.cpp`).
 
 The minimum text size has no ImGui hook, so it is held where text gets its size. The UI and name plate fonts are
@@ -1267,6 +1452,40 @@ planned for. The map measures and draws text at the minimum after applying the m
 
 Left as they are: the switch to first person at drunkenness 70 and the overhead view while knocked out (camera
 changes, not flashes), and the packs' small pulses (a trade's accept, a new tell). Tests: `tests/accessibility_test.cpp`.
+
+##### Chat text-to-speech
+
+Open **Options > Accessibility > Chat text-to-speech** in Modern or **Options > Interface > Chat text-to-speech**
+in Gamepad. **Read chat aloud** starts off. **Test voice** speaks a sample without enabling automatic reading.
+**Stop**, turning speech off or setting its volume to zero interrupts the current line and clears the queue.
+Other edits apply to new messages and let queued lines finish.
+
+Choose **Tells only**, **Raid focus**, **Group play** or **Social**. Raid focus reads tells from friends, raid
+messages from the raid leader or a main assist, and messages containing “cure” or “heal” in the Healers channel.
+Changing a rule copies the current preset to **Custom**. **Save as** keeps up to eight named presets.
+Saving with the same name replaces that copy. Selecting a preset leaves the switch and voice settings alone.
+Deleting a saved preset returns to **Custom** with its rules intact.
+
+Set each channel to Off, Everyone, Friends only, Raid leader or main assist, or Named players. Separate player
+names, joined channel names and phrases with commas. Names match whole names. A required phrase can occur
+anywhere in the message. A skipped phrase always wins. Matching ignores ASCII case. An empty list of named
+players or joined channels matches nobody. **Skip repeats** suppresses the same body from the same sender and
+channel for 30 seconds, keeping up to 128 recent lines.
+
+The game checks incoming player messages once after ignores, filters and chat hooks, before distributing
+them to tabs. Local echoes, chat history, plugin lines and mirrored box chat do not enter the speech queue.
+Nearby NPC dialogue stays silent even when several NPCs share the display name sent for Say or Shout.
+The voice can announce the sender and channel before the text. Item links are read by name. Audio can
+include private tells even when a stream hides the chat window.
+
+Speech runs on a worker with at most eight waiting messages. If the queue fills, the oldest waiting line
+makes room for the new one. Windows uses SAPI, macOS uses AVSpeechSynthesizer, Linux uses
+`/usr/bin/espeak-ng` or `/usr/bin/espeak` when installed, and the browser uses voices marked local.
+Without a voice the client keeps chat visible and the settings available.
+
+Only the shipped UI packs can read or write the `speech_*` options. The sender and phrase lists are text
+values through `hs.UI.settings.SpeechText` and `SetSpeechText`. The switches, channel rules and selections use numbers.
+Tests cover rules, persistence, mock-server messages, the speech worker and both Options screens.
 
 #### System windows
 
@@ -1404,6 +1623,9 @@ PlayerWindow, TargetWindow, GroupWindow, BuffWindow, ShortDurationBuffWindow, Ca
 - `hs.UI.hotbars.PageInfo(bar, page, slot [, into])` reads a 1-based slot on a given page using the same record format. The read leaves the active page alone and skips Lua social face evaluation.
 - `hs.UI.hotbars.Paging(bar)` reports the configured starting page and temporary rules together with the manual `basePage` and the `effectivePage` shared by drawing and activation. `SetPaging(bar, rules [, restoreBasePage])` takes `defaultPage`, `shiftPage`, `ctrlPage`, `altPage`, `combatPage`, and `petPage` in priority order for overrides. Use 0 to disable an override. The optional manual page restores the in-session page during rollback. The setter returns an error string on failure. The character's UI ini and named layout snapshots store the rules.
 - The bundled Hotbar Manager uses `hs.UI.hotbars.FlushLayout()` and `ui.FlushSettings()` to confirm that the character's stock and pack settings reached disk. Both return success and keep pending changes on a write failure.
+- [Keybinding Diagnostics](commands.md#keys) uses the same shared shortcuts as the Options list. The native review checks every hotbar page for empty spell gems, missing carried item links, empty socials and unassigned skill slots. Empty buttons, temporary cooldowns, inventory slot shortcuts and gems being memorized are skipped. Scanning never runs social commands or their Lua. Modern marks the selected button on its visible page and the linked gem. Gamepad steps through issues with the shoulder buttons.
+- `app/key_diagnostics.cpp` retains each review until its binding, character or hotbutton inputs change. Pending edits freeze the list. Apply checks ownership, locks, replacement targets and saved files again, writes only edited key banks and hotbuttons, and tries to restore the keys if the hotbutton write fails. The two files are saved separately. Up to twelve alternatives of the same type are offered per button, plus Clear. Kept issues live in memory for the current character and can be recalled with Rescan.
+- Both key columns in a conflict edit the same draft. The physical keyboard capture uses the Hotbar Manager's modifier handling. While waiting, the review polls each frame, including with a capped HUD refresh rate. Escape, loss of focus and closing the window end capture. A headless box receives UI events without the physical scan codes needed to assign a shortcut. New assignments check the draft for other owners and ask before moving or sharing a key.
 - In Modern, open **Buff & Song Bar Manager** from **EQ → UI Managers** or either tray's frame menu. **Design** styles both trays independently, **Arrange** sets their screen anchors and offsets, and **Presets & Copy** loads either or both bars. **Apply draft** saves each bar in the character's Modern layout. A previously configured tray retains its legacy settings until you apply a draft. Every layout keeps RoF2's fade of an effect's icon under 19 s (CBuffWindow::OnProcessFrame; not a bard's own short song). Once a draft is applied, the tray reads its effects with `hs.BuffSlot`'s `presentationDetails` (a Hailstone extension, `BuffWindow::buff` in `lua_ui_hud.cpp`): each icon's cure counters and limited-use hits come from its own slot (CBuffWindow::PostDraw sums the counters over every effect of the spell), a slot whose counters the server has not sent shows none, and the manager's **Cure counters remaining** and **Limited-use hits remaining** decide whether they show in place of the stock ShowBuffCounters, ShowSongCounters and ShowBuffLimitUse options; a draft starts from those options. A duration bar's full length is `nominalMs`, an estimate for display only (docs/unknowns.md "Buff tray nominal duration"). The draft is kept in memory only, as the Unit Frame Manager's is: closing the manager with its X button while changes are not applied asks to apply or discard them first, but changes not applied are dropped without asking when the window is hidden any other way or the character leaves the world, and the manager opens on a fresh draft of the saved settings. The duration preview can scrub a sample effect without changing any live buff or song. `--ui-demo buff-song-presets` and `--ui-demo buff-song-positions` open the alternate manager screens. With the timer **On icon**, **Icon timer background opacity** (Element Positions, Timer; 50% by default; it was a fixed 94% before) sets how dark the box behind it is; at 0 the time is drawn alone, and under 50% it keeps its text shadow. **Hit badge background opacity** (Element Positions, Hit badge; 50% by default) does the same for the box behind a limited-use hit count. `--ui-demo buff-song-presets` and `--ui-demo buff-song-positions` open the alternate manager screens.
 - In **Buff Bar → Layout → Order and slots**, **Maximum Visible Slots** sets how many cells to fill when **Show empty slots** is on and **Sort effects** is set to **Slot order**. Use **All effects** and turn off **Hide permanent effects** to show empty slots. Choose 10 to 42 (every Buff Bar slot), with 42 as the default for saved layouts without a value, so the bar shows as many cells as before until you lower it. The bar drops empty cells first and expands if it needs more room for active buffs. **Apply draft** saves the choice for the character's Buff Bar.
 - **Standard Overlays** holds the six stock timer, cure counter and limited-use hit switches for buffs and songs.
@@ -1477,6 +1699,19 @@ ItemDisplayWindow (.. #6) over `game/item_display.h`, pieces placed where the ga
 `hs.DisplaySpellId(n)` and `hs.DisplayItemData(n)` (`lua_ui_spellbook.cpp`; n 1..6) say what each display shows.
 
 #### `lua_ui_social.cpp`
+
+The Friends window's `Subwindows` pages are Friends (0), Ignored (1) and Recent (2).
+Both packs read `RecentGroups`, `RecentPlayers` and `RecentGuilds` with
+`hs.UI.windows.ListRange`. The same child names give counts through `Text`.
+The native model in `app/recent_teammates_ui.cpp` keeps the ordered rows and
+refreshes them when the history, roster, selection, invite eligibility or
+displayed time changes. A header has its kind, title, count and open state
+in columns 1–4. A player has kind, name, level, class name, class ID, portrait
+animation, guild, zone, elapsed time, note, action and row key in columns 1–12.
+Use `ListActivate` with the row token and zero-based action column 0 to fold a
+header or edit a note, or 1 to invite or open Regroup. The latter's `RecentPicks`
+list adds the selection flag in column 13. The native model checks available
+places again when sending. Closing the window or switching tabs discards edits.
 
 The GuildManagementWnd child `Hailstone_GuildRoster` returns `visible,online,revision` through
 `hs.UI.windows.Text`. The counts apply the MemberList offline and alt filters. Compare the entire value
@@ -1594,6 +1829,15 @@ Clicking empty map space clears the selection. Dragging still pans the map.
 - `hide = hs.MapAutoZHide([hide])` saves the choice as `AutoZHide` in the same section. Turning Auto Z off shows every height allowed by the original filter and keeps the choice for next time.
 - Modern has the checkbox and range sliders under the arrow beside Auto Z and in the minimap's Alt+right-click menu. Gamepad has the checkbox beside Map Pack. The stock layout has no Auto Z button.
 
+**Breadcrumb trail** is a client extension, off by default. The Modern and Gamepad map toolbars toggle it for
+both the map and minimap. `hs.UI.map.BreadcrumbTrail([on])` saves only the switch as `BreadcrumbTrail` under
+`[MapViewWnd]` in the character's UI ini.
+
+While enabled, the client samples your position even with the map closed. Blue dots fade over 30 seconds and
+follow the map's height filter and Auto Z settings. They appear only on your current zone's map. Turning the
+trail off, zoning, leaving the game or entering vanilla mode clears the history. The dots stay in memory and
+are separate from lines recorded with Automap.
+
 **Map overlays.** `hs.UI.map.RegisterOverlay` (`app/lua_ui_map_overlay.cpp`) is the client-owned drawing layer of
 `hs.DrawZoneMap` and `hs.DrawMinimap`: the callbacks run at the end of each drawn view, after the client's own lines,
 labels, marks and player and before the pack's own additions, so they draw in whichever add-on's window called the
@@ -1691,6 +1935,12 @@ when they arrive. The player can type a name while waiting. Create requires 4 to
     minimized), *Several at once* for the selection, *Copy settings* as a page, and the set list's Export and Import
     (docs/gamepad.md).
 
+    *Import from MQ autologin...* (More, or beside Import while there is no set; the Gamepad pack's set list) makes
+    sets from the profile groups of a MacroQuest `login.db` (`ui/mq_import.h`, `core/mq_login_db.h`; `view.boxMq`,
+    `hs.LoginDo("boxMq...")`): the system's file picker (or the path typed when it cannot open), the master password
+    when the file has one (or go on without the passwords), then the choice of groups and of the world each of
+    MacroQuest's servers is here. What is kept and replaced: docs/layout.md "Box sets".
+
     A password missing from the keyring is named under Play, with one field that saves the same password for several
     accounts. A connection that fails while a started window logs in is tried again up to 8 times, waiting 5 seconds
     and doubling to a minute; a refused password is not.
@@ -1703,10 +1953,11 @@ when they arrive. The player can type a name while waiting. Create requires 4 to
   - **Crew window** (`/crew`, `ClientApp::crew_command`/`draw_crew_window` in `client_app_ui.cpp`): the peers of the actors mesh (`hs:crew` mailbox, `app/crew_actors.h`) plus the box set's running windows in one table: Name, HP, Mana, End, Dist (same zone and instance only), Zone and Buffs (expandable into buff/song and pet-buff rows with time left, caster and hits). The name is clickable to attach/release; a headless box row has **Attach** (needs a display login or a window already showing a box, and the box must be in the world with its stream link ready) and **New window**, which starts a separate display login window with `--box-attach <name>` so a window playing its own character can show another box. The selected box's **Release** detaches it. `/crew <name>`, `/crew release`, `/crew launch <name>` and `/crew relay <text>` are the same actions from Sentinel's peer UI; a box forwards `/crew` to its attached display as a `DisplayRequestKind::RunLine`. Modern's Inventory Compare and Inventory Manager read the crew inventory snapshots (`lib/crewinventory.lua`, `hs.UI.crew.Inventory`), and **Trade to** asks the owner over the mesh to trade the item (the owner hands off to Sentinel's `/crewtradeask` or walks and runs `/crewtrade`).
   - **Starting from the world** (`hs.BoxSets`, `hs.BoxSetsDo`): BoxLaunchWnd also lists the server's box sets. Pick
     one (it opens on the set holding this window's account) and tick its characters, then Start launches the ticked
-    ones, each in a window of its own, with the set's pacing, grid, background frame rate and relaunch. The ticks
+    ones, each in a window of its own or, with its *Box* ticked (RT on the Gamepad interface), as a headless box, with the set's pacing, grid, background frame rate and relaunch. Both ticks
     start from the set's own, as the login screen loaded them, and last until the client quits: nothing in the world
     writes `boxsets.ini`. A character whose window already runs (its account's lock held, from any window) or that this
-    window plays is greyed out and unticked. The started windows join this window's launch (`BoxLauncher::add`), so
+    window plays is greyed out and unticked. The started windows join this window's launch (`BoxLauncher::add`), whichever
+    set they are from and whatever still runs, each going by its own set's options, so
     the launch's table and buttons work on them; this window is never moved by the grid. A box window can start
     characters too, and is then the one that relaunches them after a crash. The status files are read every 3 seconds
     while the window is shown, not when it is hidden. A login with no saved server (`--host`) has no sets.
@@ -1875,7 +2126,9 @@ account for wrap at the queue's timestamp bit count.
 
 `/debug_perfdump` writes all of it to a file in one go, `<data>/debug/perfdump-<renderer>-<zone>-<time>.txt` (`perf_dump_file_name`; chat and the log say where) (`app/perf_ui.h` `perf_report_lines`), to compare runs or renderers: the renderer, zone and spawns, how the swapchain presents and what a frame waits for as it begins (the GPU's earlier frames, the display's next image: `render/frame_waits.h`), the share of rendered frames that acquired a drawable where some were offscreen (Metal without vertical sync), the frame rate with its 1% low and the frame times' median, p99 and slowest, each phase's average and slowest ("other" the time no phase took), every frame section by average with its slowest frame and the frames it ran in, and the GPU's passes when timed; then, as those tables keep only the last 60 frames, each section's and GPU pass's slowest frame since the last dump with its average in the frames it ran in and how many (`SectionPeaks`), so a part that runs now and then (a lamp cache's occluder) shows too. The window keeps its CPU history while closed unless paused. Open `/perf` before taking the dump to collect current GPU timings and the two waits under **Begin frame**. With a renderer module (Direct3D 12) it adds the module's presents since the last dump, however long ago, as a frame-rate overlay counts them (`render::Renderer::take_present_stats`): the rate and 1% low of the intervals between presents, their p99 and slowest, how many took 10 ms or more, and the frames DXGI showed for more than one refresh, then the slowest presents with where the module's submit spent each one's time (waiting for the GPU, preparing, recording, executing and presenting, the GPU frame, the refreshes it stayed up). It ends with the zone in play (`app/perf_ui.h` `zone_traits_line`: its time type and whether it is lit as outdoors, whether it has water, unknown where the renderer cannot tell, and whether the modern lighting needs the sun's shadow map there, `render/sun_shadow_need.h`) and what the renderer holds (`memory_report_lines`, from `Display::memory_report`). With Vulkan that is VMA's heaps and named parts (`VkContext::memory_report`): the sun's and the lamps' shadow maps, the opaque scene's colour and depth copies, and what VMA's blocks on the card hold against what lies in them ("kept unused"). With a renderer module it is the module's `rhi::Memory` (`rhi::Device::memory`): Direct3D 12 gives the driver's figures for the card's and the system's memory (DXGI's `QueryVideoMemoryInfo`) and the same parts under the same names, its texture heaps' reserved, used and kept-unused bytes, the textures committed on their own, the scene and post targets, the buffers, the idle buffers and upload pages kept, and its particle vertex copies. The performance window's Memory section shows the same for either renderer.
 
-`/debug_framedump` writes the next frame as the Direct3D 12 module drew it, for a renderer bug a screenshot cannot explain, under `<data>/debug/framedump-<time>/` (`render::Renderer::dump_next_frame`, `rhi::FrameDump`). `frame.txt` holds the zone, the camera and the frame's terms (its far plane, the scene's size and the shaders' screen terms), then the module's log: the frame's sizes and where each pass goes among the draws, every zone run (its range, pass, culling, indices, mode, flags and alpha test), every scene draw, each hook as it ran (the draw it ran at, its items and the command list it started in), where each depth image was read, and how many command lists ran. Each image is a `.f32` file of little-endian floats, rows top first, its size on its `image` line: the depth just before the zone's water copies, the copy the water reads (reverse Z), the depth just before the water, and the depth at the end of the scene. The module waits for the GPU for that frame.
+`/debug_framedump` writes the next frame as the renderer drew it, for a renderer bug a screenshot cannot explain, under `<data>/debug/framedump-<time>/` (`render::Display::dump_next_frame`). With Direct3D 12 (`render::Renderer::dump_next_frame`, `rhi::FrameDump`), `frame.txt` holds the zone, the camera and the frame's terms (its far plane, the scene's size and the shaders' screen terms), then the module's log: the frame's sizes and where each pass goes among the draws, every zone run (its range, pass, culling, indices, mode, flags and alpha test), every scene draw, each hook as it ran (the draw it ran at, its items and the command list it started in), where each depth image was read, and how many command lists ran. Each image is a `.f32` file of little-endian floats, rows top first, its size on its `image` line: the depth just before the zone's water copies, the copy the water reads (reverse Z), the depth just before the water, and the depth at the end of the scene. The module waits for the GPU for that frame.
+
+With Vulkan (`render::VulkanFrameDump`, `render/vulkan/frame_dump.h`) `frame.txt` holds the zone, the camera, the scene's size and samples, the passes in order (`pass`), and the grass: what its shaders are given (the push block, the player, the wind, the camera) and one line for each distance step's draw, with its instances as the GPU's buffer holds them (how far from the player they stand, their least and greatest size, and how many hold a number that is not finite). The last lines (`counts`) are what the GPU made of each of those draws, from a pipeline statistics query: the vertices and triangles asked for, the vertex shader's runs, the triangles into and out of clipping, and the pixels shaded. A step with no triangles out of clipping had its blades collapsed or put out of view by the vertex shader; one with triangles and no pixels was hidden, or too thin to touch a pixel. While worker threads record the scene, the grass lines may come before or after the passes round them. The file is written a few frames later, when the GPU is done, and nothing waits for it. There are no depth images with Vulkan yet, and no counts in a Tracy build or on a GPU without `pipelineStatisticsQuery`.
 
 `/debug_zone_light on|off|auto` (temporary) forces Coarse Lamp Light's pass on or off wherever it can run, with either renderer (`render::ZoneLightForce`, `ZoneLightSwitch::force`), in place of its choice by the lamp light in view (`zone_light_pays`, docs/graphics.md "The zone's light pass"); `auto` gives the choice back. With the camera still it shows whether the pass would pay in a view where it stays off, the thresholds having been measured with Vulkan.
 
@@ -1900,7 +2153,9 @@ Buttons above the filter pick the rows of one kind by their names' prefixes (`co
 Besides the average over every frame, the table gives "per run", the average in the frames the row had time, and "ran", how many of the 60 frames those were. A script that waits most frames has a low average, a small "ran" and its real cost in "per run". A click on a column's header sorts by it; the average, longest first, is the default.
 
 - On Vulkan with `display.parallel_record` (docs/graphics.md "Worker threads"), per-renderer laps are "... queued"
-  and time only setup and queuing. Recording is in "scene record (opaque)" and "scene record". Inline recording
+  and time only setup and queuing. Recording is in "scene record (opaque)", "scene record (zone)" (the wait when
+  queued work is flushed before the zone's and the decals' own steps) and "scene record"; the zone's depth pre-pass is "zone depth queued" (or
+  "zone depth draw" inline) and its light pass on the calling thread is "zone light record". Inline recording
   on Vulkan and Metal shows "... draw".
 - The table is rebuilt twice a second (`app::kSectionsRefresh`) and on a filter change, drawing only rows in view: rebuilding every frame cost the time it measured.
 - Sections nest: "Lua UI frame" holds every "Lua window ..." row.

@@ -62,6 +62,7 @@
 #include "scratch_dir.h"
 #include "ui/lua/lua_host.h"
 #include "ui/lua/paint_tracking.h"
+#include "ui/ui_textures.h"
 
 using namespace hailstone;
 namespace fs = std::filesystem;
@@ -328,6 +329,72 @@ TEST_CASE("Group gauges, row clicks and F2 resolve the same player and current p
         c.target_group_member(1);
         CHECK(world.target_id == 0);
     }
+}
+
+TEST_CASE("Group indicator pins: local toggles follow the member across roster changes and ignore stale menus") {
+    test::ScratchDir scratch("group_pin");
+    GameDir game(scratch.path());
+    Harness t(game);
+    net::PlayerProfile profile;
+    profile.name = "Viewer";
+    t.conn.set_profile_for_test(profile);
+    net::GroupUpdateB group;
+    group.leader = "Leader";
+    group.members.resize(3);
+    group.members[0].name = profile.name;
+    group.members[1].slot = 1;
+    group.members[1].name = "Leader";
+    group.members[2].slot = 2;
+    group.members[2].name = "Other";
+    t.conn.receive_zone_packet_for_test(net::encode(group));
+    auto& pins = t.host.group_indicator_pins;
+    bool enabled = false;
+    t.host.get_option = [&](std::string_view key) { return key == "group_indicators" && enabled ? 1 : 0; };
+    CHECK_FALSE(t.api->child_shown("GroupWindow", "Hailstone_GroupPin1").value_or(true));
+    CHECK_FALSE(t.api->click_child("GroupWindow", "Hailstone_GroupPin1"));
+    CHECK(pins.empty());
+
+    enabled = true;
+    CHECK_FALSE(t.api->click_child("GroupWindow", "Hailstone_GroupPin3"));
+    REQUIRE(t.api->click_child("PlayerWindow", "PlayerHP", "right"));
+    REQUIRE(t.host.menus.size() == 1);
+    CHECK(t.host.menus[0].rows.size() == 5); // no pin for self
+    REQUIRE(t.api->click_child("GroupWindow", "Gauge1", "right"));
+    REQUIRE(t.host.menus[0].rows.size() == 6);
+    const auto& rows = t.host.menus[0].rows;
+    CHECK(rows[1].text == "Show offscreen arrow");
+    CHECK(rows[1].enabled);
+    CHECK_FALSE(rows[1].check);
+    CHECK_FALSE(rows[2].enabled); // not the leader
+    REQUIRE(t.api->menu_click(0, 1));
+    CHECK(pins.pinned("leader"));
+    CHECK(t.api->child_checked("GroupWindow", "Hailstone_GroupPin1").value_or(false));
+    REQUIRE(t.api->click_child("GroupWindow", "Gauge1", "right"));
+    CHECK(t.host.menus[0].rows[1].check);
+    std::swap(group.members[1].name, group.members[2].name);
+    t.conn.receive_zone_packet_for_test(net::encode(group));
+    pins.retain(t.conn.group());
+    CHECK_FALSE(t.api->child_checked("GroupWindow", "Hailstone_GroupPin1").value_or(true));
+    CHECK(t.api->child_checked("GroupWindow", "Hailstone_GroupPin2").value_or(false));
+    REQUIRE(t.api->click_child("GroupWindow", "Hailstone_GroupPin1"));
+    REQUIRE(t.api->menu_click(0, 1));
+    CHECK_FALSE(pins.pinned("Leader"));
+    CHECK(pins.pinned("OTHER"));
+    CHECK(t.conn.world().target_id == 0);
+
+    REQUIRE(t.api->click_child("GroupWindow", "Gauge2", "right"));
+    group.leader = "New";
+    group.members[2].name = "New";
+    group.members[1].name = "Replacement";
+    t.conn.receive_zone_packet_for_test(net::encode(group));
+    pins.retain(t.conn.group());
+    CHECK(pins.empty());
+    REQUIRE(t.api->menu_click(0, 1)); // the previous leader is no longer grouped
+    CHECK(pins.empty());
+    REQUIRE(t.api->click_child("GroupWindow", "Gauge1", "right"));
+    enabled = false;
+    REQUIRE(t.api->menu_click(0, 1));
+    CHECK(pins.empty());
 }
 
 TEST_CASE("Group role menus: self, member rows, permissions and confirmed role checks") {
@@ -1168,6 +1235,154 @@ constexpr const char* kTextRectHook = R"lua(
 
 } // namespace
 
+TEST_CASE("Group indicator pins: Modern stock and custom card pin clicks do not target the member") {
+    RolePackRig r("modern", {"group.lua"});
+    r.group("Leader");
+    auto& conn = r.t.conn;
+    net::GameConnectionTestAccess::state(conn) = net::ConnectionState::InZone;
+    r.t.api->show("GroupWindow", true);
+    net::Spawn member;
+    member.spawn_id = 20;
+    member.name = "Member";
+    member.race = 1;
+    member.hp_percent = 95;
+    member.targetable = member.targetable_with_hotkey = true;
+    conn.receive_zone_packet_for_test(net::encode(member));
+    bool enabled = false;
+    r.t.host.get_option = [&](std::string_view key) { return key == "group_indicators" && enabled ? 1 : 0; };
+    // Record the real pin's centre, leaving hit testing, dragging and drawing in the pack.
+    REQUIRE(r.run(R"lua(
+      local load = dofile
+      dofile = function(path)
+        local module = load(path)
+        if path == "lib/role_icons.lua" then
+          local draw = module.Pin
+          module.Pin = function(x, y, size, on, ...)
+            roleTextRect = {x, y, size, size}
+            pinChecked = on
+            return draw(x, y, size, on, ...)
+          end
+        end
+        return module
+      end
+      return true
+    )lua") == "true");
+    r.frames(3);
+    CHECK(drawn_text_rect(r).empty());
+    enabled = true;
+    const auto click_pin = [&] {
+        REQUIRE(r.run("roleTextRect = nil; return true") == "true");
+        r.frames(3);
+        const auto rect = drawn_text_rect(r);
+        REQUIRE(rect.size() == 4);
+        auto& io = ImGui::GetIO();
+        io.AddMousePosEvent(rect[0] + rect[2] / 2, rect[1] + rect[3] / 2);
+        r.frames(2);
+        io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+        r.frames(1);
+        io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+        r.frames(2);
+        CHECK(conn.world().target_id == 0);
+    };
+    click_pin();
+    CHECK(r.t.host.group_indicator_pins.pinned("Member"));
+    CHECK(r.run("return pinChecked") == "true");
+    REQUIRE(r.run("return dofile('lib/unit_frames.lua').Apply('Party', 'Class Blocks', false)") == "true");
+    click_pin();
+    CHECK(r.t.host.group_indicator_pins.empty());
+    CHECK(r.run("return pinChecked") == "false");
+}
+
+TEST_CASE("Group indicator pins: showing everyone hides pin controls and preserves selections in both packs") {
+    for (const bool pad : {false, true}) {
+        RolePackRig r(pad ? "gamepad" : "modern", {pad ? "hud.lua" : "group.lua"});
+        r.group("Leader");
+        r.t.api->show("GroupWindow", true);
+        bool all = false;
+        r.t.host.get_option = [&](std::string_view key) {
+            return key == "group_indicators" || (key == "group_indicator_all" && all) ? 1 : 0;
+        };
+        REQUIRE(r.t.api->click_child("GroupWindow", "Hailstone_GroupPin1"));
+        r.frames(3);
+        const auto check = [&] {
+            return r.run("local _, pin = hs.UI.windows.ChildState('GroupWindow', 'Hailstone_GroupPin1'); "
+                         "return tostring(pin)");
+        };
+        REQUIRE(check() == "true");
+        REQUIRE(r.t.api->click_child("GroupWindow", "Gauge1", "right"));
+        REQUIRE(r.t.host.menus.size() == 1);
+        REQUIRE(r.t.host.menus[0].rows.size() == 6);
+        REQUIRE(r.t.host.menus[0].rows[1].check);
+
+        all = true;
+        REQUIRE(r.t.api->menu_click(0, 1)); // an old menu must not clear the saved selection
+        CHECK_FALSE(r.t.api->click_child("GroupWindow", "Hailstone_GroupPin1"));
+        CHECK_FALSE(r.t.api->child_shown("GroupWindow", "Hailstone_GroupPin1").value_or(true));
+        r.frames(2);
+        CHECK(check() == "nil"); // false would draw an unselected pin
+        REQUIRE(r.t.api->click_child("GroupWindow", "Gauge1", "right"));
+        REQUIRE(r.t.host.menus.size() == 1);
+        REQUIRE(r.t.host.menus[0].rows.size() == 5);
+        CHECK(r.t.host.menus[0].rows[1].text == "Main Tank");
+        all = false;
+        r.frames(2);
+        CHECK(check() == "true");
+    }
+}
+
+TEST_CASE("Group indicator pins: warmed group HUDs reuse their Lua storage in both packs") {
+    for (const bool pad : {false, true}) {
+        const auto* pack = pad ? "gamepad" : "modern";
+        RolePackRig r(pack, {pad ? "hud.lua" : "group.lua"});
+        r.group("Leader");
+        auto& conn = r.t.conn;
+        net::GameConnectionTestAccess::state(conn) = net::ConnectionState::InZone;
+        r.t.api->show("GroupWindow", true);
+        net::Spawn member;
+        member.spawn_id = 20;
+        member.name = "Member";
+        member.race = 1;
+        member.hp_percent = 95;
+        conn.receive_zone_packet_for_test(net::encode(member));
+        bool enabled = false;
+        r.t.host.get_option = [&](std::string_view key) { return key == "group_indicators" && enabled ? 1 : 0; };
+        constexpr int frames = 120;
+        const std::string_view section = pad ? "Lua window HUD Group" : "Lua window Group";
+        auto& bytes = core::frame_sections::current_bytes();
+        auto& times = core::frame_sections::current();
+        const auto sample = [&](bool changing) {
+            auto& actor = conn.world_for_test().spawns.at(20);
+            int step = 0;
+            const auto update = [&] {
+                actor.hp_percent = static_cast<std::uint8_t>(changing ? 90 + (step++ % 10) : 95);
+            };
+            r.frames(30, update);
+            bytes.clear();
+            times.clear();
+            r.frames(frames, update);
+            const auto by_name = [&](const auto& entry) { return entry.first == section; };
+            const auto alloc = std::find_if(bytes.begin(), bytes.end(), by_name);
+            const auto time = std::find_if(times.begin(), times.end(), by_name);
+            REQUIRE(alloc != bytes.end());
+            REQUIRE(time != times.end());
+            MESSAGE(std::format("{} {} {} {} B/frame, {} ms/frame", pack, enabled ? "pinned" : "off",
+                                changing ? "HP changing" : "steady",
+                                static_cast<double>(alloc->second) / frames, time->second / frames));
+            return alloc->second;
+        };
+        const auto off = sample(false);
+        const auto off_changing = sample(true);
+        enabled = true;
+        REQUIRE(r.t.api->click_child("GroupWindow", "Hailstone_GroupPin1"));
+        const auto on = sample(false);
+        const auto on_changing = sample(true);
+        CHECK(on <= off + 32 * frames);
+        CHECK(on_changing <= off_changing + 32 * frames);
+        bytes.clear();
+        times.clear();
+    }
+}
+
 TEST_CASE("Modern Group: clicking the pet bar targets the pet and clicking the owner bar targets the member") {
     RolePackRig r("modern", {"group.lua"});
     r.group("Leader");
@@ -1569,6 +1784,190 @@ TEST_CASE("Unit Frame Manager: Pet presets and edits change the native Pet HUD a
     r.frames(3);
     CHECK(panel->Active);
     CHECK(r.run("return petText['No pet'] == true") == "true");
+
+    // Hidden in the manager: Stock goes, a dashboard has its own design and stays.
+    REQUIRE(r.run(R"lua(
+      local uf = dofile('lib/unit_frames.lua')
+      uf.BeginDraft()
+      assert(uf.EditDraft('Pet', 'hidden', true))
+      return uf.ApplyDraft() ~= false
+    )lua") == "true");
+    r.frames(3);
+    CHECK_FALSE(panel->Active);
+    REQUIRE(r.lua->set_setting("pet.layout", "Compact"));
+    r.frames(3);
+    CHECK(panel->Active);
+}
+
+TEST_CASE("Modern Pet: dashboard layouts share the pet and keep the stock window intact") {
+    constexpr auto scene = "assets/e3bb14f8e43f3c542d9539767094d09c1b7be0228d8875ba81a9e61f5f802b17.png";
+    const auto decoded = ui::read_interface_content(scene, fs::path(__FILE__).parent_path().parent_path()
+                                                               / "ui" / "modern" / scene);
+    REQUIRE(decoded.has_value());
+    CHECK(decoded->width == 1248);
+    CHECK(decoded->height == 208);
+    RolePackRig r("modern", {"pet.lua"});
+    seed_pet_window(r);
+    REQUIRE(r.run(R"lua(
+      local hit, draw = ui.InvisibleButton, ui.DrawText
+      hits, labels = {}, {}
+      ui.InvisibleButton = function(id, ...)
+        local pressed = hit(id, ...)
+        hits[id] = true
+        if id == wanted then wanted = nil; return true end
+        return pressed
+      end
+      ui.DrawText = function(x,y,r,g,b,a,value,...)
+        labels[value] = true
+        return draw(x,y,r,g,b,a,value,...)
+      end
+      return true
+    )lua") == "true");
+    const auto draw = [&](std::string_view key, std::string_view hit = "") {
+        if (!key.empty()) REQUIRE(r.lua->set_setting("pet.layout", std::string(key)));
+        REQUIRE(r.run(std::format("hits, labels, wanted = {{}}, {{}}, '{}'; return true", hit)) == "true");
+        r.frames(3);
+        CHECK(r.run("return wanted == '' or wanted == nil") == "true");
+        const auto* window = ImGui::FindWindowByName("###modern.PetInfoWindow");
+        REQUIRE(window);
+        return window->Size;
+    };
+    const auto stock = draw("");
+    CHECK(stock.x == doctest::Approx(240));
+    CHECK(r.run("return hits['##Pet0_Button'] and not hits['##PetCommand_attack']") == "true");
+    REQUIRE(r.run(R"lua(
+      local picker = dofile('lib/pet_layout.lua')
+      function toggleBanner()
+        local item = ui.MenuItem
+        ui.MenuItem = function(label) return label == 'Show banner' end
+        picker.BannerMenu()
+        ui.MenuItem = item
+        return ui.GetSetting('pet.dashboard.portrait')
+      end
+      return true
+    )lua") == "true");
+    for (std::string_view layout : {"Commands", "Compact", "Pack"}) {
+        INFO(layout);
+        const auto small = draw(layout);
+        CHECK(r.run(R"lua(
+          return hits['##pethp'] and hits['##petfold'] and hits['##petMoreButton']
+            and hits['##PetCommand_attack'] and hits['##PetCommand_back']
+            and labels['Fixture Pet'] and labels['80%'] and labels['Fixture Target'] and labels['36%']
+        )lua") == "true");
+        REQUIRE(r.run("return toggleBanner()") == "1");
+        const auto banner = draw("");
+        CHECK(banner.y >= small.y + 30);
+        CHECK(banner.x > small.x);
+        REQUIRE(r.run("return toggleBanner()") == "0");
+        const auto restored = draw("");
+        CHECK(restored.x == small.x);
+        CHECK(restored.y == small.y);
+    }
+    CHECK(draw("Stock").y == stock.y);
+    // Pick the new layout through the same combo that Options uses, without closing the HUD.
+    REQUIRE(r.run(R"lua(
+      local picker = dofile('lib/pet_layout.lua')
+      local begin, item, finish = ui.BeginCombo, ui.Selectable, ui.EndCombo
+      ui.BeginCombo = function(_, current) return current == 'Stock' end
+      ui.Selectable = function(label) return label == 'Commands' end
+      ui.EndCombo = function() end
+      picker.Combo()
+      ui.BeginCombo, ui.Selectable, ui.EndCombo = begin, item, finish
+      return picker.Current() == 'Commands'
+    )lua") == "true");
+    const auto full = draw("");
+    CHECK(r.run(R"lua(
+      return hits['##PetCommand_attack'] and hits['##PetCommand_back'] and hits['##PetCommand_sit']
+        and hits['##PetCommand_focus'] and hits['##PetBuff0'] and not hits['##Pet2HPGauge']
+        and labels['Fixture Pet'] and labels['80%'] and labels['Fixture Target'] and labels['36%']
+    )lua") == "true");
+    draw("", "##petList");
+    CHECK(r.run("return labels['Fixture Ward'] and labels['Icons']") == "true");
+    const auto folded = draw("", "##petfold");
+    CHECK(folded.y < full.y);
+    REQUIRE(r.run("hits = {}; return true") == "true");
+    r.frames(1);
+    CHECK(r.run("return hits['##PetCommand_attack'] and hits['##PetCommand_back'] and not hits['##PetCommand_sit']") == "true");
+    draw("", "##petfold");
+    const auto compact = draw("Compact");
+    CHECK(compact.x < full.x);
+    CHECK(compact.y < full.y);
+    CHECK(r.run("return hits['##PetCommand_taunt'] and hits['##PetCommand_hold'] and not hits['##PetCommand_sit']") == "true");
+    CHECK(draw("Pack", "##Pet2HPGauge").x > full.x);
+    CHECK(r.t.conn.target() == 22);
+    CHECK(r.run("return select(2, hs.UI.windows.ChildState('PetInfoWindow', 'Pet2HPGauge'))") == "true");
+    CHECK(r.run("return labels['Other Pet'] and labels['55%'] and hits['##PetCommand_focus']") == "true");
+    draw("", "##pethp");
+    CHECK(r.t.conn.target() == 21);
+    CHECK(r.run("return select(2, hs.UI.windows.ChildState('PetInfoWindow', 'Pet2HPGauge'))") == "false");
+    net::BuffIcons effects;
+    effects.entity_id = 21;
+    effects.all_buffs = 1;
+    for (std::uint32_t slot = 0; slot < net::kPetBuffWindowSlots; ++slot)
+        effects.entries.push_back({slot, 11, 10, 0, "Caster"});
+    auto update = net::encode(effects, false);
+    update.opcode = net::to_wire(net::Op::PetBuffWindow);
+    r.t.conn.receive_zone_packet_for_test(update);
+    draw("", "##petPrevious");
+    CHECK(r.run("return labels['Effects  97'] and hits['##PetBuff96'] and labels['7 / 7']") == "true");
+    REQUIRE(r.run(R"lua(
+      local picker = dofile('lib/pet_layout.lua')
+      local begin, item, finish = ui.BeginMenu, ui.MenuItem, ui.EndMenu
+      ui.BeginMenu = function(label) return label == 'Pet layout' end
+      ui.MenuItem = function(label) return label == 'Stock' end
+      ui.EndMenu = function() end
+      picker.Menu()
+      ui.BeginMenu, ui.MenuItem, ui.EndMenu = begin, item, finish
+      return picker.Current() == 'Stock'
+    )lua") == "true");
+    CHECK(draw("").x == stock.x);
+    CHECK(r.run("return hits['##Pet0_Button'] and not hits['##PetCommand_attack']") == "true");
+    CHECK(draw("unrecognized").x == stock.x);
+}
+
+TEST_CASE("Gamepad Pet: the live dialog opens each dashboard with the expected commands and targets") {
+    RolePackRig r("gamepad", {"pet.lua"});
+    seed_pet_window(r);
+    r.frames(1); // Load the controller pack and its main menu's Pet action.
+    REQUIRE(r.run(R"lua(
+      assert(GPSTATE.openPet())
+      local button = ui.InvisibleButton
+      ui.InvisibleButton = function(id, w, h, ...)
+        petButtons[id] = true
+        return button(id, w, h, ...)
+      end
+      return true
+    )lua") == "true");
+    for (const auto* layout : {"Stock", "Commands", "Compact", "Pack"}) {
+        INFO(layout);
+        REQUIRE(r.lua->set_setting("pet.layout", layout));
+        REQUIRE(r.run("petButtons = {}; return true") == "true");
+        r.frames(15);
+        REQUIRE(ImGui::FindWindowByName("Pet"));
+        CHECK(r.run(R"lua(
+          local style = ui.GetSetting('pet.layout')
+          local stock = style == 'Stock'
+          return petButtons['##pethp'] and (not not petButtons['##Pet2HPGauge']) == (stock or style == 'Pack')
+            and (not not petButtons['##Pet0_Button']) == stock
+            and (stock or (petButtons['##PetCommand_attack'] and petButtons['##PetCommand_back']
+              and petButtons['##PetCommand_more'] and (not not petButtons['##PetCommand_sit']) == (style ~= 'Compact')))
+        )lua") == "true");
+        auto& bytes = core::frame_sections::current_bytes();
+        auto& times = core::frame_sections::current();
+        bytes.clear();
+        times.clear();
+        constexpr int frames = 180;
+        r.frames(frames);
+        const auto pet = [](const auto& row) { return row.first == std::string_view("Lua window Pet"); };
+        const auto allocation = std::find_if(bytes.begin(), bytes.end(), pet);
+        const auto time = std::find_if(times.begin(), times.end(), pet);
+        REQUIRE(allocation != bytes.end());
+        REQUIRE(time != times.end());
+        MESSAGE("Gamepad ", layout, " - ", static_cast<double>(allocation->second) / frames, " B/frame, ",
+                time->second / frames, " ms/frame");
+        bytes.clear();
+        times.clear();
+    }
 }
 
 TEST_CASE("Unit Frame Manager: warmed Pet HUD and editor draws reuse their Lua allocations") {
@@ -1608,6 +2007,13 @@ TEST_CASE("Unit Frame Manager: warmed Pet HUD and editor draws reuse their Lua a
     REQUIRE(ImGui::FindWindowByName("###modern.PetInfoWindow"));
     sample("Stock Pet", pet_section);
     sample("Stock Pet with changing HP", pet_section, true);
+    for (const auto* layout : {"Commands", "Compact", "Pack"}) {
+        REQUIRE(r.lua->set_setting("pet.layout", layout));
+        r.frames(30);
+        sample(layout, pet_section);
+        sample(std::string(layout) + " with changing HP", pet_section, true);
+    }
+    REQUIRE(r.lua->set_setting("pet.layout", "Stock"));
     REQUIRE(r.run("dofile('lib/unit_frames.lua').Open('Player'); return true") == "true");
     r.frames(30);
     REQUIRE(ImGui::FindWindowByName("Unit Frame Manager##hailstone"));
@@ -3621,6 +4027,16 @@ TEST_CASE("Group role UI packs: Y on a gamepad Group window row opens that membe
     REQUIRE(ImGui::GetCurrentContext()->NavWindow);
     CHECK(ImGui::GetCurrentContext()->NavWindow->RootWindow == menu);
 
+    r.t.host.get_option = [](std::string_view key) { return key == "group_indicators" ? 1 : 0; };
+    press_y_on("##m1");
+    REQUIRE(r.t.host.menus.size() == 1);
+    REQUIRE(r.t.host.menus[0].rows.size() == 6);
+    CHECK(r.t.host.menus[0].rows[1].text == "Show offscreen arrow");
+    REQUIRE(r.t.api->menu_click(0, 1));
+    r.frames(2);
+    CHECK(r.t.host.group_indicator_pins.pinned("Member"));
+    CHECK(r.t.conn.world().target_id == 0);
+
     // The player's own row (first in a group) opens the player's role menu.
     press_y_on("##self");
     REQUIRE(r.t.host.menus.size() == 1);
@@ -4374,6 +4790,42 @@ TEST_CASE("Options window: the Colors page saves a user colour to the character'
         CHECK(std::string(std::istreambuf_iterator<char>(in), {}) == eqclient);
     }
     fs::remove_all(root);
+}
+
+TEST_CASE("Options window: group indicator colours pick independent RGB values and reset just their palette") {
+    test::ScratchDir scratch("ui_windows_group_colors");
+    GameDir game(scratch.path());
+    Harness t(game);
+    static constexpr std::pair<const char*, const char*> colors[] = {
+        {"GroupIndicatorColorAbove", "group_indicator_color_above"},
+        {"GroupIndicatorColorLevel", "group_indicator_color_level"},
+        {"GroupIndicatorColorBelow", "group_indicator_color_below"},
+        {"GroupIndicatorColorText", "group_indicator_color_text"},
+        {"GroupIndicatorColorPanel", "group_indicator_color_panel"}};
+    std::map<std::string, int, std::less<>> options{{"qol_color_label", 0x445566}};
+    t.host.find_option = [&](std::string_view key) -> std::optional<int> {
+        const auto found = options.find(key);
+        return found == options.end() ? std::nullopt : std::optional<int>(found->second);
+    };
+    t.host.set_option = [&](std::string_view key, int value) { options[std::string(key)] = value; };
+    CHECK(t.api->click_child("OptionsWindow", "GroupIndicatorColorAbove")); // no such option yet
+    CHECK_FALSE(t.host.color_pick);
+    for (const auto& [id, key] : colors) {
+        options[key] = 0x112233;
+        REQUIRE(t.api->click_child("OptionsWindow", id));
+        REQUIRE(t.host.color_pick);
+        CHECK(t.host.color_pick->rgb == 0x112233u);
+        t.host.color_pick->done(0xff00aa55u);
+        CHECK(options[key] == 0x00aa55);
+        t.host.color_pick.reset();
+    }
+    CHECK_FALSE(t.api->click_child("OptionsWindow", "GroupIndicatorColorText", "right"));
+    CHECK(t.api->click_child("OptionsWindow", "GroupIndicatorColorUnknown"));
+    CHECK_FALSE(t.host.color_pick);
+    REQUIRE(t.api->click_child("OptionsWindow", "GroupIndicatorColorDefault"));
+    for (const auto& color : colors) CHECK(options[color.second] == -1);
+    CHECK(options["qol_color_label"] == 0x445566);
+    CHECK(options.size() == 6);
 }
 
 TEST_CASE("Options window: the target ring's colour buttons pick a con's colour and put them all back") {

@@ -7,6 +7,7 @@ local T = hud.T
 local C = T.color
 local Settings = dofile("lib/spell_bar_settings.lua")
 local Draw = dofile("lib/spell_bar_draw.lua")
+local diagnostics = dofile("lib/key_diagnostic_target.lua")
 local WINDOW = "CastSpellWnd"
 local GEMS = 12
 local POS = "hud.pos." .. WINDOW
@@ -251,6 +252,8 @@ local function body(x, y, w, h, s)
   local alt = layout.alt
   local labelled, hovering = 0, false
   local sz = layout.sz
+  local target = diagnostics.get()
+  local markedGem = target and target.gem
   -- A spell dragged from the book can only be dropped in the same frame.
   local dragged = modern_spell_drag and modern_spell_drag_frame == ui.GetFrameCount() and modern_spell_drag or nil
   for k = 1, count do
@@ -274,6 +277,7 @@ local function body(x, y, w, h, s)
       if ui.IsMouseReleased(ui.Mouse.Left) and not dragged.gem then API.spells.BookMemorize(dragged.slot, g.n - 1) end
     end
     T.HoverFx(left, top, right, bottom, s, settings.names and 6 or layout.radius / s)
+    if markedGem == g.n then diagnostics.outline(C, gx, gy, sz, layout.radius, s) end
     -- the hovered gem's label (altLabels), unless Alt shows them all
     if hovered and not alt and tip and tip ~= "" then
       local t, remaining = hoverTile, info.left or 0

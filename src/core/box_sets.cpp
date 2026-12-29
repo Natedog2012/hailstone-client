@@ -129,6 +129,11 @@ std::string unique_box_set_name(const BoxSets& sets, std::string_view base) {
     }
 }
 
+std::string imported_box_set_name(std::string_view name) {
+    constexpr std::string_view kSuffix = "-imported";
+    return cut(clean_box_set_name(name), kBoxMaxNameBytes - kSuffix.size()) + std::string(kSuffix);
+}
+
 BoxSet* find_box_set(BoxSets& sets, std::string_view name) {
     for (auto& s : sets.sets)
         if (iequals(s.name, name)) return &s;

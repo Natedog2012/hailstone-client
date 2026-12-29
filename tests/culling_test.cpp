@@ -421,6 +421,15 @@ TEST_CASE("culling: a dressed item's bounds follow its skin binding and the bone
     CHECK(dressed_reach(fx.model, aura) >= glm::length(lo));
 }
 
+TEST_CASE("nameplate: only the target stays in range beyond 250 units") {
+    using hailstone::app::nameplate_in_range;
+    CHECK(nameplate_in_range(250.0f, false));
+    CHECK_FALSE(nameplate_in_range(250.1f, false));
+    CHECK(nameplate_in_range(600.0f, true));
+    CHECK_FALSE(nameplate_in_range(std::numeric_limits<float>::infinity(), true));
+    CHECK_FALSE(nameplate_in_range(std::numeric_limits<float>::quiet_NaN(), true));
+}
+
 TEST_CASE("nameplate: a spawn without a body top is anchored at its eye, seated or not") {
     constexpr float kBodyTop = 4.0f;
     constexpr float kEye = 2.5f;

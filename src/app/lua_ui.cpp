@@ -476,6 +476,8 @@ struct UiApi::Impl {
             .unit_frame_manager = replaces("UnitFrameManagerWindow"),
             .chat_window_manager = replaces("ChatWindowManagerWindow"),
             .nameplate_manager = host.trusted_ui && replaces("NameplateManagerWindow"),
+            .key_diagnostics = host.trusted_ui && replaces("KeyDiagnosticsWindow"),
+            .recent_teammates = replaces("FriendsWindow"),
         };
         cascade.load(*host.game, expansions, host.conn ? host.conn->pvp_rules() : 0, offered, menu_windows);
     }
@@ -1215,7 +1217,7 @@ bool may_replace(std::string_view name, const UiHost& host) {
         "PluginConsent", "AddonPolicy", "ServerManagement", "ConfirmationDialogBox", "TradeWnd", "GiveWnd", "QuantityWnd",
         "BazaarConfirmationWnd", "GroupInvite", "RespawnWnd", "LargeDialogWindow", "TaskSelectWnd", "LayoutProfilesWindow",
         "HotbarManagerWindow", "BuffSongBarManagerWindow", "UnitFrameManagerWindow", "ChatWindowManagerWindow",
-        "NameplateManagerWindow"};
+        "NameplateManagerWindow", "KeyDiagnosticsWindow"};
     if (!host.trusted_ui && (name == "PluginConsent" || name == "AddonPolicy" || name == "ServerManagement")) return false;
     if (ui::lua::LuaUi::caller_tag().empty()) return true;
     return std::find(std::begin(kPackOnly), std::end(kPackOnly), name) == std::end(kPackOnly);
@@ -2933,7 +2935,9 @@ int ComboInfo(lua_State* L) {
 // client does not have
 int Option(lua_State* L) {
     auto& m = Impl::of(L);
-    std::optional<int> v = m.host.find_option ? m.host.find_option(luaL_checkstring(L, 1)) : std::nullopt;
+    const std::string_view name = luaL_checkstring(L, 1);
+    const bool allowed = !name.starts_with("speech_") || (m.host.trusted_ui && ui::lua::pack_code(L));
+    std::optional<int> v = allowed && m.host.find_option ? m.host.find_option(name) : std::nullopt;
     if (v) lua_pushinteger(L, *v);
     else lua_pushnil(L);
     return 1;
@@ -3032,7 +3036,36 @@ int InterfaceStatus(lua_State* L) {
 // hs.SetOption(name, value)   -- changes, applies and saves a client option
 int SetOption(lua_State* L) {
     auto& m = Impl::of(L);
-    if (m.host.set_option) m.host.set_option(luaL_checkstring(L, 1), held_int(luaL_checkinteger(L, 2)));
+    if (!m.host.set_option) return 0;
+    const std::string_view name = luaL_checkstring(L, 1);
+    // Only Hailstone's own UI may turn on reading private tells aloud, change what a recording can see or intercept
+    // a physical key.
+    if ((name.starts_with("streamer_") || name.starts_with("speech_") || name == "cursor_hotkey_capture" ||
+         name == "cursor_hotkey") &&
+        (!m.host.trusted_ui || !ui::lua::pack_code(L))) return 0;
+    m.host.set_option(name, held_int(luaL_checkinteger(L, 2)));
+    return 0;
+}
+
+// value = hs.SpeechText(key)   -- speech filter text in the built-in display UI, nil if unavailable
+int SpeechText(lua_State* L) {
+    auto& host = Impl::of(L).host;
+    const char* key = luaL_checkstring(L, 1);
+    const auto text = host.speech_text && host.trusted_ui && ui::lua::pack_code(L)
+                        ? host.speech_text(key) : std::nullopt;
+    if (text) lua_pushlstring(L, text->data(), text->size());
+    else lua_pushnil(L);
+    return 1;
+}
+
+// hs.SetSpeechText(key, value)   -- edit a speech filter or save a named preset in the built-in display UI
+int SetSpeechText(lua_State* L) {
+    auto& host = Impl::of(L).host;
+    if (!host.set_speech_text || !host.trusted_ui || !ui::lua::pack_code(L)) return 0;
+    const char* key = luaL_checkstring(L, 1);
+    std::size_t size = 0;
+    const char* value = luaL_checklstring(L, 2, &size);
+    host.set_speech_text(key, {value, size});
     return 0;
 }
 
@@ -3048,9 +3081,10 @@ int PlaySoundTest(lua_State* L) {
 // choices = hs.OptionChoices(name)   -- the choices the client lists for an option ("resolution"), else empty
 int OptionChoices(lua_State* L) {
     auto& m = Impl::of(L);
-    const char* name = luaL_checkstring(L, 1);
+    const std::string_view name = luaL_checkstring(L, 1);
+    const bool allowed = !name.starts_with("speech_") || (m.host.trusted_ui && ui::lua::pack_code(L));
     std::vector<std::string> choices;
-    if (m.host.option_choices) choices = m.host.option_choices(name);
+    if (allowed && m.host.option_choices) choices = m.host.option_choices(name);
     lua_createtable(L, static_cast<int>(choices.size()), 0);
     for (std::size_t i = 0; i < choices.size(); ++i) {
         lua_pushstring(L, choices[i].c_str());
@@ -3351,8 +3385,13 @@ int CascadeClick(lua_State* L) {
         open("UnitFrameManagerWindow");
     } else if (cmd && *cmd == kMenuChatWindowManager) {
         open("ChatWindowManagerWindow");
+    } else if (cmd && *cmd == kMenuRecentTeammates) {
+        if (StockWindow* w = m.window("FriendsWindow")) w->set_tab_page(m.host, "Subwindows", 2);
+        open("FriendsWindow");
     } else if (cmd && *cmd == kMenuNameplateManager) {
         if (m.host.trusted_ui) open("NameplateManagerWindow");
+    } else if (cmd && *cmd == kMenuKeyDiagnostics) {
+        if (m.host.trusted_ui) open("KeyDiagnosticsWindow");
     } else if (cmd && *cmd >= kMenuPluginFirst) { // a plugin's entry: its command line, as the plugin
         run_plugin_menu(m.host, static_cast<std::size_t>(*cmd - kMenuPluginFirst));
     } else if (cmd && m.host.run_command) m.host.run_command(*cmd);
@@ -3917,6 +3956,7 @@ void UiApi::clear_layout_profile_undo() {
     show("UnitFrameManagerWindow", false);
     show("ChatWindowManagerWindow", false);
     show("NameplateManagerWindow", false);
+    show("KeyDiagnosticsWindow", false);
 }
 
 const std::filesystem::path& UiApi::layout_file() const { return impl_->layout_file; }
@@ -4216,6 +4256,7 @@ void register_socialedit_api(lua_State* L, UiHost& host); // app/lua_ui_socialed
 void register_luasocial_api(lua_State* L, UiHost& host);  // app/lua_ui_luasocial.cpp
 void register_hotbar_api(lua_State* L, UiHost& host);     // app/lua_ui_hotbar.cpp
 void register_hotbar_bindings_api(lua_State* L, UiHost& host); // app/lua_ui_dialogs.cpp
+void register_key_diagnostics_api(lua_State* L, UiHost& host); // app/lua_ui_key_diagnostics.cpp
 void register_web_api(lua_State* L, UiHost& host);        // app/lua_ui_web.cpp
 void register_find_api(lua_State* L, UiHost& host);       // app/lua_ui_find.cpp
 void register_server_management_api(lua_State* L, UiHost& host); // app/lua_ui_server_management.cpp
@@ -4297,10 +4338,12 @@ std::optional<ui::lua::paint::Classes> hs_read_classes(std::string_view binding)
         // The vanilla maps' switch (/mapfilter, the server's [map]); the game clock in its minutes, 3 s apart, which asks
         // for the next one's redraw itself (GameTime).
         "MapVanilla", "GameTime",
+        "MapBreadcrumbTrail", // The setter notes an Effect when the choice changes.
         "InGame", "UiReady", "GameState", "SlotName", "ClassName", "ClassNamesRevision", "Money", "AltCurrencies",
         "HasSlot", "CanReuseItemRecord", "Item", "SlotItem", "BagSlotItem", "BagInfo", "InventorySpace",
-        "ItemsRevision", "ItemIcon", "UiTexture", "UiImage", "UiInterfaceImage", "UiInterfaceImageByHash",
-        "SpellIcon", "Option", "OptionChoices", "UiIni", "ClassColor", "TasksRevision", "HotBarSettingsRevision",
+        // UiAnimation reads a named first frame, including the static race portraits in Friends.
+        "ItemsRevision", "ItemIcon", "UiTexture", "UiImage", "UiAnimation", "UiInterfaceImage", "UiInterfaceImageByHash",
+        "SpellIcon", "Option", "OptionChoices", "SpeechText", "UiIni", "ClassColor", "TasksRevision", "HotBarSettingsRevision",
         "LayoutProfilesGeneration", "Achievement", "Achievements", "ItemExpTransfer", "PluginConsent", "AddonPolicy",
         "AchievementTracked",
         // The Sell marks (net/sell_items.h): changed only by an hs call that acts, or at the entry into the world.
@@ -4316,14 +4359,15 @@ std::optional<ui::lua::paint::Classes> hs_read_classes(std::string_view binding)
         // The hot bars' own: a hot button on the cursor (picked up and dropped by a click, which repaints, or an hs
         // call that acts; while one is held the HUD repaints every frame), the frame's range check (a flag for the
         // window's own PageInfo calls), the bars' settings and key bindings (changed by an action or a command).
-        "HoldingButton", "HotBarCheckRange", "HotBarSetting", "HotbarBindings"};
+        "HoldingButton", "HotBarCheckRange", "HotBarSetting", "HotbarBindings",
+        "KeyDiagnosticCount", "KeyDiagnostics", "KeyDiagnosticTarget"};
     for (std::string_view name : kOtherReads)
         if (binding == name) return static_cast<Classes>(kGame | kAreaOther);
     static constexpr std::string_view kGameReads[] = {
         "InGame", "UiReady", "GameState", "Name", "SlotName", "ClassName", "ClassNamesRevision", "Money",
         "AltCurrencies", "HasSlot", "CanReuseItemRecord", "Item", "SlotItem", "BagSlotItem", "BagInfo",
         "InventorySpace", "ItemsRevision", "ItemIcon", "UiTexture", "UiImage", "UiInterfaceImage",
-        "UiInterfaceImageByHash", "SpellIcon", "Option", "OptionChoices", "UiIni", "WindowShown", "ChildShown",
+        "UiInterfaceImageByHash", "SpellIcon", "Option", "OptionChoices", "SpeechText", "UiIni", "WindowShown", "ChildShown",
         "WindowTitle", "TabPage", "TasksRevision", "HotBarSettingsRevision", "LayoutProfilesGeneration",
         "Achievement", "ItemExpTransfer",
         // hs.Gauge marks the gauges worked out from the clock Volatile itself (Gauge).
@@ -4383,6 +4427,7 @@ std::optional<ui::lua::paint::Classes> hs_read_classes(std::string_view binding)
     // These actions are registered outside fns, so they need the same invalidation as a local action explicitly.
     // Capabilities alone are insufficient: some actions have their own checks, and some gated calls only read.
     static constexpr std::string_view kActions[] = {
+        "KeyDiagnosticAction",
         "AbilityBookAutoskill", "AbilityBookAutoskillEnable", "AbilityBookAutoskillMove",
         "AbilityBookAutoskillRule", "AbilityBookFavorite", "AbilityBookUse", "AchievementClearCompare",
         "AchievementCompare", "AchievementLink", "AchievementOpen", "AchievementRefresh", "AchievementReward",
@@ -4501,6 +4546,7 @@ void UiApi::register_functions(lua_State* L) {
     register_luasocial_api(L, impl_->host);
     register_hotbar_api(L, impl_->host);
     register_hotbar_bindings_api(L, impl_->host);
+    register_key_diagnostics_api(L, impl_->host);
     register_web_api(L, impl_->host);
     register_find_api(L, impl_->host);
     register_server_management_api(L, impl_->host);
@@ -4554,6 +4600,7 @@ void UiApi::register_functions(lua_State* L) {
         {"CursorAttachment", CursorAttachment}, {"StmlLink", StmlLink}, {"DebugTree", ReturnEmptyTable},
         {"SetSlider", SetSlider}, {"ComboInfo", ComboInfo}, {"ListHeaderClick", ListHeaderClick}, {"Option", Option}, {"SetOption", SetOption}, {"UiIni", UiIniGet}, {"SetUiIni", UiIniSet}, {"OptionChoices", OptionChoices},
         {"PlaySoundTest", PlaySoundTest},
+        {"SpeechText", SpeechText}, {"SetSpeechText", SetSpeechText},
         {"InterfaceList", InterfaceList}, {"InterfaceLoadBase", InterfaceLoadBase}, {"InterfaceLoadData", InterfaceLoadData}, {"InterfaceStatus", InterfaceStatus},
         {"ComboSelect", ComboSelect}, {"BagInfo", BagInfo}, {"SortItems", SortItems}, {"SellJunk", SellJunk}, {"Parcels", Parcels}, {"RetrieveParcel", RetrieveParcel}, {"ClaimAllParcels", ClaimAllParcels}, {"SendParcel", SendParcel}, {"SendParcelMoney", SendParcelMoney}, {"ItemJob", ItemJob}, {"StopItemJob", StopItemJob}, {"FindItems", FindItems},
         {"InventorySpace", InventorySpace}, {"PlaceClick", PlaceClick}, {"BagSlotItem", BagSlotItem}, {"BagSlotClick", BagSlotClick},
@@ -4583,7 +4630,7 @@ void UiApi::register_functions(lua_State* L) {
         "GemInfo", "HoldingButton", "SlotItem", "ListInfo", "ListRow", "ChildState", "WindowTitle", "ChildGauge",
         "ChildColor", "TabPage", "ItemPreview",
         "ChildTooltip", "DebugScreens", "ChildUnder", "VoiceChat", "ChildRect", "WindowClient", "CursorAttachment",
-        "DebugTree", "ComboInfo", "Option", "UiIni", "OptionChoices", "ClassColor", "PlaySoundTest", "BagInfo", "Parcels", "FindItems",
+        "DebugTree", "ComboInfo", "Option", "UiIni", "OptionChoices", "SpeechText", "ClassColor", "PlaySoundTest", "BagInfo", "Parcels", "FindItems",
         "InventorySpace", "BagSlotItem", "CascadeMenus", "CascadeOpen", "GameMenus", "ContextMenus", "ItemJob", "InterfaceList", "InterfaceLoadBase", "InterfaceLoadData", "InterfaceStatus",
         "LayoutProfilesCanUndo", "LayoutProfilesGeneration", "LayoutProfilesList", "LayoutProfilesPreview"};
     auto changes_lists = [](lua_State* L2) -> int {

@@ -12,6 +12,8 @@ local C = T.C
 local ROLE_COLORS = { C.mana, C.accent, C.endurance }
 
 local GW = "GroupWindow"
+local PINS = {}
+for i = 1, 5 do PINS[i] = "Hailstone_GroupPin" .. i end
 local BUTTONS = {
   { "FollowButton", "Follow", "Join the group you were invited to" },
   { "DeclineButton", "Decline", "Turn the invitation down" },
@@ -38,13 +40,17 @@ end
 -- A member's row: name, role icons and health; A (or a click) targets them, Y (or a right click) opens their role
 -- menu, whose first row attaches to a member a box plays (as a double click does). `window` / `child` is the stock
 -- child both clicks go to (the Player window's own for the player's row).
-local function memberRow(id, cw, name, frac, mask, window, child)
+local function memberRow(id, cw, name, frac, mask, window, child, pinned)
   local clicked, focused, bx0, by0, bx1, by1 = T.button(id, "", cw, T.px(64), {}, pad)
   local hovered = ui.IsItemHovered()
   -- (the menu opens beside the row: hs.ClickChild notes this item's place for it)
   if focused and W.pressed("y") then API.windows.ClickChild(window, child, "right") end
   local nx, nr = bx0 + T.px(18), bx0 + cw * 0.45
   local iconSize, iconGap = T.px(20), T.px(4)
+  if pinned then
+    roles.Pin(nr - iconSize, (by0 + by1 - iconSize) / 2, iconSize, true, C.accent)
+    nr = nr - iconSize - iconGap
+  end
   local iconW = roles.Width(mask, iconSize, iconGap)
   local fittedName = T.fit(name:gsub("\n.*", ""), nr - nx - (iconW > 0 and iconW + T.px(6) or 0))
   local nameW, nameH = ui.CalcTextSize(fittedName)
@@ -52,7 +58,9 @@ local function memberRow(id, cw, name, frac, mask, window, child)
   local roleHovered = roles.Draw(mask, nx + nameW + T.px(6), (by0 + by1 - iconSize) / 2,
     iconSize, iconGap, ROLE_COLORS)
   T.bar(bx0 + cw * 0.48, by0 + T.px(20), bx1 - T.px(18), by1 - T.px(24), frac, C.hp)
-  if hovered and not roleHovered then ui.SetTooltip(name .. "\nRight-click for group roles") end
+  if hovered and not roleHovered then
+    ui.SetTooltip(name .. (pinned ~= nil and "\nRight-click for roles and offscreen arrow" or "\nRight-click for group roles"))
+  end
   if hovered and ui.IsMouseClicked(ui.Mouse.Right) then API.windows.ClickChild(window, child, "right") end
   if clicked then API.windows.ClickChild(window, child, "left") end -- targets the member, as F1..F6
   if hovered and ui.IsMouseDoubleClicked(ui.Mouse.Left) then attachTo(name:gsub("\n.*", "")) end
@@ -64,6 +72,7 @@ ui.window("Group", function()
   if inv and not invited then pad.focus("Group invitation##hailstone_invite") end
   invited = inv
   if not GPSTATE.groupOpen then return end
+  HINTS[2][2] = API.windows.ChildShown(GW, PINS[1]) and "Roles / arrow" or "Roles"
   if W.begin("Group", { w = 900, h = 720, title = "Group", hints = HINTS }) then
     local x0, _, x1, _, cw = W.area()
     local bw = (cw - T.px(20)) / 3
@@ -94,7 +103,8 @@ ui.window("Group", function()
     for i = 1, 5 do
       local frac, name, raw = API.character.Gauge(10 + i)
       if raw ~= -1 and name and name ~= "" then
-        memberRow("##m" .. i, cw, name, frac, roles.Mask(GW, i), GW, "Gauge" .. i)
+        local _, pinned = API.windows.ChildState(GW, PINS[i])
+        memberRow("##m" .. i, cw, name, frac, roles.Mask(GW, i), GW, "Gauge" .. i, pinned)
       end
     end
     if not any then T.draw(x0, select(2, ui.GetCursorScreenPos()), "You are not in a group.", C.dim) end

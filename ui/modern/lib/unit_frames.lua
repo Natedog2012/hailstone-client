@@ -1797,7 +1797,8 @@ local function drawBar(c, row, x, y, s, prefix, unit)
     local box = row.clip
     ui.PushClipRect(x + box.x * s, y + box.y * s, x + (box.x + box.w) * s, y + (box.y + box.h) * s, true)
   end
-  if b.texture == "Hailstone" and b.fill == "Left to right" then
+  local texture = entry.visionTexture or b.texture
+  if texture == "Hailstone" and b.fill == "Left to right" then
     local opts = row.barOpts
     if not opts then opts = {}; row.barOpts = opts end
     opts.radius, opts.alpha, opts.fillAlpha = c.barRadius, alpha, b.opacity / 100
@@ -1811,14 +1812,14 @@ local function drawBar(c, row, x, y, s, prefix, unit)
       local opacity = alpha * b.opacity / 100
       local vertical = b.fill == "Bottom to top" or b.fill == "Top to bottom"
       local fillRadius = math.min(radius, (x1 - x0) / 2, (y1 - y0) / 2)
-      if b.texture == "Soft gradient" then
+      if texture == "Soft gradient" then
         softGradient(x0, y0, x1, y1, color, opacity, fillRadius)
-      elseif b.texture == "Pips" then
+      elseif texture == "Pips" then
         drawPips(rx, ry, rw, rh, x0, y0, x1, y1, s, vertical, color, opacity, fillRadius)
       else
         ui.DrawRectFilled(x0, y0, x1, y1, color[1], color[2], color[3], opacity, radius)
       end
-      if b.texture == "Segmented" then
+      if texture == "Segmented" then
         for i = 1, 4 do
           if vertical then
             local yy = ry + rh * i / 5
@@ -1828,7 +1829,7 @@ local function drawBar(c, row, x, y, s, prefix, unit)
             if xx > x0 and xx < x1 then ui.DrawLine(xx, y0, xx, y1, 0, 0, 0, alpha * 0.45, 1) end
           end
         end
-      elseif b.texture == "Diagonal stripes" then
+      elseif texture == "Diagonal stripes" then
         diagonalStripes(rx, ry, rw, rh, x0, y0, x1, y1, s, opacity, fillRadius)
       end
     end

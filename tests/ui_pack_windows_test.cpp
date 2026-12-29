@@ -5,6 +5,7 @@
 
 #include "ui_pack_session.h"
 
+#include "app/window_commands.h"
 #include "core/file_writer.h"
 
 namespace {
@@ -51,7 +52,7 @@ constexpr const char* kScreens[] = {
     "GroupSearchWnd", "GroupSearchFiltersWnd", "GroupMentorWindow", "FellowshipWnd", "SocialEditWnd",
     "IconSelectionWnd", "CombatAbilityWnd", "JournalNPCWnd", "JournalCatWnd", "HelpWindow", "StoryWnd",
     "AlertHistoryWnd", "ZonePathWnd", "TributeTrophyWnd",
-    "LoadskinWnd", "LayoutCopyWindow", "LayoutProfilesWindow", "VideoModesWindow",
+    "LoadskinWnd", "LayoutCopyWindow", "LayoutProfilesWindow", "KeyDiagnosticsWindow", "VideoModesWindow",
     "NameChangeWnd", "NameChangePetWnd", "NameChangeMercWnd",
     "OptionsWindow", "AlarmWnd", "TipWindow", "NoteWindow", "EditLabelWnd", "BugReportWindow", "FeedbackWindow",
     "ClaimWnd", "ColorPickerWnd", "BodyTintWnd", "PlayerCustomizationWnd", "TitleWnd", "BreathWindow",
@@ -622,6 +623,69 @@ TEST_CASE("UI packs: every script of the shipped UIs loads, and their windows dr
             }
         }
         ImGui::DestroyContext(ctx);
+    }
+}
+
+TEST_CASE("UI packs: Help and /keydiagnostics open the active pack's Keybinding Diagnostics") {
+    for (const std::string pack : {"modern", "gamepad"}) {
+        CAPTURE(pack);
+        test::ScratchDir scratch("key_diagnostics_entry");
+        const auto dir = scratch.path();
+        fs::create_directories(dir / "game");
+        fs::copy(fs::path(__FILE__).parent_path().parent_path() / "ui" / pack, dir / pack, fs::copy_options::recursive);
+        std::unique_ptr<ImGuiContext, decltype(&ImGui::DestroyContext)> context(ImGui::CreateContext(), ImGui::DestroyContext);
+        ImGui::GetIO().IniFilename = nullptr;
+        ImGui::GetIO().BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+        test::Rig rig;
+        REQUIRE(rig.to_zone());
+        Config config;
+        app::ActionsUi actions(config, dir / "hailstone.ini");
+        Session s(dir, pack);
+        s.host.conn = &rig.conn;
+        s.host.actions = &actions;
+        s.host.hot_buttons = &actions.hot_buttons();
+        app::WindowCommandContext commands{rig.conn, &s.api, s.host, nullptr, {}, &actions};
+        rig.conn.set_client_commands([&](std::string_view name, const std::string& args) {
+            return app::run_window_command(commands, name, args);
+        });
+        constexpr auto screen = "KeyDiagnosticsWindow";
+        s.lua.set_entry_scripts({"menus.lua", "help.lua"});
+        s.frames(3);
+        rig.conn.send_command("/keydiagnostics");
+        CHECK_FALSE(s.api.shown(screen));
+        CHECK(test::has_line(rig.chat(), "The current interface does not draw Keybinding Diagnostics."));
+        s.lua.set_entry_scripts({"menus.lua", "help.lua", "key_diagnostics.lua"});
+        s.lua.rescan_for_test();
+        s.frames(3);
+        REQUIRE(s.api.replaces(screen));
+        CHECK_FALSE(s.api.shown(screen));
+        actions.capture_key(static_cast<int>(game::KeyCommand::JUMP), 0, true);
+        REQUIRE(s.api.click_child("EQMainWnd", "EQButton", "left"));
+        CHECK(s.lua.run_for_test("", R"lua(
+            local menu = hs.UI.menus
+            local function row(level, text)
+              for i, item in ipairs(menu.Cascades()[level].items) do
+                if item.text == text then return i end
+              end
+            end
+            menu.CascadeHover(1, assert(row(1, "Help")))
+            assert(row(2, "Game Help"))
+            menu.CascadeClick(2, assert(row(2, "Keybinding Diagnostics")))
+            return #menu.Cascades()
+        )lua") == "0");
+        CHECK(s.api.shown(screen));
+        CHECK(actions.key_capture().first == -1);
+        s.frames(2);
+        rig.conn.send_command("/KEYDIAGNOSTICS");
+        CHECK_FALSE(s.api.shown(screen));
+        rig.conn.send_command("/keydiagnostics extra");
+        CHECK_FALSE(s.api.shown(screen));
+        CHECK(test::has_line(rig.chat(), "Usage: /keydiagnostics"));
+        rig.conn.send_command("/keydiagnostics");
+        CHECK(s.api.shown(screen));
+        s.frames(2);
+        CHECK(s.lua.load_status().errors.empty());
+        rig.conn.set_client_commands({});
     }
 }
 

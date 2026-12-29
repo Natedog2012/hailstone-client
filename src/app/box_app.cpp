@@ -161,7 +161,8 @@ BoxOptions parse_box_args(std::span<const std::string_view> args) {
 
 BoxBody::BoxBody(const GameDir& game, std::filesystem::path config_path) : game_(game), stats_(game) {
     if (!config_path.empty()) config_.load(config_path);
-    actions_ = std::make_unique<ActionsUi>(config_, std::move(config_path));
+    // A display forwards UI events, but the physical scan codes for rebinding stay on that display.
+    actions_ = std::make_unique<ActionsUi>(config_, std::move(config_path), false);
     // The mount answers' room test in the zone's collision and its doors (not the zone objects' moving parts).
     mount_answers_.step = &step_;
     mount_answers_.with_world = [this](const std::function<void(const MoveWorld*)>& fn) {
@@ -2271,6 +2272,7 @@ void BoxLogin::set_ui_host_hooks() {
     // window's ClientApp::option_value answers them; the machine's the display's, as it last sent them.
     const auto send = [this](const net::box::DisplayRequest& r) { return send_display_request(r); };
     h.find_option = [this](std::string_view o) -> std::optional<int> {
+        if (o.starts_with("speech_")) return std::nullopt;
         if (auto id = game::find_client_option(o))
             return conn_ ? std::optional<int>(conn_->client_options().get(*id)) : std::nullopt;
         if (o == "pet_window_popup") return ui_api_ ? ui_api_->window_setting("PetInfoWindow", "popup") : std::nullopt;

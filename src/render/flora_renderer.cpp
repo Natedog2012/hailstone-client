@@ -5,7 +5,9 @@
 #include <span>
 #include <cmath>
 #include <cstring>
+#include <format>
 #include <fstream>
+#include <limits>
 #include <optional>
 #include <stdexcept>
 
@@ -246,6 +248,8 @@ std::uint32_t FloraRenderer::draw(const FrameInfo& frame, const glm::mat4& view_
     Push pc = selection_.push(view_proj, seconds, seconds_before_);
     std::optional<core::frame_sections::Lap> lap;
     if (sections) lap.emplace("grass draw");
+    VulkanFrameDump& dump = vk_.frame_dump();
+    if (dump.recording()) dump_draws(frame, pc, lighting, modern);
     VkCommandBuffer cmd = frame.cmd;
     VkDeviceSize offset = 0;
     VkDescriptorSet sets[2] = {sets_[frame.frame_slot], vk_.shadow_set()};
@@ -254,7 +258,9 @@ std::uint32_t FloraRenderer::draw(const FrameInfo& frame, const glm::mat4& view_
     if (count > 0) {
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_);
         vkCmdPushConstants(cmd, layout_, kPushStages, 0, sizeof(pc), &pc);
+        const int counted = dump.recording() ? dump.begin_draw(cmd, "pictured plants") : -1;
         vkCmdDraw(cmd, 12, count, 0, 0);
+        dump.end_draw(cmd, counted);
     }
     if (total > count) {
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
@@ -265,13 +271,54 @@ std::uint32_t FloraRenderer::draw(const FrameInfo& frame, const glm::mat4& view_
             if (!d.lawn) continue;
             std::memcpy(&pc.lod, d.lod, sizeof(pc.lod));
             vkCmdPushConstants(cmd, layout_, kPushStages, 0, sizeof(pc), &pc);
+            const int counted = dump.recording() ? dump.begin_draw(cmd, std::format("grass step {}", d.number)) : -1;
             if (culled_) cull_->draw(frame, i, d);
             else if (d.indexed) vkCmdDrawIndexed(cmd, d.vertices, d.count, 0, 0, d.first);
             else vkCmdDraw(cmd, d.vertices, d.count, 0, d.first);
+            dump.end_draw(cmd, counted);
         }
     }
     if (lap) lap->mark("grass draw");
     return total;
+}
+
+void FloraRenderer::dump_draws(const FrameInfo& frame, const FloraPush& push, const SceneLighting& lighting, bool modern) {
+    VulkanFrameDump& dump = vk_.frame_dump();
+    const auto four = [](const glm::vec4& v) { return std::format("{} {} {} {}", v.x, v.y, v.z, v.w); };
+    const FloraFrame ff = selection_.frame(lighting, modern, 0);
+    std::string text = std::format("grass modern {} hidden test {} cut {} plants {} total {}\n", modern, culled_,
+                                   lawn_needs_cut(lighting), picked_.plants, picked_.total);
+    text += std::format("grass push time {} curve {} counts {}\n", four(push.time), four(push.curve), four(push.counts));
+    for (int c = 0; c < 4; ++c) text += std::format("grass push view_proj {} {}\n", c, four(push.view_proj[c]));
+    text += std::format("grass player {} pushers {}\n", four(ff.player), ff.params.x);
+    text += std::format("grass wind {} detail {} camera {}", four(lighting.wind), four(lighting.detail), four(lighting.camera));
+    // The instances as the GPU's buffer holds them. Slow to read back, and only here.
+    const auto* plants = static_cast<const GpuPlant*>(mapped_[frame.frame_slot]);
+    for (std::uint32_t i = 0; i < draw_count_; ++i) {
+        const auto& d = draws_[i];
+        constexpr float kNone = std::numeric_limits<float>::infinity();
+        float nearest = kNone, farthest = 0.0f;
+        glm::vec4 least(kNone), most(-kNone);
+        std::uint32_t bad = 0, shares = 0;
+        for (std::uint32_t k = d.first; k < d.first + d.count; ++k) {
+            const GpuPlant p = plants[k];
+            const float off = glm::distance(glm::vec3(p.position_turn), glm::vec3(ff.player));
+            if (!std::isfinite(off + p.size.x + p.size.y + p.size.z + p.size.w)) {
+                ++bad;
+                continue;
+            }
+            nearest = std::min(nearest, off);
+            farthest = std::max(farthest, off);
+            least = glm::min(least, p.size);
+            most = glm::max(most, p.size);
+            if ((p.flags & 0xffu) != 0) ++shares;
+        }
+        text += std::format("\ngrass {} {} indexed {} vertices {} first {} count {} lod {} {} {} {} off {} to {} size {} to {} "
+                            "with cover {} not finite {}",
+                            d.lawn ? "step" : "plants", d.number, d.indexed, d.vertices, d.first, d.count, d.lod[0], d.lod[1],
+                            d.lod[2], d.lod[3], nearest, farthest, four(least), four(most), shares, bad);
+    }
+    dump.line(text);
 }
 
 void FloraRenderer::create_pipelines(const std::filesystem::path& shader_dir) {

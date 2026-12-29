@@ -1,6 +1,8 @@
 #pragma once
 
 #include "app/box_ui_call.h"
+#include "app/key_diagnostics.h"
+#include "app/group_indicator_pins.h"
 #include "app/nameplate_manager_settings.h"
 
 // The `hs` table of the Lua UI packs (ui/<pack>): the scripts are written against the original client's
@@ -70,6 +72,7 @@ struct CrewInventoryPeer;
 struct UiHost {
     game::NameplateCanvasRegistry* nameplates = nullptr;
     nameplates::Store nameplate_settings;
+    GroupIndicatorPins group_indicator_pins;
     std::uint32_t nameplate_indicators = 0; // supported flags while the built-in manager is open
     std::function<std::vector<ui::UiPack>()> interface_list;
     std::function<ui::InterfaceStatus()> interface_status;
@@ -158,6 +161,9 @@ struct UiHost {
     // The option by name, nullopt for one the client does not have (hs.Option), and the choices of one the client
     // lists (hs.OptionChoices: "resolution").
     std::function<std::optional<int>(std::string_view option)> find_option;
+    // Only the shipped packs can read or change the player's speech filters and saved presets.
+    std::function<std::optional<std::string_view>(std::string_view)> speech_text;
+    std::function<void(std::string_view, std::string_view)> set_speech_text;
     std::function<std::vector<std::string>(std::string_view option)> option_choices;
     // Hailstone: the font faces the chat tabs use (hs.ChatSetFontFace), each once, for the client to load
     // (ui::ImGuiLayer::set_chat_faces); told when they change and when a character's chat settings load.
@@ -420,6 +426,7 @@ struct UiHost {
     }
     // The key map and its capture (the options window's Keys page).
     ActionsUi* actions = nullptr;
+    KeyDiagnostics key_diagnostics;
     // The gamepad's state, mode and bindings (app/gamepad.h; hs.gamepad, app/lua_ui_gamepad.cpp).
     Gamepad* gamepad = nullptr;
 

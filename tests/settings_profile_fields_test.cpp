@@ -64,6 +64,27 @@ TEST_CASE("Settings profiles: capture only recognized character settings from th
     }
 }
 
+TEST_CASE("Settings profiles: Beacon preferences travel as alerts, ping bindings stay local") {
+    const ProfileFiles files{
+        {"options.ini", "[Hailstone]\nPingEnabled=1\nPingMute=1\nPingHideBar=0\nPingRadius=93\nPingAudience=1\n"},
+        {"hailstone.ini", "KEYMAPPING_PING_WHEEL_1=34\nKEYMAPPING_PING_ALERT_2=30\n"},
+    };
+    const auto fields = capture_profile_fields(files, "modern");
+    CHECK(fields.size() == 6);
+    for (const auto& field : fields) {
+        CAPTURE(field.key);
+        CHECK(valid_profile_field(field, false));
+        CHECK_FALSE(automatic_profile_field(field));
+        CHECK(valid_profile_field(field, true) == (field.group == G::Alerts));
+    }
+    CHECK(has(fields, {G::Alerts, "Hailstone", "PingRadius", "93"}));
+    CHECK(has(fields, {G::Keys, "", "KEYMAPPING_PING_WHEEL_1", "34"}));
+    CHECK_FALSE(valid_profile_field({G::Alerts, "Hailstone", "PingRadius", "121"}, false));
+    // Keep this character's preferred audience when importing another character's settings.
+    CHECK_FALSE(valid_profile_field({G::Alerts, "Hailstone", "PingAudience", "1"}, false));
+    CHECK_FALSE(valid_profile_field({G::Alerts, "Hailstone", "PingAudience", "1"}, true));
+}
+
 TEST_CASE("Settings profiles: defaults fill a sparse capture without inventing a target file") {
     const ProfileFiles originals{{"hailstone.ini", "display.grass=0\naudio.music=14\n"}, {"chat.ini", std::nullopt}};
     auto files = originals;
@@ -76,6 +97,22 @@ TEST_CASE("Settings profiles: defaults fill a sparse capture without inventing a
     for (const auto& field : fields) CHECK(valid_profile_field(field, true));
     CHECK(capture_profile_fields(originals, "modern").size() == 2);
     CHECK_FALSE(files.at("chat.ini").has_value());
+}
+
+TEST_CASE("Settings profiles: camera fading defaults and choices belong to Graphics") {
+    ProfileFiles files{{"hailstone.ini", "camera.fade_allies=1\ncamera.fade_minimum=30\n"}};
+    add_profile_defaults(files);
+    const auto fields = capture_profile_fields(files, "modern");
+    CHECK(has(fields, {G::Graphics, "", "camera.fade_enabled", "1"}));
+    CHECK(has(fields, {G::Graphics, "", "camera.fade_equipment", "1"}));
+    CHECK(has(fields, {G::Graphics, "", "camera.fade_self", "1"}));
+    CHECK(has(fields, {G::Graphics, "", "camera.fade_allies", "1"}));
+    CHECK(has(fields, {G::Graphics, "", "camera.fade_pets", "0"}));
+    CHECK(has(fields, {G::Graphics, "", "camera.fade_minimum", "30"}));
+    CHECK_FALSE(valid_profile_field({G::Graphics, "", "camera.fade_enabled", "2"}, true));
+    CHECK_FALSE(valid_profile_field({G::Graphics, "", "camera.fade_minimum", "4"}, true));
+    CHECK_FALSE(valid_profile_field({G::Graphics, "", "camera.fade_minimum", "81"}, true));
+    CHECK_FALSE(valid_profile_field({G::Graphics, "", "camera.fade_unknown", "1"}, true));
 }
 
 TEST_CASE("Settings profiles: automatic rules only allow audio and low-risk display settings") {

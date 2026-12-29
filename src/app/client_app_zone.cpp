@@ -56,8 +56,8 @@ float ClientApp::flora_zoom(bool in_game, float dt) {
     // The distance asked for, not where a wall holds the camera: the grass would come and go along it.
     const bool first_person = !in_game || (!iso() && camera_type_ == game::kCameraFirstPerson);
     const float zoom = first_person ? 0.0f
-                       : !iso() && camera_type_ == game::kCameraWheelFollow ? camera_distance_
-                                                                            : glm::distance(camera_.position, eye_position());
+                       : game::is_wheel_camera(camera_type_) ? camera_distance_
+                                                             : glm::distance(camera_.position, eye_position());
     flora_zoom_ += (zoom - flora_zoom_) * (1.0f - std::exp(-8.0f * std::max(dt, 0.0f)));
     if (std::abs(zoom - flora_zoom_) < 0.05f) flora_zoom_ = zoom;
     return flora_zoom_;
@@ -278,6 +278,9 @@ bool ClientApp::load_zone_scenery(const std::string& short_name, bool gpu_reload
         world_detail_ = {};
         // The last worker that reads the zone: from here on it may change again.
         window_.pump_while([&] { prepared->flora.finish(*zone_); });
+        // A zone with flora of its own takes only the fireflies and wisps of its rules file.
+        if (!zone_->flora.empty() && !zone_->flora.grower)
+            zone_->flora.night = assets::load_night_life_rules(platform::flora_dir(), zone_->name, outdoor);
         mark("flora");
         flora_renderer_.reset();
         portable_flora_.reset();
@@ -290,6 +293,15 @@ bool ClientApp::load_zone_scenery(const std::string& short_name, bool gpu_reload
                 flora_renderer_ = display_.make_resource<render::FloraRenderer>(*zone_, shader_dir_);
             })) return false;
         window_.pump_events();
+        night_life_.reset();
+        if (!zone_->flora.empty() && !zone_->flora.night.empty()) {
+            if (auto* renderer = display_.portable())
+                night_life_ = std::make_unique<NightLife>(*renderer, game_, shader_dir_);
+            else if (!render::build_for_device(display_, "NightLife", [&] {
+                    night_life_ = display_.make_scene<NightLife>(game_, shader_dir_);
+                })) return false;
+            window_.pump_events();
+        }
         // The grass keeps off the server's doors and objects and the campfires as well as the zone's own objects.
         flora_campfires_.clear();
         if (world_objects_) world_objects_->take_flora_changes(); // the last zone's: no tile is grown yet
@@ -650,6 +662,7 @@ void ClientApp::update_zone_settle() {
 void ClientApp::unload_zone(bool gpu_reload) {
     const bool was_login_scene = login_scene_loading_ || login_scene_loaded_;
     if (!gpu_reload) {
+        camp_prompt_.dismiss();
         staff_petition_open_ = false;
         staff_petition_window_ = {};
         soulmark_ui_ = {};
@@ -709,6 +722,7 @@ void ClientApp::unload_zone(bool gpu_reload) {
     zone_particles_.reset(); // reads the zone's archives
     if (conn_) conn_->set_door_particles(nullptr);
     switch_particles_.reset();
+    night_life_.reset();
     zone_fires_.clear();
     zone_mesh_fires_.clear();
     login_scene_obstacles_.clear();
@@ -750,6 +764,7 @@ void ClientApp::unload_zone(bool gpu_reload) {
     vehicle_models_.clear();
     npc_bodies_.clear();
     head_look_near_.clear();
+    camera_fade_state_.clear();
     if (nav_) nav_->zone_unloaded();
     cancel_iso_clicks(); // the old zone's spawn, door or point must not be clicked in the next one
     collision_.reset();
@@ -1073,6 +1088,23 @@ constexpr std::size_t kBoltLights = 6;
 constexpr std::size_t kMovingFireLights = 8; // door and ground fires draw on the dynamic scene budget
 } // namespace
 
+void ClientApp::update_night_life(bool shows, bool outdoor, float hour, double seconds) {
+    if (!night_life_) return;
+    night_life_->clear();
+    // With the grass off they go too: they belong to it, and its tiles no longer follow the camera.
+    if (!shows || !grass_ || night_life_amount_ <= 0 || assets::is_water_type(camera_region_)) return;
+    render::NightLifeView view;
+    view.strength = render::night_life_strength(render::daylight(hour, outdoor).to_sun.z, outdoor, weather_look_);
+    if (view.strength <= 0.0f) return;
+    view.player = feet_;
+    view.seconds = seconds;
+    view.amount = static_cast<float>(night_life_amount_) / 100.0f;
+    night_swarms_.clear();
+    if (portable_flora_) portable_flora_->night_swarms(feet_, render::kNightLifeReach, night_swarms_);
+    else if (flora_renderer_) flora_renderer_->night_swarms(feet_, render::kNightLifeReach, night_swarms_);
+    night_life_->update(night_swarms_, zone_->flora.night, view);
+}
+
 render::SceneLighting ClientApp::scene_lighting(const game::SceneLight& scene, const render::Daylight& sky,
                                                 render::DynamicShadowLights* moving) const {
     std::vector<game::LightSource> carried; // the carried lights, kept apart for Carried Light Stacking
@@ -1141,6 +1173,9 @@ render::SceneLighting ClientApp::scene_lighting(const game::SceneLight& scene, c
                 dynamic.push_back(l);
                 if (moving) moving->spells.push_back(l);
             }
+        // The nearest fireflies' and wisps' faint lights. They cast no shadows.
+        if (night_life_ && dynamic_lights_)
+            for (const auto& l : night_life_->lights()) dynamic.push_back(l);
         if (actor_emitters_ && dynamic_lights_) {
             // The same modern glow as spell particles, following the model's posed effect nodes. A crowd's weapons
             // can give more than Character Effect Lights allows: the picker keeps the set steady
@@ -1364,6 +1399,7 @@ std::optional<int> ClientApp::display_option(std::string_view name) const {
     if (name == "shadow_clip_plane") return shadow_clip_plane_;
     if (name == "grass") return grass_ ? 1 : 0;
     // Hailstone: how far the flora but the lawn is drawn, in units (render::FloraRenderer::set_reach).
+    if (name == "night_life") return night_life_amount_;
     if (name == "flora_distance") return static_cast<int>(std::lround(flora_reach_));
     if (name == "grass_density") return grass_density_;
     if (name == "grass_density_far") return grass_density_far_;
@@ -1559,6 +1595,12 @@ bool ClientApp::set_display_option(std::string_view name, int value) {
         // CAdvancedDisplayOptionsWnd's +0x22c: ShowGrass, the scene's flora (virtual +0xb8), saved.
         grass_ = value != 0;
         config_.set_bool("display.grass", grass_);
+        save_config_soon();
+        return true;
+    }
+    if (name == "night_life") {
+        night_life_amount_ = std::clamp(value, 0, render::kMaxNightLife);
+        config_.set_int("display.night_life", night_life_amount_);
         save_config_soon();
         return true;
     }

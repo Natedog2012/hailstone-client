@@ -8,6 +8,7 @@
 #include <set>
 #include <utility>
 
+#include "app/camera_fade_options.h"
 #include "audio/audio_system.h"
 #include "audio/individual_sounds.h"
 #include "core/ascii_case.h"
@@ -148,6 +149,13 @@ Group config_group(View key, View value, bool portable) {
     if (Config::is_shared_key(key)) return Group::Count;
     if (key.starts_with("KEYMAPPING_") && binding(key, value, portable)) return Group::Keys;
     if (key.starts_with("display.") && graphics(key.substr(8), value)) return Group::Graphics;
+    if (key.starts_with("camera.fade_")) {
+        if (key == "camera.fade_minimum" && integer(value, kCameraFadeMinimumLow, kCameraFadeMinimumHigh))
+            return Group::Graphics;
+        for (const auto& item : kCameraFadeSwitches)
+            if (item.key == key && one_of(value, {"0", "1", "false", "true", "on", "off", "yes", "no"}))
+                return Group::Graphics;
+    }
     if (one_of(key, {"mouse.invert_y", "mouse.wheel_zoom", "mouse.player_menu", "mouse.right_click_consider",
                      "mouse.right_click_corpse_consider"}) && one_of(value, {"1", "0", "true", "false", "yes", "no", "on", "off"}))
         return Group::Game;
@@ -171,6 +179,7 @@ Group option_group(View section, View key, View value) {
         O::ShowBuffLimitUse, O::ShowSongTimer, O::ShowSongCounters, O::ShowSongLimitUse, O::LookSpring,
         O::MouseLook, O::MouseTurnZoom, O::MouseRightHanded, O::NewMailNotify, O::NewMailSound,
         O::TrackPets, O::TrackMercs, O::TrackAutoUpdate, O::InvWinLabels, O::ShowExtendedSpellData,
+        O::PingEnabled, O::PingMute, O::PingHideBar, O::PingRadius, // Keep the preferred audience per character.
     };
     for (O id : allowed) {
         const auto& option = game::client_option_info(id);
@@ -178,7 +187,9 @@ Group option_group(View section, View key, View value) {
         if (!integer(value, option.min, option.max) &&
             !((option.ini_bool || option.text == game::ClientOptionInfo::Text::TrueFalse) &&
               one_of(lower(value), {"true", "false"}))) break;
-        return id == O::NewMailNotify || id == O::NewMailSound ? Group::Alerts : Group::Game;
+        if (id == O::NewMailNotify || id == O::NewMailSound || id == O::PingEnabled || id == O::PingMute ||
+            id == O::PingHideBar || id == O::PingRadius) return Group::Alerts;
+        return Group::Game;
     }
     return Group::Count;
 }
@@ -459,6 +470,9 @@ void add_profile_defaults(ProfileFiles& files) {
     // the graphics tier or a selected pack, so absence on disk alone cannot tell us their value.
     Config defaults;
     audio::store_audio_settings({}, defaults);
+    const render::CameraFadeSettings fade;
+    for (const auto& item : kCameraFadeSwitches) defaults.set_bool(item.key, fade.*item.field);
+    defaults.set_int("camera.fade_minimum", fade.minimum);
     for (auto key : {"display.grass", "display.pc_names", "display.npc_names", "display.own_name",
                      "display.spell_effects", "display.con_name_colour", "display.plate_overlap_fade",
                      "display.head_tracking", "display.npc_looks", "display.target_plate_highlight",

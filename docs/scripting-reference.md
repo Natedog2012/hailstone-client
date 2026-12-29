@@ -1837,6 +1837,7 @@ achievement and reward-selection APIs.
 | GameTime | () → hour, minute \| nothing | Game clock; nothing in Luclin's zones and the Plane of Time, where the time cannot be told | — |
 | MapAutoZ | ([on [, above [, below]]]) → on, above, below | Auto Z setting (get or set) | commands |
 | MapAutoZHide | ([hide]) → hide | Hide what Auto Z would fade (get or set, default false) | commands |
+| MapBreadcrumbTrail | ([on]) → on | Show a fading trail of recent movement on the zone map and minimap (get or set, default false) | commands |
 | AtlasIndex | () → {pages={{file,title,parent}}, zones={{zone,name,page,x0,y0,x1,y1,id,expansion,allowed}}} | Atlas index | — |
 | AtlasPageData | (file) → {width, height, background, bgw, bgh, images, labels, links, errors} \| nil | One atlas page | — |
 | AtlasTexture | (file) → tex, w, h \| nil | Atlas picture | — |

@@ -37,9 +37,12 @@
 //                                    +whole grows on the whole of a texture that nearly all passes those tests
 //                                    (kWholeGreenShare), its odd brown specks too, unless its name says other ground is
 //                                    blended in (names_other_ground)
+//   fireflies <swarms> [<rrggbb>]    fireflies over the grass at night: how many swarms on 128 x 128 units of it, on
+//                                    average (default 0, at most kMaxNightSwarms), and their colour, hexadecimal
+//   wisps <swarms> [<rrggbb>]        the same for will-o-wisps (assets/night_swarms.h)
 //   include <name>                   reads flora/<name>.txt's lines here (default: the shared rules)
-// Lines apply in order: a later max_slope or scale replaces an earlier one, and the first matching ground line
-// wins, so a zone's own exceptions go before its include.
+// Lines apply in order: a later max_slope, scale, fireflies or wisps replaces an earlier one, and the first matching
+// ground line wins, so a zone's own ground lines go before its include and its other exceptions after it.
 // A zone without a file of its own takes flora/default.txt when the server calls it outdoor (time type 1, 2 or 5).
 // Plants grow only on opaque or cut-out surfaces (not the translucent water) and keep off water and lava regions and
 // the water's surface (a zone line's region grows them), and off ground with the zone's terrain over it (a dungeon's
@@ -63,6 +66,7 @@
 
 #include "assets/eqg.h"
 #include "assets/flora.h"
+#include "assets/night_swarms.h"
 #include "assets/texture.h"
 #include "core/worker_pool.h"
 
@@ -94,6 +98,7 @@ struct ZoneFloraRules {
     float min_scale = 1.0f, max_scale = 1.0f;
     float lawn_min = 1.8f, lawn_max = 3.0f; // the lawn's blade height, units
     std::vector<Ground> ground;
+    NightLifeRules night; // fireflies, wisps
     // How far over a spot the zone's terrain still covers it (no plants under it): any height, or in an outdoor zone
     // kOutdoorTerrainCover (load_zone_flora_rules). Not a rules-file directive.
     float terrain_cover = std::numeric_limits<float>::infinity();
@@ -119,6 +124,9 @@ ZoneFloraRules parse_zone_flora_rules(std::string_view text, std::vector<std::st
 // terrain covers only within kOutdoorTerrainCover (ZoneFloraRules::terrain_cover), for the client and tools alike.
 std::optional<ZoneFloraRules> load_zone_flora_rules(const std::filesystem::path& rules_dir, std::string_view zone,
                                                     bool outdoor, std::string* source = nullptr);
+// The fireflies and wisps of the same file, for a zone with flora of its own, which takes nothing else from it. None
+// where the server does not call the zone outdoor.
+NightLifeRules load_night_life_rules(const std::filesystem::path& rules_dir, std::string_view zone, bool outdoor);
 
 // The tiles the plants grow by (ZoneFlora::tiles), in units.
 inline constexpr float kZoneFloraTile = 128.0f;

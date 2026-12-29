@@ -14,6 +14,15 @@ float meadow_width(float size) {
     return 0.66f + 0.34f * size;
 }
 
+// How many of a patch's blades stand at distance `d`: `full` to `full_to`, `thinned` at `thinned_at` and `least` from
+// `least_at` (render/flora_rules.cpp lawn_blades). Every count is a float of its own: lawn.vert took the three as one
+// vec3 of the push block, and with Vulkan on Windows (AMD RX 7900 XT) that drew as if `full` were 0, a bare circle
+// round the player, with or without a branch on the distance (2026-12-28).
+float lawn_standing(float d, float full_to, float thinned_at, float least_at, float full, float thinned, float least) {
+    return full - (full - thinned) * smoothstep(full_to, thinned_at, d) -
+           (thinned - least) * smoothstep(thinned_at, least_at, d);
+}
+
 // Only the fractional blade shrinks. At a draw boundary every survivor
 // must be full height, including the last blade at minimum density.
 float lawn_growth(float shown, float blade) {
