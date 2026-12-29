@@ -51,6 +51,7 @@ public:
     void set_zoom(float units, float fill_share) { selection_.set_zoom(units, fill_share); }
     void set_distant(bool show) { selection_.set_distant(show); }
     void set_loading(bool loading) { selection_.set_loading(loading); }
+    std::size_t close_waiting() const { return selection_.close_waiting(); }
     void set_cover(FloraSelection::CoverSource source) { selection_.set_cover(std::move(source)); }
     void regrow(glm::vec2 lo, glm::vec2 hi) { selection_.regrow(lo, hi); }
     void set_pushers(std::span<const glm::vec4> pushers) { selection_.set_pushers(pushers); }

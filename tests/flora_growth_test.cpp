@@ -22,6 +22,8 @@ using hailstone::render::FloraGrowth;
 using hailstone::render::flora_catching_up;
 using hailstone::render::flora_helper_count;
 using hailstone::render::flora_play_helper_count;
+using hailstone::render::flora_tile_close;
+using hailstone::render::kFloraCloseReach;
 using hailstone::render::kFloraPlayHelpers;
 
 namespace {
@@ -240,6 +242,50 @@ TEST_CASE("flora growth: a tile whose growing throws waits for a change instead 
     REQUIRE(growth.failed(4));
     growth.update(Near{}, [](std::uint32_t) { return false; }, make);
     CHECK_FALSE(growth.failed(4));
+}
+
+TEST_CASE("flora growth: a tile within kFloraCloseReach of the player is close") {
+    CHECK(kFloraCloseReach == 256.0f);
+    const glm::vec2 player{0.0f, 0.0f};
+    CHECK(flora_tile_close(player, {256.0f, 0.0f}, 128.0f));
+    CHECK_FALSE(flora_tile_close(player, {256.5f, 0.0f}, 128.0f));
+    CHECK(flora_tile_close(player, {181.0f, 181.0f}, 128.0f));
+    CHECK_FALSE(flora_tile_close(player, {182.0f, 182.0f}, 128.0f));
+    CHECK(flora_tile_close(player, {-64.0f, -64.0f}, 128.0f));
+}
+
+TEST_CASE("flora growth: a tile is ready once grown (stale too) or failed") {
+    Gate gate;
+    Growth growth(3);
+    ReleaseOnExit open_gate{gate};
+    const auto make = [&](std::uint32_t t) -> Growth::Job {
+        return [&gate, t] {
+            if (t == 2) gate.pass();
+            return Tile{static_cast<int>(t)};
+        };
+    };
+    growth.update(near_of({1, 2}), kAll, make);
+    REQUIRE(gate.wait_entered(1, std::chrono::seconds(5)));
+    CHECK_FALSE(growth.ready(2));
+    gate.release();
+    growth.wait_idle();
+    growth.update(near_of({1, 2}), kAll, make);
+    CHECK(growth.ready(1));
+    CHECK(growth.ready(2));
+    growth.regrow([](std::uint32_t t) { return t == 1; });
+    CHECK(growth.grown().at(1).stale);
+    CHECK(growth.ready(1));
+    CHECK(growth.ready(2));
+
+    Growth failing(3);
+    const auto make_fail = [](std::uint32_t) -> Growth::Job {
+        return []() -> Tile { throw std::runtime_error("bad tile"); };
+    };
+    failing.update(near_of({4}), kAll, make_fail);
+    failing.wait_idle();
+    failing.update(near_of({4}), kAll, make_fail);
+    CHECK(failing.failed(4));
+    CHECK(failing.ready(4));
 }
 
 TEST_CASE("flora growth: the helper count follows the hardware threads") {

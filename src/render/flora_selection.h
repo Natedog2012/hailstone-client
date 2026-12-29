@@ -172,6 +172,8 @@ public:
     void night_swarms(const glm::vec3& at, float reach, std::vector<assets::NightSwarm>& out);
     void wait_idle() { growth_.wait_idle(); } // tests and still captures: the tiles growing now
     std::size_t growing() const { return growth_.growing_count(); }
+    // The tiles nearest the player (kFloraCloseReach) without a grown result yet, from the last select().
+    std::size_t close_waiting() const { return close_waiting_; }
 
 private:
     struct Grown {
@@ -207,6 +209,10 @@ private:
     bool distant_ = false;
     bool loading_ = false;
     std::chrono::steady_clock::time_point loading_since_{};
+    std::size_t close_waiting_ = 0;
+    bool select_timed_ = false;
+    std::chrono::steady_clock::time_point select_since_{}; // the first select of this selection
+    bool close_logged_ = false, all_logged_ = false;
     bool counting_ = false;
     std::vector<std::uint32_t> definition_slot_;
     std::vector<glm::vec4> pushers_;

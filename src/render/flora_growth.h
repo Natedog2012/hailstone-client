@@ -147,6 +147,8 @@ public:
     bool growing(std::uint32_t tile) const { return growing_.contains(tile); }
     std::size_t growing_count() const { return growing_.size(); }
     bool failed(std::uint32_t tile) const { return failed_.contains(tile); }
+    // Has a grown result (stale counts: it is drawn) or failed (left as it was).
+    bool ready(std::uint32_t tile) const { return grown_.contains(tile) || failed_.contains(tile); }
     // Waits until no job is queued or running (tests).
     void wait_idle() { jobs_.wait_idle(); }
     // The jobs not started yet (tests).

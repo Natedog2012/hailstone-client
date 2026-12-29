@@ -176,6 +176,8 @@ void FloraRenderer::set_distant(bool show) { selection_.set_distant(show); }
 
 void FloraRenderer::set_loading(bool loading) { selection_.set_loading(loading); }
 
+std::size_t FloraRenderer::close_waiting() const { return selection_.close_waiting(); }
+
 void FloraRenderer::regrow(glm::vec2 lo, glm::vec2 hi) { selection_.regrow(lo, hi); }
 
 void FloraRenderer::prepare(const FrameInfo& frame, const glm::mat4& view_proj, const glm::vec3& camera,

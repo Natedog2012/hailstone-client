@@ -69,6 +69,7 @@ public:
     // Helper threads while behind the loading screen and, during play, while a backlog catches up
     // (FloraSelection::set_loading).
     virtual void set_loading(bool loading);
+    virtual std::size_t close_waiting() const; // FloraSelection::close_waiting
     // How thick the lawn is, near and far off: kMinGrassDensity .. kMaxGrassDensity (render::LawnDensity).
     virtual void set_density(LawnDensity density);
     LawnDensity density() const { return selection_.density(); }

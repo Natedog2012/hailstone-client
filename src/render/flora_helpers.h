@@ -14,11 +14,24 @@
 #include <thread>
 #include <vector>
 
+#include <glm/glm.hpp>
+
 #include "platform/crash_log.h"
 #include "platform/process.h"
 #include "platform/thread_name.h"
 
 namespace hailstone::render {
+
+// How far from the player the grass counts as nearby, for the loading screen's wait: two tiles
+// (assets::kZoneFloraTile is 128), about 25 tiles.
+inline constexpr float kFloraCloseReach = 256.0f;
+
+// Whether a square tile of side `size` at `tile_min` lies within kFloraCloseReach of `player` (in the plane).
+inline bool flora_tile_close(glm::vec2 player, glm::vec2 tile_min, float size) {
+    const glm::vec2 nearest = glm::clamp(player, tile_min, tile_min + glm::vec2(size));
+    const glm::vec2 off = nearest - player;
+    return glm::dot(off, off) <= kFloraCloseReach * kFloraCloseReach;
+}
 
 // How many extra threads may help grow flora behind the loading screen: half the hardware threads less one, at most
 // three. None on a PC with three or fewer hardware threads, so the frame and the characters keep theirs.
