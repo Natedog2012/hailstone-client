@@ -1272,6 +1272,7 @@ hailstone_add_shaders(hailstone_shaders
   shaders/bloom_up.frag
   shaders/fsr_easu.frag
   shaders/fsr_rcas.frag
+  shaders/upscale_bilinear.frag
   shaders/temporal_prep.frag
   shaders/taa_resolve.frag
   shaders/fg_scatter.comp

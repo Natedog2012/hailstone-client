@@ -1664,6 +1664,216 @@ TEST_CASE("UI packs (modern): the Options window offers textures and upscalers u
     ImGui::DestroyContext(ctx);
 }
 
+TEST_CASE("UI packs (modern): the Options window's Upscaler lists Fast where Vulkan can run it") {
+    fs::path src = fs::path(__FILE__).parent_path().parent_path() / "ui" / "modern";
+    hailstone::test::ScratchDir dir_scratch("ui_pack_fast_upscale_test");
+    fs::path dir = dir_scratch.path();
+    fs::create_directories(dir / "game");
+    fs::copy(src, dir / "modern", fs::copy_options::recursive);
+    ImGuiContext* ctx = ImGui::CreateContext();
+    ImGui::GetIO().IniFilename = nullptr;
+    ImGui::GetIO().BackendFlags |= ImGuiBackendFlags_RendererHasTextures; // 1.92: the atlas is built by NewFrame
+    {
+        Session s(dir, "modern");
+        std::map<std::string, int, std::less<>> options{{"upscaler", 0}, {"fast_upscale", 1}, {"render_scale", 100},
+                                                         {"sharpness", 10}};
+        s.host.find_option = [&](std::string_view o) -> std::optional<int> {
+            auto it = options.find(o);
+            return it == options.end() ? std::nullopt : std::optional<int>(it->second);
+        };
+        s.host.set_option = [&](std::string_view o, int v) {
+            if (auto it = options.find(o); it != options.end()) it->second = v;
+        };
+        s.host.option_choices = [](std::string_view o) {
+            return o == "upscaler_providers" ? std::vector<std::string>{"XeSS"} : std::vector<std::string>{};
+        };
+        lua_State* L = s.lua.state();
+        REQUIRE(s.lua.set_setting("options.section", "Graphics"));
+        REQUIRE(luaL_dostring(L, R"lua(
+            previews, selectables, labels, notes, texts, pick, fakeOpen = {}, {}, {}, {}, {}, nil, false
+            local beginCombo, endCombo, selectable, wrapped, disabled = ui.BeginCombo, ui.EndCombo, ui.Selectable,
+                ui.TextWrapped, ui.TextDisabled
+            local upscalerOpen = false
+            ui.BeginCombo = function(id, preview, ...)
+                if id == "##upscaler" then
+                    previews[#previews + 1] = preview
+                    if fakeOpen then upscalerOpen = true return true end
+                    return beginCombo(id, preview, ...)
+                end
+                return beginCombo(id, preview, ...)
+            end
+            ui.EndCombo = function(...)
+                if upscalerOpen then upscalerOpen = false return end
+                return endCombo(...)
+            end
+            ui.Selectable = function(label, ...)
+                if upscalerOpen then
+                    selectables[#selectables + 1] = label
+                    if pick and label == pick then pick = nil return true end
+                    return false
+                end
+                return selectable(label, ...)
+            end
+            ui.TextWrapped = function(label, ...) labels[#labels + 1] = label return wrapped(label, ...) end
+            ui.TextDisabled = function(label, ...) notes[#notes + 1] = label return disabled(label, ...) end
+            ui.Text = function(label) texts[#texts + 1] = label end
+            ui.BeginTooltip = function() return true end
+            ui.EndTooltip = function() end
+            ui.PushTextWrapPos = function() end
+            ui.PopTextWrapPos = function() end
+            ui.IsItemHovered = function() return true end
+            local header = ui.CollapsingHeader
+            ui.CollapsingHeader = function(label, ...)
+                if label == "Advanced rendering" then header(label, ...) return true end
+                return header(label, ...)
+            end
+            hs.ShowWindow("OptionsWindow", true)
+        )lua") == LUA_OK);
+        s.frames(3);
+        CHECK(ImGui::FindWindowByName("UI errors") == nullptr);
+        REQUIRE(luaL_dostring(L, "assert(previews[#previews] == 'Off', tostring(previews[#previews]))") == LUA_OK);
+        // The tooltip has a paragraph for each choice, Fast between Off and AMD FSR 1.
+        REQUIRE(luaL_dostring(L, R"lua(
+            local fast, base = false, false
+            for _, t in ipairs(texts) do
+                if t:find("\n\nFast: Fastest but least pretty upscale. For very low end computers.\n\nAMD FSR 1: ", 1, true) then fast = true end
+                if t:find("Off: Draws the 3D world at full size with no upscaling", 1, true) then base = true end
+            end
+            assert(fast and base)
+        )lua") == LUA_OK);
+        // Fast is second, between Off and AMD FSR 1; the add-on keeps its value 4.
+        REQUIRE(luaL_dostring(L, "selectables, fakeOpen = {}, true") == LUA_OK);
+        s.frames(1);
+        REQUIRE(luaL_dostring(L, R"lua(
+            assert(table.concat(selectables, "|") ==
+                "Off##1|Fast##2|AMD FSR 1##3|Temporal (TAA)##4|AMD FSR 3.1##5|XeSS##6", table.concat(selectables, "|"))
+        )lua") == LUA_OK);
+        REQUIRE(luaL_dostring(L, "pick = 'Fast##2'") == LUA_OK);
+        s.frames(1);
+        CHECK(options["upscaler"] == -1);
+        REQUIRE(luaL_dostring(L, "fakeOpen = false") == LUA_OK);
+        s.frames(2);
+        REQUIRE(luaL_dostring(L, "assert(previews[#previews] == 'Fast', tostring(previews[#previews]))") == LUA_OK);
+        // Fast at 100%: no sharpening row; below 100%: one.
+        REQUIRE(luaL_dostring(L, "labels = {}") == LUA_OK);
+        s.frames(1);
+        REQUIRE(luaL_dostring(L, R"lua(
+            for _, l in ipairs(labels) do assert(l ~= "Upscale Sharpening") end
+        )lua") == LUA_OK);
+        options["render_scale"] = 50;
+        REQUIRE(luaL_dostring(L, "labels = {}") == LUA_OK);
+        s.frames(2);
+        REQUIRE(luaL_dostring(L, R"lua(
+            local yes = false
+            for _, l in ipairs(labels) do if l == "Upscale Sharpening" then yes = true end end
+            assert(yes)
+        )lua") == LUA_OK);
+        // Currently running: -1 names Fast; an unknown value is an add-on.
+        options["upscaler"] = 1;
+        options["active_upscaler"] = -1;
+        REQUIRE(luaL_dostring(L, "notes = {}") == LUA_OK);
+        s.frames(2);
+        REQUIRE(luaL_dostring(L, R"lua(
+            local yes = false
+            for _, n in ipairs(notes) do if n == "Currently running Fast" then yes = true end end
+            assert(yes)
+        )lua") == LUA_OK);
+        options["active_upscaler"] = 99;
+        REQUIRE(luaL_dostring(L, "notes = {}") == LUA_OK);
+        s.frames(2);
+        REQUIRE(luaL_dostring(L, R"lua(
+            local yes = false
+            for _, n in ipairs(notes) do if n == "Currently running an add-on" then yes = true end end
+            assert(yes)
+        )lua") == LUA_OK);
+        CHECK(ImGui::FindWindowByName("UI errors") == nullptr);
+    }
+    ImGui::DestroyContext(ctx);
+}
+
+TEST_CASE("UI packs (modern): the Options window's Upscaler leaves Fast out where it cannot run") {
+    fs::path src = fs::path(__FILE__).parent_path().parent_path() / "ui" / "modern";
+    hailstone::test::ScratchDir dir_scratch("ui_pack_no_fast_upscale_test");
+    fs::path dir = dir_scratch.path();
+    fs::create_directories(dir / "game");
+    fs::copy(src, dir / "modern", fs::copy_options::recursive);
+    ImGuiContext* ctx = ImGui::CreateContext();
+    ImGui::GetIO().IniFilename = nullptr;
+    ImGui::GetIO().BackendFlags |= ImGuiBackendFlags_RendererHasTextures; // 1.92: the atlas is built by NewFrame
+    {
+        Session s(dir, "modern");
+        std::map<std::string, int, std::less<>> options{{"upscaler", 0}, {"render_scale", 100}};
+        s.host.find_option = [&](std::string_view o) -> std::optional<int> {
+            auto it = options.find(o);
+            return it == options.end() ? std::nullopt : std::optional<int>(it->second);
+        };
+        s.host.set_option = [&](std::string_view o, int v) {
+            if (auto it = options.find(o); it != options.end()) it->second = v;
+        };
+        s.host.option_choices = [](std::string_view o) {
+            return o == "upscaler_providers" ? std::vector<std::string>{"XeSS"} : std::vector<std::string>{};
+        };
+        lua_State* L = s.lua.state();
+        REQUIRE(s.lua.set_setting("options.section", "Graphics"));
+        REQUIRE(luaL_dostring(L, R"lua(
+            previews, selectables, texts, pick, fakeOpen = {}, {}, {}, nil, false
+            local beginCombo, endCombo, selectable = ui.BeginCombo, ui.EndCombo, ui.Selectable
+            local upscalerOpen = false
+            ui.BeginCombo = function(id, preview, ...)
+                if id == "##upscaler" then
+                    previews[#previews + 1] = preview
+                    if fakeOpen then upscalerOpen = true return true end
+                    return beginCombo(id, preview, ...)
+                end
+                return beginCombo(id, preview, ...)
+            end
+            ui.EndCombo = function(...)
+                if upscalerOpen then upscalerOpen = false return end
+                return endCombo(...)
+            end
+            ui.Selectable = function(label, ...)
+                if upscalerOpen then
+                    selectables[#selectables + 1] = label
+                    if pick and label == pick then pick = nil return true end
+                    return false
+                end
+                return selectable(label, ...)
+            end
+            ui.Text = function(label) texts[#texts + 1] = label end
+            ui.BeginTooltip = function() return true end
+            ui.EndTooltip = function() end
+            ui.PushTextWrapPos = function() end
+            ui.PopTextWrapPos = function() end
+            ui.IsItemHovered = function() return true end
+            local header = ui.CollapsingHeader
+            ui.CollapsingHeader = function(label, ...)
+                if label == "Advanced rendering" then header(label, ...) return true end
+                return header(label, ...)
+            end
+            hs.ShowWindow("OptionsWindow", true)
+        )lua") == LUA_OK);
+        s.frames(3);
+        CHECK(ImGui::FindWindowByName("UI errors") == nullptr);
+        REQUIRE(luaL_dostring(L, "selectables, fakeOpen = {}, true") == LUA_OK);
+        s.frames(1);
+        REQUIRE(luaL_dostring(L, R"lua(
+            assert(table.concat(selectables, "|") ==
+                "Off##1|AMD FSR 1##2|Temporal (TAA)##3|AMD FSR 3.1##4|XeSS##5", table.concat(selectables, "|"))
+            for _, t in ipairs(texts) do
+                assert(not t:find("Fast: Fastest", 1, true))
+            end
+        )lua") == LUA_OK);
+        REQUIRE(luaL_dostring(L, "pick = 'AMD FSR 1##2'") == LUA_OK);
+        s.frames(1);
+        CHECK(options["upscaler"] == 1);
+        REQUIRE(luaL_dostring(L, "fakeOpen = false") == LUA_OK);
+        s.frames(2);
+        REQUIRE(luaL_dostring(L, "assert(previews[#previews] == 'AMD FSR 1', tostring(previews[#previews]))") == LUA_OK);
+        CHECK(ImGui::FindWindowByName("UI errors") == nullptr);
+    }
+    ImGui::DestroyContext(ctx);
+}
+
 TEST_CASE("UI packs (modern): the Options window's Animation Pack picks one pack, under Advanced rendering") {
     fs::path src = fs::path(__FILE__).parent_path().parent_path() / "ui" / "modern";
     hailstone::test::ScratchDir dir_scratch("ui_pack_animation_pack_test");

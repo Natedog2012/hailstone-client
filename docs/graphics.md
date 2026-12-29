@@ -1118,6 +1118,11 @@ Below 100 % `begin_overlay` runs AMD FidelityFX FSR 1 (`third_party/fsr1`, MIT; 
 The UI is drawn after, at window size. Textures keep their LOD bias (none yet). With `display.upscaler = taa` the
 temporal upscaler replaces FSR 1 (Temporal upscaling, below).
 
+With `display.upscaler = fast` (Vulkan only, below 100 %) FSR 1's EASU is left out: `shaders/fsr_rcas.frag` sharpens
+the post pass's picture at the scene's size when `display.sharpness` is above 0, and `shaders/upscale_bilinear.frag`
+brings it (or the post pass's picture when sharpness is 0) bilinearly to the swapchain, with the dither and the encode.
+It switches with Off and FSR 1 at once; at 100 % it draws as FSR 1 does.
+
 #### SMAA
 
 The default (`app/anti_aliasing_option.h` `kDefaultAntiAliasing`): a hailstone.ini with neither `display.msaa` nor
@@ -6224,9 +6229,9 @@ labels.
 | `display.smaa` | off, low, medium, high, ultra | high; off where only `display.msaa` is saved | SMAA on the finished picture, with the modern lighting on Vulkan also a history of the far ground and buildings ("SMAA"); one sample and no temporal upscaler only |
 | `display.msaa` | 1, 2, 4 | 1 | samples per pixel, at most 4 (`render::kMaxMsaa`; 8 and up drawn at 4), cut to what the GPU supports; off under `display.upscaler = taa`; start-up |
 | `display.render_scale` | 33 .. 100 | 100 | % of the 3D view's size the scene is drawn at (note 1) |
-| `display.upscaler` | off, fsr1, taa, fsr3, metalfx or an add-on's name | off | note 2; start-up |
+| `display.upscaler` | off, fsr1, fast, taa, fsr3, metalfx or an add-on's name | off | note 2; start-up (off, fsr1 and fast switch at once) |
 | `display.frame_gen` | true, false | false | a frame made between each two real ones (Frame generation); only with a temporal `display.upscaler`; forces vertical sync, holds the game to half the refresh; applied at once |
-| `display.sharpness` | 0 .. 1 | 0.5 | RCAS sharpening: FSR 1's below a render scale of 100, after the temporal upscaler or FSR 3.1 at every scale; 0 none |
+| `display.sharpness` | 0 .. 1 | 0.5 | RCAS sharpening: FSR 1's and Fast's below a render scale of 100, after the temporal upscaler or FSR 3.1 at every scale; 0 none |
 | `display.tonemap` | auto, none, agx, aces, soft | auto | auto: AgX (a little extra saturation) for modern, soft for smooth classic (Smooth classic lighting), none for classic |
 | `display.exposure` | EV | 0 | scene scaled by 2^EV before the tonemap |
 | `display.shadows` | 0, 256 .. 8192 | 2048 | texels per side of each shadow cascade; 0 off; modern only |
@@ -6338,6 +6343,9 @@ labels.
      `display.render_scale` and `display.frame_gen` say (both kept for later). Applied at once; a temporal upscaler
      already running stays as anti-aliasing until the next start.
    - fsr1: FSR 1 below a render scale of 100.
+   - fast (Vulkan only): FSR 1 with a bilinear upscale in place of EASU below a render scale of 100, sharpened by RCAS
+     when `display.sharpness` is above 0; off, fsr1 and fast switch among each other at once, from or to a temporal
+     upscaler it waits for Apply or the next start. Other renderers draw it as fsr1.
    - taa: temporal anti-aliasing and upscaling at every render scale, MSAA off (Temporal upscaling).
    - fsr3: the same with AMD FSR 3.1's upscaler (AMD FSR 3.1); taa where the GPU lacks what it needs.
    - metalfx: the same with Apple's (MetalFX), with the Metal renderer; fsr3, then taa, elsewhere.

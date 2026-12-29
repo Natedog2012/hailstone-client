@@ -523,6 +523,72 @@ TEST_CASE("Vulkan renderer: an external upscaler that writes nothing falls back 
     check_color(recovered, 2);
 }
 
+TEST_CASE("Vulkan renderer: fast upscale renders below 100% and switches without Apply"
+          * doctest::skip(!std::getenv("HAILSTONE_TEST_SHADER_DIR"))) {
+    const std::filesystem::path shaders(std::getenv("HAILSTONE_TEST_SHADER_DIR"));
+    test::ScratchDir dir("fast-upscale");
+    struct ResetPaths {
+        ~ResetPaths() {
+            core::file_writer().flush();
+            platform::set_data_dir_for_tests({});
+        }
+    } reset;
+    platform::set_data_dir_for_tests(dir.path());
+    platform::WindowDesc desc;
+    desc.hidden = true;
+    desc.width = 320;
+    desc.height = 240;
+    platform::Window window(desc);
+    render::VkContext vk(window, true);
+    render::SceneOptions options;
+    options.light_shadows = 0;
+    options.shadow_size = 512;
+    options.upscaler = render::Upscaler::Fsr1;
+    options.render_scale = 0.75f;
+    options.dither = options.ambient_occlusion = options.distance_blur = false;
+    options.bloom = 0.0f;
+    REQUIRE(vk.can_screenshot());
+    const auto render = [&](const char* name) {
+        const auto path = dir.path() / name;
+        vk.set_scene_options(options, shaders);
+        CHECK(vk.scene_options().fast_upscale == options.fast_upscale);
+        for (int number = 0; number < 3; ++number) {
+            REQUIRE(window.poll_events());
+            auto frame = vk.begin_frame(glm::vec4(1, 0, 0, 1));
+            REQUIRE(frame);
+            if (number == 2) REQUIRE(vk.request_screenshot(path));
+            REQUIRE(vk.end_frame(*frame).submitted);
+            REQUIRE_FALSE(vk.device_lost());
+        }
+        REQUIRE(vk.wait_idle());
+        core::file_writer().flush();
+        auto image = app::read_window_icon(path);
+        REQUIRE(image);
+        const auto& pixels = image->mips.front();
+        for (const std::size_t tenth : {1u, 5u, 9u}) {
+            const std::size_t x = image->width * tenth / 10;
+            const std::size_t y = image->height * tenth / 10;
+            for (std::size_t c = 0; c < 3; ++c) {
+                const auto value = std::to_integer<unsigned>(pixels.at(4 * (y * image->width + x) + c));
+                if (c == 0) CHECK(value >= 220u);
+                else CHECK(value <= 35u);
+            }
+        }
+    };
+    options.fast_upscale = false;
+    options.sharpness = 0.5f;
+    render("fsr1.png");
+    options.fast_upscale = true;
+    options.sharpness = 0.5f;
+    render("fast-sharp.png");
+    options.fast_upscale = true;
+    options.sharpness = 0.0f;
+    render("fast-soft.png");
+    options.fast_upscale = false;
+    options.sharpness = 0.5f;
+    render("fsr1-again.png");
+}
+
 TEST_CASE("Vulkan renderer: swapchain replacement, screenshot retirement and surface loss"
           * doctest::skip(!std::getenv("HAILSTONE_TEST_SHADER_DIR"))) {
     const std::filesystem::path shaders(std::getenv("HAILSTONE_TEST_SHADER_DIR"));

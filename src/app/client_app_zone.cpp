@@ -1466,8 +1466,9 @@ std::optional<int> ClientApp::display_option(std::string_view name) const {
     if (name == "upscale_quality")
         return static_cast<int>(render::upscale_quality_for(
             std::clamp(config_.get_int("display.render_scale", 100), render::kMinRenderScalePercent, 100)));
-    // 0 Off, 1 FSR 1 (spatial), 2 temporal, 3 FSR 3.1, 4 on the installed upscaler providers (render/temporal.h
-    // upscaler_choice, option_choices "upscaler_providers"); as saved, which shows at the next start.
+    // 0 Off, -1 Fast, 1 FSR 1 (spatial), 2 temporal, 3 FSR 3.1, 4 on the installed upscaler providers
+    // (render/temporal.h upscaler_choice, option_choices "upscaler_providers"); as saved, which shows at the next
+    // start. Fast is only offered where fast_upscale_available (Vulkan).
     if (name == "active_upscaler") {
         if (display_.portable()) return 0;
         if (const auto* provider = display_.active_upscaler_provider()) {
@@ -1478,11 +1479,19 @@ std::optional<int> ClientApp::display_option(std::string_view name) const {
         }
         const auto mode = display_.scene_options().upscaler;
         if (mode == render::Upscaler::Fsr1 && display_.scene_options().render_scale >= 1.0f) return 0;
+        if (mode == render::Upscaler::Fsr1 && display_.scene_options().fast_upscale) return render::kFastUpscaleChoice;
         return mode == render::Upscaler::Fsr3 ? 3 : mode == render::Upscaler::Fsr1 ? 1 : 2;
     }
-    if (name == "upscaler")
-        return render::upscaler_choice(config_.get_string("display.upscaler", "off"),
-                                       upscaler_providers());
+    // 1 where Fast can run (Vulkan), else absent from the Options window.
+    if (name == "fast_upscale") {
+        if (fast_upscale_available()) return 1;
+        return std::nullopt;
+    }
+    if (name == "upscaler") {
+        const int choice = render::upscaler_choice(config_.get_string("display.upscaler", "off"), upscaler_providers());
+        if (choice == render::kFastUpscaleChoice && !fast_upscale_available()) return 1;
+        return choice;
+    }
     if (name == "distance_blur") return config_.get_bool("display.distance_blur", true) ? 1 : 0;
     if (name == "ray_light") return config_.get_bool("display.ray_light", false) ? 1 : 0;
     // Hailstone: Options > Graphics' Apply (app/graphics_apply.h): 0 nothing waits, 1 Apply makes the renderer again
@@ -1880,7 +1889,7 @@ bool ClientApp::set_display_option(std::string_view name, int value) {
         config_.set_int("display.render_scale", percent);
     } else if (name == "upscaler") {
         // Taken at start-up, as display.msaa: the temporal upscaler draws with one sample. Off's full size and no
-        // frame generation apply at once (apply_scene_options).
+        // frame generation apply at once (apply_scene_options), and so does Fast (-1 -> "fast").
         config_.set("display.upscaler",
                     render::upscaler_choice_name(value, upscaler_providers()));
     } else if (name == "zone_light") {

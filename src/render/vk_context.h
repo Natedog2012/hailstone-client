@@ -878,6 +878,8 @@ private:
     SceneResizeDebounce scene_resize_; // when a new scene_rect_ size makes them again
     VkExtent2D scene_extent_{}; // the scene targets' size: view_extent_ at the render scale
     bool upscaling() const { return scene_extent_.width != view_extent_.width || scene_extent_.height != view_extent_.height; }
+    // Fast upscale (SceneOptions::fast_upscale, display.upscaler "fast"): Fsr1 below 100% with the bilinear last pass.
+    bool fast_upscale() const { return scene_options_.fast_upscale && scene_options_.upscaler == Upscaler::Fsr1; }
     VkRect2D scene_area() const;
     std::uint32_t min_image_count_ = 2;
     bool headless_surface_ = false; // create_instance: the window asked for VK_EXT_headless_surface
@@ -990,7 +992,8 @@ private:
     std::optional<glm::vec4> mood_;
     glm::uvec4 zone_post_effects_{0};
     // With a render scale below 1 (upscaling()): the post pass's picture at the scene's size, and FSR 1's upscale of it
-    // at the view's, which fsr_rcas.frag sharpens into the swapchain.
+    // at the view's, which fsr_rcas.frag sharpens into the swapchain. Fast's upscaled_ is at the scene's size (RCAS
+    // there), then upscale_bilinear.frag brings it to the swapchain.
     Image upscale_source_;
     Image upscaled_;
     // The temporal upscaler (SceneOptions::upscaler Taa): temporal_prep.frag's colour (the scene with its AO) and
@@ -1196,11 +1199,15 @@ private:
     std::unique_ptr<BloomCompute> bloom_compute_; // on a GPU with tile memory (tile_part::kMergedPasses)
     std::uint32_t post_frame_ = 0; // the dither's frame index
     // FSR 1 (upscaling()): post.frag into upscale_source_, fsr_easu.frag up into upscaled_, fsr_rcas.frag into the
-    // swapchain; the two read through the AO's set layout.
+    // swapchain; the two read through the AO's set layout. Fast (fast_upscale()): upscaled_ is the scene's size,
+    // fsr_rcas.frag sharpens into it when sharpness is above 0, and upscale_bilinear.frag brings it (or
+    // upscale_source_) to the swapchain.
     VkPipeline post_upscale_pipeline_ = VK_NULL_HANDLE;
     VkPipelineLayout upscale_layout_ = VK_NULL_HANDLE;
     VkPipeline easu_pipeline_ = VK_NULL_HANDLE;
     VkPipeline rcas_pipeline_ = VK_NULL_HANDLE;
+    VkPipeline upscale_bilinear_pipeline_ = VK_NULL_HANDLE;
+    VkPipeline fast_rcas_pipeline_ = VK_NULL_HANDLE;
     VkDescriptorSet easu_set_ = VK_NULL_HANDLE;
     VkDescriptorSet rcas_set_ = VK_NULL_HANDLE;
     // The temporal upscaler: temporal_prep.frag reads the post set (the scene, the AO, the depth) into lit_ and

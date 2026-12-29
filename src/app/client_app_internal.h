@@ -2350,7 +2350,8 @@ private:
     // display.shadow_keep (the sun cascades kept between frames: render/shadows.h ShadowCascadeCache),
     // display.bloom (0 off .. 1), display.brightness / contrast / gamma (the grade after the
     // tonemap), display.render_scale (percent, 33..100: below 100 the upscaler upscales), display.sharpness (0..1) and
-    // display.upscaler (off, the default | fsr1 | taa | fsr3, read at start-up: render/temporal.h). The Options window's Display page sets them
+    // display.upscaler (off, the default | fsr1 | fast | taa | fsr3; off, fsr1 and fast switch among each other at
+    // once, taa and fsr3 apply at start-up: render/temporal.h). The Options window's Display page sets them
     // (display_option / set_display_option).
     void apply_scene_options() {
         render::SceneOptions scene;
@@ -2365,6 +2366,9 @@ private:
         scene.quality = graphics_at_start_->quality;
         scene.modern_lighting = lighting_mode_ == render::LightingMode::Modern;
         scene.upscaler = graphics_at_start_->upscaler;
+        // Fast upscale: the same Fsr1 path as Off and FSR 1, so it switches at once without Apply.
+        scene.fast_upscale =
+            fast_upscale_available() && config_.get_string("display.upscaler", "off") == render::kUpscalerFast;
         // Frame generation (render/frame_gen.h): applied at once (the swapchain is made again); only with a temporal
         // upscaler, which the device checks. It keeps vertical sync on: off while a measuring run is not to be held.
         scene.frame_gen = config_.get_bool("display.frame_gen", false) && !perf_gather_.unheld();
@@ -2432,6 +2436,8 @@ private:
     DeviceLossPolicy renderer_restarts_;
     DeviceLossPolicy device_loss_; // recover_device: when to give up
     bool safe_graphics_ = false;   // recover_device: frame generation and upscalers off after a second lost device
+    // Fast upscale (SceneOptions::fast_upscale): Vulkan alone (Metal is Vulkan's module without portable()).
+    bool fast_upscale_available() const { return !display_.portable() && choice_.name() != "metal"; }
     // The upscalers after the client's: the renderer's own and those installed (render/upscaler_provider.h
     // upscaler_choices_after_client) and not switched off. The Options window asks every frame it is open, so the
     // folder is listed once and again only after the add-on manager changed something (update_addons).
