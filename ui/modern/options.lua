@@ -1213,11 +1213,15 @@ local function graphicsTab()
       upscalerValues[#upscalerValues + 1] = providerValue
       providerValue = providerValue + 1
     end
-    local upscalerHelp =
-      "Off draws the 3D world at full size with no upscaling and no Frame Generation. FSR 1 sharpens each frame on its own, below a render scale of 100. Temporal and FSR 3.1 build a smooth picture over several frames at every render scale and replace MSAA; FSR 3.1 is AMD's, Temporal is Hailstone's own. The Metal renderer on a Mac adds Apple's MetalFX. Upscalers installed as add-ons follow them, and work as FSR 3.1 does; one the graphics card cannot run falls back to FSR 3.1. Takes effect with Apply or the next time the game starts."
-    if fastUpscale then
-      upscalerHelp = upscalerHelp .. " Fast: Fastest but least pretty upscale. For very low end computers."
-    end
+    -- One paragraph for each choice, in the list's order.
+    local upscalerHelp = "Off: Draws the 3D world at full size with no upscaling and no Frame Generation."
+      .. (fastUpscale and "\n\nFast: Fastest but least pretty upscale. For very low end computers." or "")
+      .. "\n\nAMD FSR 1: Sharpens each frame on its own, below a render scale of 100."
+      .. "\n\nTemporal (TAA): Hailstone's own. Builds a smooth picture over several frames at every render scale and replaces MSAA."
+      .. "\n\nAMD FSR 3.1: AMD's. Also builds a smooth picture over several frames at every render scale and replaces MSAA."
+      .. "\n\nMetalFX: Apple's, with the Metal renderer on a Mac."
+      .. "\n\nAdd-ons: Upscalers installed as add-ons work as FSR 3.1 does. One the graphics card cannot run falls back to FSR 3.1."
+      .. "\n\nTakes effect with Apply or the next time the game starts."
     combo("upscaler", "Upscaler", upscalers, upscalerHelp, upscalerValues)
     local upscaler = API.settings.Option("upscaler")
     local active = API.settings.Option("active_upscaler")

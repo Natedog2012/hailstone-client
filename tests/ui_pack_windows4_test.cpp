@@ -1679,12 +1679,12 @@ TEST_CASE("UI packs (modern): the Options window's Upscaler lists Fast where Vul
         s.frames(3);
         CHECK(ImGui::FindWindowByName("UI errors") == nullptr);
         REQUIRE(luaL_dostring(L, "assert(previews[#previews] == 'Off', tostring(previews[#previews]))") == LUA_OK);
-        // The tooltip keeps the existing text and adds the Fast sentence behind it.
+        // The tooltip has a paragraph for each choice, Fast between Off and AMD FSR 1.
         REQUIRE(luaL_dostring(L, R"lua(
             local fast, base = false, false
             for _, t in ipairs(texts) do
-                if t:find("Fast: Fastest but least pretty upscale. For very low end computers.", 1, true) then fast = true end
-                if t:find("Off draws the 3D world at full size with no upscaling", 1, true) then base = true end
+                if t:find("\n\nFast: Fastest but least pretty upscale. For very low end computers.\n\nAMD FSR 1: ", 1, true) then fast = true end
+                if t:find("Off: Draws the 3D world at full size with no upscaling", 1, true) then base = true end
             end
             assert(fast and base)
         )lua") == LUA_OK);
