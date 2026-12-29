@@ -3,13 +3,19 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
+#include <cstring>
+#include <fstream>
 
 #include "assets/ground_refine.h"
 #include "assets/zone.h"
+#include "core/byte_io.h"
+#include "core/log.h"
+#include "core/path_utf8.h"
 #include "core/profile.h"
 #include "game/animated_objects.h"
 #include "game/mechanics/fpu.h"
 #include "game/zone_ladders.h"
+#include "platform/mapped_file.h"
 
 namespace hailstone::game {
 
@@ -261,12 +267,229 @@ void CollisionMesh::index(bool visual_only) {
     }
 }
 
+namespace {
+constexpr std::uint64_t kColMeshMagic = 0x314D4C4F43534848ULL; // "HHSCOLM1"
+constexpr std::uint32_t kColMeshVersion = 1;
+constexpr std::size_t kColMeshHeaderBytes = 56;
+constexpr std::size_t kColMeshTriBytes = 54;
+constexpr std::size_t kColMeshCellBytes = 16;
+
+inline std::uint32_t read_u32_at(const std::byte* p) {
+    ByteReader r(std::span<const std::byte>(p, 4));
+    return r.le<std::uint32_t>();
+}
+inline std::int64_t read_i64_at(const std::byte* p) {
+    ByteReader r(std::span<const std::byte>(p, 8));
+    return static_cast<std::int64_t>(r.le<std::uint64_t>());
+}
+inline CollisionTriangle decode_tri(const std::byte* p) {
+    ByteReader r(std::span<const std::byte>(p, kColMeshTriBytes));
+    CollisionTriangle t;
+    t.v0.x = r.f32(); t.v0.y = r.f32(); t.v0.z = r.f32();
+    t.v1.x = r.f32(); t.v1.y = r.f32(); t.v1.z = r.f32();
+    t.v2.x = r.f32(); t.v2.y = r.f32(); t.v2.z = r.f32();
+    t.normal.x = r.f32(); t.normal.y = r.f32(); t.normal.z = r.f32();
+    t.radius = r.f32();
+    t.flags = r.le<std::uint8_t>();
+    t.visual_two_sided = r.le<std::uint8_t>() != 0;
+    return t;
+}
+} // namespace
+
+bool CollisionMesh::save_mapped(const std::filesystem::path& path) const {
+    if (mapped_) return true;
+    std::error_code ec;
+    if (!path.parent_path().empty()) std::filesystem::create_directories(path.parent_path(), ec);
+    std::vector<std::pair<std::int64_t, const std::vector<std::uint32_t>*>> sorted;
+    sorted.reserve(cells_.size());
+    std::size_t index_count = 0;
+    for (const auto& [k, v] : cells_) {
+        sorted.emplace_back(k, &v);
+        index_count += v.size();
+    }
+    std::sort(sorted.begin(), sorted.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    if (triangles_.size() > UINT32_MAX || sorted.size() > UINT32_MAX || index_count > UINT32_MAX ||
+        big_.size() > UINT32_MAX)
+        return false;
+
+    std::filesystem::path tmp = path;
+    tmp += ".tmp";
+    std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+    if (!out) return false;
+
+    auto write_buf = [&](const ByteWriter& w) {
+        const auto& bytes = w.data();
+        out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    };
+
+    ByteWriter hdr;
+    hdr.le<std::uint64_t>(kColMeshMagic);
+    hdr.le<std::uint32_t>(kColMeshVersion);
+    hdr.le<std::uint32_t>(static_cast<std::uint32_t>(triangles_.size()));
+    hdr.le<std::uint32_t>(static_cast<std::uint32_t>(sorted.size()));
+    hdr.le<std::uint32_t>(static_cast<std::uint32_t>(index_count));
+    hdr.le<std::uint32_t>(static_cast<std::uint32_t>(big_.size()));
+    hdr.le<std::uint8_t>(bounds_ ? 1 : 0);
+    hdr.zeros(3);
+    const glm::vec3 bmin = bounds_ ? bounds_->first : glm::vec3(0.0f);
+    const glm::vec3 bmax = bounds_ ? bounds_->second : glm::vec3(0.0f);
+    hdr.f32(bmin.x); hdr.f32(bmin.y); hdr.f32(bmin.z);
+    hdr.f32(bmax.x); hdr.f32(bmax.y); hdr.f32(bmax.z);
+    write_buf(hdr);
+
+    ByteWriter chunk;
+    chunk.reserve(65536 * kColMeshTriBytes);
+    for (const auto& t : triangles_) {
+        chunk.f32(t.v0.x); chunk.f32(t.v0.y); chunk.f32(t.v0.z);
+        chunk.f32(t.v1.x); chunk.f32(t.v1.y); chunk.f32(t.v1.z);
+        chunk.f32(t.v2.x); chunk.f32(t.v2.y); chunk.f32(t.v2.z);
+        chunk.f32(t.normal.x); chunk.f32(t.normal.y); chunk.f32(t.normal.z);
+        chunk.f32(t.radius);
+        chunk.le<std::uint8_t>(t.flags);
+        chunk.le<std::uint8_t>(t.visual_two_sided ? 1 : 0);
+        if (chunk.size() >= 65536 * kColMeshTriBytes) {
+            write_buf(chunk);
+            chunk = ByteWriter{};
+            chunk.reserve(65536 * kColMeshTriBytes);
+        }
+    }
+    if (chunk.size() > 0) write_buf(chunk);
+
+    ByteWriter cell_w;
+    cell_w.reserve(sorted.size() * kColMeshCellBytes);
+    std::uint32_t offset = 0;
+    for (const auto& [k, v] : sorted) {
+        cell_w.le<std::uint64_t>(static_cast<std::uint64_t>(k));
+        cell_w.le<std::uint32_t>(offset);
+        cell_w.le<std::uint32_t>(static_cast<std::uint32_t>(v->size()));
+        offset += static_cast<std::uint32_t>(v->size());
+    }
+    if (cell_w.size() > 0) write_buf(cell_w);
+
+    ByteWriter idx_w;
+    idx_w.reserve(index_count * 4);
+    for (const auto& [k, v] : sorted) {
+        (void)k;
+        for (std::uint32_t t : *v) idx_w.le<std::uint32_t>(t);
+    }
+    if (idx_w.size() > 0) write_buf(idx_w);
+
+    ByteWriter big_w;
+    big_w.reserve(big_.size() * 4);
+    for (std::uint32_t t : big_) big_w.le<std::uint32_t>(t);
+    if (big_w.size() > 0) write_buf(big_w);
+
+    out.flush();
+    if (!out) {
+        out.close();
+        std::filesystem::remove(tmp, ec);
+        return false;
+    }
+    out.close();
+    std::filesystem::rename(tmp, path, ec);
+    if (ec) {
+        std::filesystem::remove(tmp, ec);
+        return false;
+    }
+    return true;
+}
+
+std::optional<CollisionMesh> CollisionMesh::load_mapped(const std::filesystem::path& path) {
+    try {
+        std::error_code ec;
+        if (!std::filesystem::is_regular_file(path, ec)) return std::nullopt;
+        auto mf = std::make_shared<platform::MappedFile>(platform::MappedFile::open(path));
+        if (!mf->mapped() || mf->size() < kColMeshHeaderBytes) return std::nullopt;
+        const auto view = mf->view();
+        ByteReader r(view.subspan(0, kColMeshHeaderBytes));
+        if (r.le<std::uint64_t>() != kColMeshMagic || r.le<std::uint32_t>() != kColMeshVersion) return std::nullopt;
+        const std::uint32_t tri_count = r.le<std::uint32_t>();
+        const std::uint32_t cell_count = r.le<std::uint32_t>();
+        const std::uint32_t index_count = r.le<std::uint32_t>();
+        const std::uint32_t big_count = r.le<std::uint32_t>();
+        const bool has_bounds = r.le<std::uint8_t>() != 0;
+        r.skip(3);
+        glm::vec3 bmin, bmax;
+        bmin.x = r.f32(); bmin.y = r.f32(); bmin.z = r.f32();
+        bmax.x = r.f32(); bmax.y = r.f32(); bmax.z = r.f32();
+
+        const std::size_t tri_off = kColMeshHeaderBytes;
+        const std::size_t cell_off = tri_off + std::size_t{tri_count} * kColMeshTriBytes;
+        const std::size_t index_off = cell_off + std::size_t{cell_count} * kColMeshCellBytes;
+        const std::size_t big_off = index_off + std::size_t{index_count} * 4;
+        const std::size_t total = big_off + std::size_t{big_count} * 4;
+        if (total != view.size()) return std::nullopt;
+
+        CollisionMesh m;
+        m.mapped_ = std::move(mf);
+        m.mapped_bytes_ = view.data();
+        m.mapped_tri_count_ = tri_count;
+        m.mapped_cell_count_ = cell_count;
+        m.mapped_index_count_ = index_count;
+        m.mapped_big_count_ = big_count;
+        m.mapped_tri_off_ = tri_off;
+        m.mapped_cell_off_ = cell_off;
+        m.mapped_index_off_ = index_off;
+        m.mapped_big_off_ = big_off;
+        if (has_bounds) m.bounds_ = {bmin, bmax};
+        return m;
+    } catch (const std::exception& e) {
+        log::warn("colmesh: failed to map {}: {}", path_utf8(path), e.what());
+        return std::nullopt;
+    }
+}
+
+std::uint8_t CollisionMesh::triangle_flags(std::int32_t triangle) const {
+    if (triangle < 0 || static_cast<std::size_t>(triangle) >= triangle_count()) return 0;
+    if (mapped_)
+        return std::to_integer<std::uint8_t>(
+            mapped_bytes_[mapped_tri_off_ + static_cast<std::size_t>(triangle) * kColMeshTriBytes + 52]);
+    return triangles_[static_cast<std::size_t>(triangle)].flags;
+}
+
+CollisionTriangle CollisionMesh::triangle_at(std::uint32_t index) const {
+    if (mapped_) return decode_tri(mapped_bytes_ + mapped_tri_off_ + std::size_t{index} * kColMeshTriBytes);
+    return triangles_[index];
+}
+
+template <class Fn>
+void CollisionMesh::for_each_in_cell(std::int64_t key, Fn&& fn) const {
+    if (mapped_) {
+        std::size_t lo = 0, hi = mapped_cell_count_;
+        const std::byte* base = mapped_bytes_ + mapped_cell_off_;
+        while (lo < hi) {
+            const std::size_t mid = lo + (hi - lo) / 2;
+            const std::int64_t mk = read_i64_at(base + mid * kColMeshCellBytes);
+            if (mk < key) lo = mid + 1;
+            else hi = mid;
+        }
+        if (lo < mapped_cell_count_ && read_i64_at(base + lo * kColMeshCellBytes) == key) {
+            const std::uint32_t off = read_u32_at(base + lo * kColMeshCellBytes + 8);
+            const std::uint32_t cnt = read_u32_at(base + lo * kColMeshCellBytes + 12);
+            const std::byte* ibase = mapped_bytes_ + mapped_index_off_ + std::size_t{off} * 4;
+            for (std::uint32_t i = 0; i < cnt; ++i) fn(read_u32_at(ibase + std::size_t{i} * 4));
+        }
+        return;
+    }
+    if (auto it = cells_.find(key); it != cells_.end())
+        for (std::uint32_t t : it->second) fn(t);
+}
+
+template <class Fn>
+void CollisionMesh::for_each_big(Fn&& fn) const {
+    if (mapped_) {
+        const std::byte* base = mapped_bytes_ + mapped_big_off_;
+        for (std::uint32_t i = 0; i < mapped_big_count_; ++i) fn(read_u32_at(base + std::size_t{i} * 4));
+        return;
+    }
+    for (std::uint32_t t : big_) fn(t);
+}
+
 template <class Fn>
 void CollisionMesh::for_each_at(const glm::vec3& p, Fn&& fn) const {
-    if (auto it = cells_.find(cell_key(cell_of(p.x), cell_of(p.y))); it != cells_.end())
-        for (std::uint32_t t : it->second) fn(triangles_[t]);
+    for_each_in_cell(cell_key(cell_of(p.x), cell_of(p.y)), [&](std::uint32_t t) { fn(triangle_at(t)); });
     // A triangle too large for the grid is in no cell (index()), so every point query tests it too.
-    for (std::uint32_t t : big_) fn(triangles_[t]);
+    for_each_big([&](std::uint32_t t) { fn(triangle_at(t)); });
 }
 
 std::optional<float> CollisionMesh::floor_below(const glm::vec3& p, float step_up) const {
@@ -329,12 +552,16 @@ std::optional<float> CollisionMesh::ground_below(const glm::vec3& p) const {
         const auto part = y * kGroundDivisions + x;
         const auto& grid = it->second;
         for (auto i = grid.offsets[part]; i < grid.offsets[part + 1]; ++i) check(triangles_[grid.candidates[i]]);
-    } else if (const auto cell = cells_.find(key); cell != cells_.end()) {
-        for (const std::uint32_t t : cell->second)
-            if (visible_ground(triangles_[t])) check(triangles_[t]);
+    } else {
+        for_each_in_cell(key, [&](std::uint32_t t) {
+            const CollisionTriangle tri = triangle_at(t);
+            if (visible_ground(tri)) check(tri);
+        });
     }
-    for (const std::uint32_t t : big_)
-        if (visible_ground(triangles_[t])) check(triangles_[t]);
+    for_each_big([&](std::uint32_t t) {
+        const CollisionTriangle tri = triangle_at(t);
+        if (visible_ground(tri)) check(tri);
+    });
     return best;
 }
 
@@ -361,12 +588,16 @@ std::optional<float> CollisionMesh::visual_surface_below(const glm::vec3& p) con
         const auto part = ground_subcell(p.y, cy) * kGroundDivisions + ground_subcell(p.x, cx);
         const auto& grid = it->second;
         for (auto i = grid.offsets[part]; i < grid.offsets[part + 1]; ++i) check(triangles_[grid.candidates[i]]);
-    } else if (const auto cell = cells_.find(key); cell != cells_.end()) {
-        for (const auto t : cell->second)
-            if (visual_surface(triangles_[t])) check(triangles_[t]);
+    } else {
+        for_each_in_cell(key, [&](std::uint32_t t) {
+            const CollisionTriangle tri = triangle_at(t);
+            if (visual_surface(tri)) check(tri);
+        });
     }
-    for (const auto t : big_)
-        if (visual_surface(triangles_[t])) check(triangles_[t]);
+    for_each_big([&](std::uint32_t t) {
+        const CollisionTriangle tri = triangle_at(t);
+        if (visual_surface(tri)) check(tri);
+    });
     return best;
 }
 
@@ -376,26 +607,27 @@ bool CollisionMesh::visual_surfaces(const glm::vec2& low,const glm::vec2& high,
        low.x>high.x||low.y>high.y)return false;
     const auto x0=cell_of(low.x),x1=cell_of(high.x),y0=cell_of(low.y),y1=cell_of(high.y);
     if((std::int64_t{x1}-x0+1)*(std::int64_t{y1}-y0+1)>static_cast<std::int64_t>(work))return false;
-    SeenTriangles seen(triangles_.size()); // (a plugin's surface patches ask this many times a frame: no set each call)
+    SeenTriangles seen(triangle_count()); // (a plugin's surface patches ask this many times a frame: no set each call)
+    bool keep_going = true;
     const auto sample=[&](std::uint32_t index){
-        if(work==0)return false;
+        if(!keep_going)return;
+        if(work==0){keep_going=false;return;}
         --work;
-        if(!seen.first(index))return true;
-        const auto& tri=triangles_[index];
-        if(!visual_surface(tri))return true;
+        if(!seen.first(index))return;
+        const CollisionTriangle tri=triangle_at(index);
+        if(!visual_surface(tri))return;
         const auto lo=glm::min(glm::min(glm::vec2(tri.v0),glm::vec2(tri.v1)),glm::vec2(tri.v2));
         const auto hi=glm::max(glm::max(glm::vec2(tri.v0),glm::vec2(tri.v1)),glm::vec2(tri.v2));
-        if(hi.x<low.x||hi.y<low.y||lo.x>high.x||lo.y>high.y)return true;
-        return visit(tri);
+        if(hi.x<low.x||hi.y<low.y||lo.x>high.x||lo.y>high.y)return;
+        if(!visit(tri))keep_going=false;
     };
-    for(auto x=x0;x<=x1;++x)for(auto y=y0;y<=y1;++y){
+    for(auto x=x0;x<=x1&&keep_going;++x)for(auto y=y0;y<=y1&&keep_going;++y){
         if(work==0)return false;
         --work;
-        if(const auto cell=cells_.find(cell_key(x,y));cell!=cells_.end())
-            for(const auto index:cell->second)if(!sample(index))return false;
+        for_each_in_cell(cell_key(x,y), sample);
     }
-    for(const auto index:big_)if(!sample(index))return false;
-    return true;
+    if(keep_going) for_each_big(sample);
+    return keep_going;
 }
 
 bool CollisionMesh::line_of_sight(const glm::vec3& a, const glm::vec3& b,
@@ -457,19 +689,22 @@ bool CollisionMesh::line_of_sight(const glm::vec3& a, const glm::vec3& b,
         float hit = glm::dot(e2, qv) * inv;
         return hit > 0.001f && hit < 0.999f && (!ignore_hit || !ignore_hit(a + d * hit));
     };
-    SeenTriangles seen(triangles_.size());
+    SeenTriangles seen(triangle_count());
     for (auto x = x0; x <= x1; ++x) {
         for (auto y = y0; y <= y1; ++y) {
             if (!passes_over(x, y)) continue;
-            auto it = cells_.find(cell_key(x, y));
-            if (it == cells_.end()) continue;
-            for (std::uint32_t t : it->second)
-                if (seen.first(t) && blocks(triangles_[t])) return false; // a triangle over several cells once
+            bool blocked = false;
+            for_each_in_cell(cell_key(x, y), [&](std::uint32_t t) {
+                if (!blocked && seen.first(t) && blocks(triangle_at(t))) blocked = true;
+            });
+            if (blocked) return false;
         }
     }
-    for (std::uint32_t t : big_)
-        if (blocks(triangles_[t])) return false;
-    return true;
+    bool blocked = false;
+    for_each_big([&](std::uint32_t t) {
+        if (!blocked && blocks(triangle_at(t))) blocked = true;
+    });
+    return !blocked;
 }
 
 std::optional<CollisionMesh::SegmentHit> CollisionMesh::first_hit(const glm::vec3& a, const glm::vec3& b, bool back_faces) const {
@@ -500,15 +735,14 @@ std::optional<CollisionMesh::SegmentHit> CollisionMesh::first_hit(const glm::vec
 void CollisionMesh::for_each_on_segment(const glm::vec3& a, const glm::vec3& b,
                                         const std::function<void(const CollisionTriangle&)>& fn) const {
     if (!finite(a) || !finite(b)) return;
-    SeenTriangles seen(triangles_.size());
+    SeenTriangles seen(triangle_count());
     auto visit = [&](std::int32_t x, std::int32_t y) {
-        auto it = cells_.find(cell_key(x, y));
-        if (it == cells_.end()) return;
-        for (std::uint32_t t : it->second) {
-            if (!seen.first(t)) continue;
-            if (triangles_[t].flags & kTriangleLadderSlab) continue; // the movement's alone
-            fn(triangles_[t]);
-        }
+        for_each_in_cell(cell_key(x, y), [&](std::uint32_t t) {
+            if (!seen.first(t)) return;
+            const CollisionTriangle tri = triangle_at(t);
+            if (tri.flags & kTriangleLadderSlab) return; // the movement's alone
+            fn(tri);
+        });
     };
     // The cells the segment's XY projection crosses (Amanatides and Woo).
     glm::vec2 p(a.x / kCell, a.y / kCell), q(b.x / kCell, b.y / kCell);
@@ -532,7 +766,7 @@ void CollisionMesh::for_each_on_segment(const glm::vec3& a, const glm::vec3& b,
             t_max_y += t_dy;
         }
     }
-    for (std::uint32_t t : big_) fn(triangles_[t]);
+    for_each_big([&](std::uint32_t t) { fn(triangle_at(t)); });
 }
 
 void CollisionMesh::sweep_sphere(SphereSweep& s) const { (void)sweep_sphere_hit(s); }
@@ -549,29 +783,28 @@ void CollisionMesh::for_each_near_sweep(const SphereSweep& s, Fn&& fn) const {
     if ((std::int64_t{x1} - x0 + 1) * (std::int64_t{y1} - y0 + 1) > 4096) return; // a sweep across the zone: not a move
     const bool several = x1 > x0 || y1 > y0;
     std::optional<SeenTriangles> seen;
-    if (several) seen.emplace(triangles_.size());
+    if (several) seen.emplace(triangle_count());
     for (auto x = x0; x <= x1; ++x) {
         for (auto y = y0; y <= y1; ++y) {
-            auto it = cells_.find(cell_key(x, y));
-            if (it == cells_.end()) continue;
-            for (std::uint32_t t : it->second) {
-                const auto& tri = triangles_[t];
+            for_each_in_cell(cell_key(x, y), [&](std::uint32_t t) {
+                const CollisionTriangle tri = triangle_at(t);
                 glm::vec3 tlo = glm::min(glm::min(tri.v0, tri.v1), tri.v2), thi = glm::max(glm::max(tri.v0, tri.v1), tri.v2);
-                if (tlo.x > hi.x || thi.x < lo.x || tlo.y > hi.y || thi.y < lo.y || tlo.z > hi.z || thi.z < lo.z) continue;
+                if (tlo.x > hi.x || thi.x < lo.x || tlo.y > hi.y || thi.y < lo.y || tlo.z > hi.z || thi.z < lo.z) return;
                 // A triangle spanning several cells is listed in each of them.
-                if (several && !seen->first(t)) continue;
+                if (several && !seen->first(t)) return;
                 fn(t);
-            }
+            });
         }
     }
-    for (std::uint32_t t : big_) fn(t);
+    for_each_big([&](std::uint32_t t) { fn(t); });
 }
 
 std::int32_t CollisionMesh::sweep_sphere_hit(SphereSweep& s) const {
     std::int32_t hit = -1;
     for_each_near_sweep(s, [&](std::uint32_t t) {
-        if (!movement_kept(triangles_[t])) return;
-        if (collide_triangle(s, triangles_[t])) hit = static_cast<std::int32_t>(t);
+        const CollisionTriangle tri = triangle_at(t);
+        if (!movement_kept(tri)) return;
+        if (collide_triangle(s, tri)) hit = static_cast<std::int32_t>(t);
     });
     return hit;
 }
@@ -587,7 +820,7 @@ bool CollisionMesh::touches_passable_ladder(const SphereSweep& s) const {
     const SphereSweep still = SphereSweep::make(s.start, s.start, s.radius);
     for_each_near_sweep(s, [&](std::uint32_t t) {
         if (touched) return;
-        const CollisionTriangle& tri = triangles_[t];
+        const CollisionTriangle tri = triangle_at(t);
         constexpr std::uint8_t kPassableLadder = kTrianglePassable | kTriangleLadder;
         if ((tri.flags & kPassableLadder) != kPassableLadder) return;
         CollisionTriangle touch = tri;

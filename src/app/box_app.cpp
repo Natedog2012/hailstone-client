@@ -227,8 +227,20 @@ void BoxBody::load(const std::string& short_name) {
     if (nav_)
         nav_->zone_loaded(*collision_, regions_.empty() ? nullptr : &regions_,
                           navmesh_dir_ / nav::ZoneNav::cache_name(short_name));
+    // Share the collision mesh across boxes via a read-only MappedFile (.colmesh) once navmesh has read it.
+    if (!navmesh_dir_.empty()) {
+        std::filesystem::path colpath = navmesh_dir_ / nav::ZoneNav::cache_name(short_name);
+        colpath.replace_extension(".colmesh");
+        auto mapped = game::CollisionMesh::load_mapped(colpath);
+        if (!mapped && collision_->save_mapped(colpath)) mapped = game::CollisionMesh::load_mapped(colpath);
+        if (mapped) {
+            collision_ = std::move(*mapped);
+            step_.zone_line.set_buried(game::find_buried_zone_lines(regions_, *collision_));
+        }
+    }
     const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
-    log::info("box: zone {} collision loaded in {} ms ({} triangles)", short_name, ms, collision_->triangles().size());
+    log::info("box: zone {} collision loaded in {} ms ({} triangles{})", short_name, ms, collision_->triangle_count(),
+              collision_->mapped() ? ", mapped" : "");
 }
 
 void BoxBody::update(net::GameConnection& conn, std::span<const core::StepClock::Step> steps, double origin_s) {
