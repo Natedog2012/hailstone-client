@@ -401,7 +401,7 @@ bool GameConnection::soulmark_command(std::string_view handler, std::string_view
     return true;
 }
 
-void GameConnection::send_command(const std::string& typed) {
+void GameConnection::send_command(const std::string& typed, CommandSource source) {
     if (iequals(typed, "/chatcopy off")) {
         chat_copy_recipient_.clear();
         discard_questions([](const Confirmation& c) { return c.id == kConfirmChatCopy; });
@@ -498,11 +498,11 @@ void GameConnection::send_command(const std::string& typed) {
         system(538); // You may not use that command while dead.
         return;
     }
-    if (!run_slash_command(cl.index, cl.args))
+    if (!run_slash_command(cl.index, cl.args, source))
         chat(ChatEvent::Kind::System, std::format("{} is not supported by this client yet.", cmd.name));
 }
 
-bool GameConnection::run_slash_command(std::size_t index, const std::string& args) {
+bool GameConnection::run_slash_command(std::size_t index, const std::string& args, CommandSource source) {
     const auto& cmd = game::slash_commands()[index];
     const std::string_view h = cmd.handler;
     const std::string name = cmd.name;
@@ -689,7 +689,7 @@ bool GameConnection::run_slash_command(std::size_t index, const std::string& arg
     }
 
     // ---- commands handled elsewhere in the connection
-    if (h == "Cmd_camp") { camp_command(args); return true; }
+    if (h == "Cmd_camp") { camp_command(args, source); return true; }
     if (h == "Cmd_attack") { attack_command(args); return true; }
     if (h == "Cmd_sit") {
         // Cmd_sit @0x4e8620: "off" stands a sitting player; anything else sits.

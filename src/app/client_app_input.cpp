@@ -815,7 +815,6 @@ void ClientApp::melee_test(MovementKeys& mk) {
 }
 
 void ClientApp::update_combat_input() {
-    for (const auto& e : key_events_) key_command(e);
     update_placement();
     // CEverQuest::LMouseUp (update_mouse_look: a world click, not during mouse look): ClickedPlayer, then
     // LeftClickedOnPlayer; no spawn: a door or a ground object (click_world), or, with an item on the cursor, the

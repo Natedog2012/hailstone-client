@@ -602,6 +602,7 @@ add_library(hailstone_engine STATIC
   src/game/item_compare.cpp
   src/game/item_display.cpp
   src/game/augments.cpp
+  src/game/camp_warning.cpp
   src/game/spell_display.cpp
   src/game/spell_slot_colors.cpp
   src/game/targeting.cpp
@@ -700,6 +701,7 @@ add_library(hailstone_engine STATIC
   src/app/perf_ui.cpp
   src/app/shared_memory_options.cpp
   src/app/fast_camp_option.cpp
+  src/app/camp_prompt.cpp
   src/app/qol_policy.cpp
   src/app/frame_bench.cpp
   src/app/perf_gather.cpp
@@ -2061,6 +2063,8 @@ if(HAILSTONE_BUILD_TESTS)
     tests/file_writer_test.cpp
     tests/client_flags_test.cpp
     tests/close_camp_test.cpp
+    tests/camp_warning_test.cpp
+    tests/camp_prompt_test.cpp
     tests/font_faces_test.cpp
     tests/imgui_ini_test.cpp
     tests/process_test.cpp

@@ -1034,6 +1034,15 @@ void ClientApp::start_game(const net::WorldTicket& ticket) {
     conn_ = std::make_unique<net::GameConnection>(game_, copts);
     conn_->set_addon_ucs_settings(server_profile_.addon_ucs);
     ui_host_.conn = conn_.get(); // the last connection is gone
+    // Test drivers can simulate real clicks and window closes. A headless box never installs this handler.
+    if (!opts_.bench_frames && !input_script_ && opts_.auto_keys.empty()) {
+        conn_->set_camp_warning_handler([this](std::uint32_t kind) {
+            // Plugins can activate the same UI controls as a player. Queued input has lost its caller by now.
+            if (automated_input_ || !plugin::caller_name().empty()) return false;
+            return camp_prompt_.request(conn_->inventory(), kind, config_.get_bool("game.temporary_item_warning", true),
+                                        conn_->bank_live() ? nullptr : &conn_->bank_seen(), conn_->bank_view_revision());
+        });
+    }
     conn_->set_trader_stall_probe([this] {
         if (screen_ != Screen::InGame || !player_ready_ || !collision_ || !world_objects_ ||
             conn_->eye_id() || local_body_movement_ || riding_id_ || movement_.standing_on()) return false;
@@ -1132,7 +1141,7 @@ void ClientApp::camp_finished(std::uint32_t kind) {
     start_game(ticket);
 }
 
-void ClientApp::window_close_request() {
+void ClientApp::window_close_request(bool automated) {
     // HandleWindowCloseRequest: GameState 1 or 2 (character select, creation) sets the quit flag (0xdd2664 = 1)
     // for WinMain; any other state is Cmd_camp(pinstLocalPlayer, "desktop"), whose first four letters are eqstr
     // 13258's "desk". The login and server screens are eqmain.dll's front end. The loading screens and the
@@ -1155,12 +1164,25 @@ void ClientApp::window_close_request() {
         }
         log::info("window close request on a loading screen: held until the next screen");
         close_pending_ = true;
+        close_automated_ = automated;
         return;
     }
     if (screen_ == Screen::InGame && conn_ && !link_death_since_) {
         log::info("window close request in game: /camp desktop");
-        conn_->camp_command("desktop");
-        close_camp_.camped(); // a zone change that ends this camp camps again (app/close_camp.h)
+        if (automated) {
+            camp_prompt_.dismiss();
+            conn_->camp_command("desktop");
+        } else if (!camp_prompt_.open()) {
+            conn_->camp_command("desktop", net::CommandSource::Player);
+        }
+        if (camp_prompt_.open()) {
+            camp_prompt_.mark_window_close();
+            close_camp_.prompted();
+            // A taskbar close can arrive while background drawing is paused.
+            if (window_.minimized() || !window_.focused()) window_.raise_focused();
+        } else {
+            close_camp_.camped(automated);
+        }
         return;
     }
     if ((screen_ == Screen::Characters || screen_ == Screen::Create) && conn_) conn_->quit_character_select();

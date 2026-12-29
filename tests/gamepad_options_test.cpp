@@ -251,6 +251,21 @@ TEST_CASE("UI packs (gamepad): Options > Camera adjusts, disables and resets the
     CHECK(f.no_errors());
 }
 
+TEST_CASE("UI packs (gamepad): Options > Game switches the temporary item warning off and on") {
+    PackFixture f({{"options.section", "Game"}});
+    f.options = {{"temporary_item_warning", 1}, {"loot_all_confirm", 1}};
+    f.s->api.show("OptionsWindow", true);
+    f.s->frames(3);
+    REQUIRE(f.drew("Temporary item warning"));
+    CHECK(f.drew("Hailstone"));
+    f.click_row("setting:temporary_item_warning");
+    CHECK(f.options["temporary_item_warning"] == 0);
+    f.click_row("setting:temporary_item_warning");
+    CHECK(f.options["temporary_item_warning"] == 1);
+    CHECK(f.options["loot_all_confirm"] == 1);
+    CHECK(f.no_errors());
+}
+
 TEST_CASE("UI packs (gamepad): Options > Display edits the particle sets, opening on the set in use") {
     PackFixture f({{"options.section", "Display"}});
     // In a raid: the particle rows edit the Raid set; its Other Players' entry is "Same as solo" (0).

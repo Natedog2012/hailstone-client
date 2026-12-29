@@ -662,6 +662,7 @@ void ClientApp::update_zone_settle() {
 void ClientApp::unload_zone(bool gpu_reload) {
     const bool was_login_scene = login_scene_loading_ || login_scene_loaded_;
     if (!gpu_reload) {
+        camp_prompt_.dismiss();
         staff_petition_open_ = false;
         staff_petition_window_ = {};
         soulmark_ui_ = {};

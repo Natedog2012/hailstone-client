@@ -66,7 +66,7 @@ void ClientApp::update_mouse_look() {
         if (right_pressed) world_placement_right_held_ = in.right_button;
         if (!world_placement_input_allowed()) {
             automation_->world_placement_cancel();
-        } else if ((in.was_pressed(platform::Key::Escape) && !actions_ui_->diagnostic_capture_active()) ||
+        } else if ((in.was_pressed(platform::Key::Escape) && !camp_prompt_.open() && !actions_ui_->diagnostic_capture_active()) ||
                    (right_pressed && !ui_.wants_mouse())) {
             automation_->world_placement_player_cancel();
         } else {
@@ -577,8 +577,10 @@ void ClientApp::update_player(float dt) {
     // Behind the loading screen (zone_settle_) the keys and the pad do not reach the world.
     bool keys = !ui_.wants_keyboard() && !zone_settling();
     const auto& in = window_.input();
+    // Escape answers the camp question before it can cancel placement or reach the world keys.
     const bool placement_escape = in.was_pressed(platform::Key::Escape) && !actions_ui_->diagnostic_capture_active() &&
                                   (pings_.active() || (automation_ && automation_->world_placement_aiming()));
+    const bool consume_escape = placement_escape || (camp_prompt_.open() && in.was_pressed(platform::Key::Escape));
     update_mouse_look();
 
     // The original's movement commands (default keys: CMD_FORWARD W, CMD_BACK
@@ -593,7 +595,7 @@ void ClientApp::update_player(float dt) {
     drive_pick_test(mk);
     // The key map's commands (KeypressHandler::HandleKeyDown / HandleKeyUp): movement is held while its key is
     // down; the rest acts once (key_command).
-    if (placement_escape) {
+    if (consume_escape) {
         auto input = in;
         std::erase_if(input.key_events, [](const auto& event) { return event.down && event.code == 0x01; });
         key_events_ = actions_ui_->process_keys(input, keys);
@@ -688,15 +690,16 @@ void ClientApp::update_player(float dt) {
         for (const auto& e : key_events_) route_box_key(e, false, refused, acted);
         if (refused) refuse_box_input();
         box_world_click();
-    } else if (keys) {
-        update_combat_input();
     } else {
-        // A window has the keyboard (typing in the chat): the scripts' /keypress and the pad are not the keyboard,
-        // their commands still act (a script's press would be lost otherwise: script_keys_ is not kept).
-        for (std::size_t i = 0; i < key_events_.size(); ++i)
-            if (i >= player_keys || key_events_[i].command == static_cast<int>(game::KeyCommand::FULLSCREEN))
-                key_command(key_events_[i]);
-        update_placement();
+        // A window taking the keyboard still leaves the scripts' /keypress and the pad to act.
+        for (std::size_t i = 0; i < key_events_.size(); ++i) {
+            if (!keys && i < player_keys && key_events_[i].command != static_cast<int>(game::KeyCommand::FULLSCREEN)) continue;
+            automated_input_ = i >= player_keys && i < pad_first;
+            key_command(key_events_[i]);
+        }
+        automated_input_ = false;
+        if (keys) update_combat_input();
+        else update_placement();
     }
     if (!showing_box()) { // (a shown box's clicks in the world and on items are not taken yet)
         update_item_input();

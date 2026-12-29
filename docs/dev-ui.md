@@ -1265,6 +1265,13 @@ The main button's cascade menu keeps the game's rows and commands, laid out by `
 
 #### The Options window
 
+**Temporary Item Warning** is under **Gameplay → Items** in Modern and **Game** in Gamepad.
+Both packs use `temporary_item_warning`, saved per character and on by default. The [camp question](mechanics.md#camp)
+has the same setting under **Options**. The client draws it above the active pack, with the inventory icon,
+stack count and location of each temporary item. Bank and shared bank entries from the saved snapshot
+are marked **last seen**. The list refreshes only when inventory or bank data changes while the question
+is up. No Lua window or inventory poll runs during ordinary play.
+
 Choose **Graphics & Display → Camera Obstruction Fading** in Modern or **Camera** in Gamepad to change which
 models fade when they block your view. Your equipment and your character up close can fade by default.
 Mounts stay solid. The switches for group and raid members and for friendly pets and mercenaries start off.
