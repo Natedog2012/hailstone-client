@@ -1305,8 +1305,10 @@ hailstone_add_shader_variant(hailstone_steady_plain_zone_shader steady_plain_zon
                              -DHAILSTONE_FAR_STEADY=1 -DHAILSTONE_ZONE_PLAIN=1)
 hailstone_add_shader_variant(hailstone_plain_zone_light_shader plain_zone_light.frag shaders/zone.frag
                              -DHAILSTONE_ZONE_LIGHT=1 -DHAILSTONE_ZONE_PLAIN=1)
+hailstone_add_shader_variant(hailstone_classic_zone_shader classic_zone.frag shaders/zone.frag
+                             -DHAILSTONE_ZONE_CLASSIC=1)
 add_dependencies(hailstone_engine hailstone_plain_zone_shader hailstone_steady_plain_zone_shader
-                 hailstone_plain_zone_light_shader)
+                 hailstone_plain_zone_light_shader hailstone_classic_zone_shader)
 # The solid characters and objects of a tile-based GPU (DeviceCaps::tile_memory): no discard and no sample mask.
 hailstone_add_shader_variant(hailstone_actor_solid_shader actor_solid.frag shaders/actor.frag -DHAILSTONE_SOLID=1)
 hailstone_add_shader_variant(hailstone_object_solid_shader object_solid.frag shaders/object.frag -DHAILSTONE_SOLID=1

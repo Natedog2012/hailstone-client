@@ -1332,9 +1332,12 @@ void ZoneRenderer::create_pipelines(const std::filesystem::path& shader_dir) {
         vk_check(make_pipeline(d, vk_.pipeline_cache(), info, &pipelines_[pass], "zone"),
                  "vkCreateGraphicsPipelines");
         if (pass == 0) {
-            if (want_plain)
+            if (want_plain) {
                 make_zone_plain(d, vk_.pipeline_cache(), shader_dir, pipelines_steady_, zone_plain::Kind::Opaque, info,
                                 stages, plain_variants_);
+                make_zone_plain(d, vk_.pipeline_cache(), shader_dir, pipelines_steady_,
+                                zone_plain::Kind::ClassicOpaque, info, stages, plain_variants_);
+            }
             make_ground_pipeline(ground_pipeline_, "zone ground");
             solid_colour(opaque_solid_pipeline_, zone_plain::Kind::Solid);
             plain_colour(plain_.opaque, plain_.solid);
@@ -1710,6 +1713,11 @@ void ZoneRenderer::draw(const FrameInfo& frame, const glm::mat4& view_proj, cons
                     kind, zone_plain::zone_plain_wanted(vk_.scene_motion(), vk_.caps().tile_memory, weather, pc),
                     pipeline);
         }
+        // Classic's short build: the plain opaque surfaces.
+        if (!modern && pipeline == pipelines_[0] && in_depth_prepass(d) && zone_ground_layers(d) == 0u)
+            pipeline = plain_variants_.pick(
+                zone_plain::Kind::ClassicOpaque,
+                zone_plain::zone_classic_wanted(vk_.scene_motion(), vk_.caps().tile_memory, pc), pipeline);
         if (pipeline != bound) {
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
             bound = pipeline;

@@ -30,6 +30,8 @@ TEST_CASE("Zone plain build: module names follow the kind and steady") {
     CHECK(module_name(Kind::SolidEqual, true) == "plain_zone_light.frag.spv");
     CHECK(module_name(Kind::LightRead, false) == "plain_zone.frag.spv");
     CHECK(module_name(Kind::LightOnly, true) == "plain_zone_light.frag.spv");
+    CHECK(module_name(Kind::ClassicOpaque, false) == "classic_zone.frag.spv");
+    CHECK(module_name(Kind::ClassicOpaque, true) == "classic_zone.frag.spv");
 }
 
 TEST_CASE("Zone plain build: pick falls back to the base, take empties the table") {
@@ -43,6 +45,7 @@ TEST_CASE("Zone plain build: pick falls back to the base, take empties the table
     CHECK(table.pick(Kind::Equal, true, base) == variant);
     CHECK(table.pick(Kind::Equal, false, base) == base);
     CHECK(table.pick(Kind::Solid, true, base) == base);
+    CHECK(table.pick(Kind::ClassicOpaque, true, base) == base);
     std::vector<VkPipeline> into;
     table.take(into);
     REQUIRE(into.size() == 1u);
@@ -89,4 +92,17 @@ TEST_CASE("Zone plain build: the plain build's question") {
     CHECK_FALSE(zone_plain_wanted(false, false, glm::vec4{1.0f, 0.0f, 0.0f, 0.0f}, push()));
     CHECK_FALSE(zone_plain_wanted(false, false, glm::vec4{0.0f, 1.0f, 0.0f, 0.0f}, push()));
     CHECK_FALSE(zone_plain_wanted(false, false, glm::vec4{0.0f, 0.0f, 0.0f, 1.0f}, push()));
+    CHECK(zone_classic_wanted(false, false, push()));
+    CHECK_FALSE(zone_classic_wanted(true, false, push()));
+    CHECK_FALSE(zone_classic_wanted(false, true, push()));
+    {
+        ZonePush pc = push();
+        pc.tex2.y = 1u;
+        CHECK_FALSE(zone_classic_wanted(false, false, pc));
+    }
+    {
+        ZonePush pc = push();
+        pc.tex2.z = zone_flags::kUnlit;
+        CHECK_FALSE(zone_classic_wanted(false, false, pc));
+    }
 }
