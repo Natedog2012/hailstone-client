@@ -692,15 +692,16 @@ void ClientApp::update_player(float dt) {
         for (const auto& e : key_events_) route_box_key(e, false, refused, acted);
         if (refused) refuse_box_input();
         box_world_click();
-    } else if (keys) {
-        update_combat_input();
     } else {
-        // A window has the keyboard (typing in the chat): the scripts' /keypress and the pad are not the keyboard,
-        // their commands still act (a script's press would be lost otherwise: script_keys_ is not kept).
-        for (std::size_t i = 0; i < key_events_.size(); ++i)
-            if (i >= player_keys || key_events_[i].command == static_cast<int>(game::KeyCommand::FULLSCREEN))
-                key_command(key_events_[i]);
-        update_placement();
+        // A window taking the keyboard still leaves the scripts' /keypress and the pad to act.
+        for (std::size_t i = 0; i < key_events_.size(); ++i) {
+            if (!keys && i < player_keys && key_events_[i].command != static_cast<int>(game::KeyCommand::FULLSCREEN)) continue;
+            automated_input_ = i >= player_keys && i < pad_first;
+            key_command(key_events_[i]);
+        }
+        automated_input_ = false;
+        if (keys) update_combat_input();
+        else update_placement();
     }
     if (!showing_box()) { // (a shown box's clicks in the world and on items are not taken yet)
         update_item_input();

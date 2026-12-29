@@ -11,16 +11,24 @@
 
 namespace hailstone::app {
 
-bool CampPrompt::request(const game::Inventory& inventory, std::uint32_t kind, bool enabled) {
+bool CampPrompt::request(const game::Inventory& inventory, std::uint32_t kind, bool enabled,
+                         const game::BankSnapshot* last_seen, std::uint64_t bank_revision) {
     if (open()) return true;
     if (!enabled) return false;
-    items_ = game::temporary_items(inventory);
+    items_ = game::temporary_items(inventory, last_seen);
     if (items_.empty()) return false;
     revision_ = inventory.revision();
+    bank_revision_ = bank_revision;
     destination_ = {kind, false};
     options_ = false;
     focus_ = true;
     return true;
+}
+
+void CampPrompt::mark_window_close() {
+    destination_ = {1, true}; // /camp desktop
+    options_ = false;
+    focus_ = true; // a click held on the old destination cannot accept the new one
 }
 
 namespace {
@@ -78,11 +86,13 @@ void item_list(const std::vector<game::TemporaryItem>& items, ui::UiTextures* te
 } // namespace
 
 std::optional<CampPrompt::Destination> CampPrompt::draw(const game::Inventory& inventory, ui::UiTextures* textures,
-                                                       bool& enabled) {
+                                                       bool& enabled, const game::BankSnapshot* last_seen,
+                                                       std::uint64_t bank_revision) {
     if (!open()) return {};
-    if (revision_ != inventory.revision()) {
+    if (revision_ != inventory.revision() || bank_revision_ != bank_revision) {
         revision_ = inventory.revision();
-        auto current = game::temporary_items(inventory);
+        bank_revision_ = bank_revision;
+        auto current = game::temporary_items(inventory, last_seen);
         if (current != items_) {
             items_ = std::move(current);
             if (items_.empty()) return {};
@@ -100,7 +110,8 @@ std::optional<CampPrompt::Destination> CampPrompt::draw(const game::Inventory& i
     if (focus_) ImGui::SetNextWindowFocus();
     bool visible = true;
     std::optional<Destination> answer;
-    const char* title = options_ ? "Options###camp_warning" : "Camp out###camp_warning";
+    const char* title = options_ ? "Options###camp_warning"
+                      : destination_.window_close ? "Camp to desktop###camp_warning" : "Camp out###camp_warning";
     if (ImGui::Begin(title, &visible, ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoResize |
                                      ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse)) {
         ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow());
@@ -110,7 +121,7 @@ std::optional<CampPrompt::Destination> CampPrompt::draw(const game::Inventory& i
         if (options_) {
             if (focus) ImGui::SetKeyboardFocusHere();
             ImGui::Checkbox("Temporary item warning", &enabled);
-            ImGui::TextWrapped("Ask before camping if you’re carrying temporary items.");
+            ImGui::TextWrapped("Ask before camping if you have temporary items in your inventory or bank.");
             ImGui::Separator();
             if (ImGui::Button("Done") || back) {
                 options_ = false;

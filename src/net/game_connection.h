@@ -286,6 +286,9 @@ enum class ConnectionState : std::uint8_t {
 
 const char* to_string(ConnectionState state);
 
+// Only a command from a player-facing control can wait for the player to answer a camp warning.
+enum class CommandSource { Automated, Player };
+
 // What the client waits for from the server in `state`, as a section of a profiler's timeline (core::profile::Section);
 // null: nothing. The client works in these too (ZoneEntering handles what comes in), so it is the longest it waited.
 constexpr const char* server_wait(ConnectionState state) {
@@ -3214,7 +3217,7 @@ public:
     // original's command table (game/slash_commands.h, prefix matching in
     // table order); ';' and '[' lines go to the chat server; anything else is
     // said on the default channel.
-    void send_command(const std::string& line);
+    void send_command(const std::string& line, CommandSource source = CommandSource::Automated);
     // Also used for stock social directives, which have their own interpreter.
     bool allow_server_command(std::string_view name);
     // The same decision without the denial notice, for a feature that keeps running after its command (/mapfilter's
@@ -3458,7 +3461,7 @@ public:
     void camp();
     // Cmd_camp @0x4e8b80: CanUseCommandNow, then the kind from the argument's first four letters, case ignored:
     // eqstr 13258 "desk" 1 (the desktop), 13259 "server" 2 (the server list), else 0 (character select).
-    void camp_command(const std::string& args);
+    void camp_command(const std::string& args, CommandSource source = CommandSource::Automated);
     // Hailstone: the UI can defer a camp before sitting or saving by returning true. It owns the pending
     // destination until it dismisses the warning or calls confirm_camp in the same zone.
     void set_camp_warning_handler(std::function<bool(std::uint32_t)> handler) {
@@ -4230,7 +4233,7 @@ private:
     void attack_command(const std::string& args);
     void target_by_name(const std::string& name);
     // Social (net/game_connection_social.cpp).
-    bool run_slash_command(std::size_t index, const std::string& args);
+    bool run_slash_command(std::size_t index, const std::string& args, CommandSource source);
     // game::expand_chat_variables with the current target and the pet window's pet.
     std::string expand_chat_text(std::string_view text, bool sending = true) const;
     void send_channel(std::uint32_t channel, const std::string& target, const std::string& text);
@@ -4355,7 +4358,7 @@ private:
     void handle_death(const Death& d);
     void handle_zone_to_bind(const AppPacket& p);
     bool riding_in_motion() const;
-    void request_camp(std::uint32_t kind, bool confirmed);
+    void request_camp(std::uint32_t kind, bool check_warning);
     void cancel_camp(std::uint32_t eqstr);
     // Save @0x52ae60 (OP_Save, `kind` its third argument) and SavePCForce @0x51d4d0 with argument 0
     // (OP_SaveOnZoneReq): the PC's position, armour, actors, minutes played and air supply (SaveRequest).

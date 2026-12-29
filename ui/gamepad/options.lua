@@ -1059,7 +1059,7 @@ local PAGES = {
     for _, o in ipairs({ { "Anonymous", "anonymous" }, { "Roleplaying", "roleplaying" }, { "Show my helm", "show_helm" },
         { "Autosplit coin", "loot_autosplit" }, { "Guild invites", "guild_invites" }, { "Confirm Loot All", "loot_all_confirm" },
         { "Temporary item warning", "temporary_item_warning", true,
-          "Hailstone: when you camp, show the temporary items you carry that may disappear while you're offline." },
+          "Hailstone: when you camp, show temporary items in your inventory, bank and shared bank that may disappear while you're offline." },
         { "Fast item destroy", "fast_item_destroy" }, { "Pet window pops up", "pet_window_popup" },
         { "Auto-duck", "allow_auto_duck" }, { "Auto-stand", "allow_auto_stand" },
         { "Ride while illusioned", "illusion_mounts", true },

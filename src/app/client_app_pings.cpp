@@ -239,7 +239,7 @@ void ClientApp::ping_key(const game::KeyMap::Event& e) {
 bool ClientApp::ping_mouse(bool left_pressed, bool right_pressed) {
     auto& p = pings_;
     const auto& in = window_.input();
-    if (in.was_pressed(platform::Key::Escape) || right_pressed || (p.gesture && left_pressed)) {
+    if ((in.was_pressed(platform::Key::Escape) && !camp_prompt_.open()) || right_pressed || (p.gesture && left_pressed)) {
         p.cancel();
         repaint();
         return true;

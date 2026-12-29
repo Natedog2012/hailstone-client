@@ -1491,7 +1491,7 @@ void ClientApp::update_box_child() {
         if (auto cmd = box_child_cmd_.get()) {
             log::info("box: the launcher asks: {}", *cmd);
             if (*cmd == "focus") window_.raise_focused();
-            else if (*cmd == "quit") window_.push_close_request(); // (in the world: camps to the desktop)
+            else if (*cmd == "quit") launcher_quit_ = true; // handled next frame, without waiting for a click
         }
     }
     if (!box_child_cmd_.valid() && now >= box_child_cmd_at_) {

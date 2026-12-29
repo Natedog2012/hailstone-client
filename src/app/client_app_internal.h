@@ -2467,7 +2467,7 @@ private:
     void camp_finished(std::uint32_t kind);
     // HandleWindowCloseRequest @0x5f9660: the window's close button. In game it is Cmd_camp(local player, "desktop")
     // (/camp desk, with its checks; a second close during the camp abandons it); elsewhere the client quits.
-    void window_close_request();
+    void window_close_request(bool automated = false);
     // A link death (GameConnection::link_death): HandleWorldDisconnect's disconnected screen (CEverQuest::DisplayScreen
     // "Discon.bmp": eqstr 12353 on an empty screen) for its 3 s, and in game DoMainLoop's 16 s more; then on as a camp
     // ends (camp_finished with the camp kind) in game, else the front end.
@@ -2662,6 +2662,8 @@ private:
     ui::ImGuiLayer ui_;
     bool quit_ = false;
     bool close_pending_ = false; // a window close request held through a loading screen
+    bool close_automated_ = false; // the held request came from an unattended exit
+    bool launcher_quit_ = false;
     CloseCamp close_camp_;       // a window close request's camp, made again when a zone change ended it
     CampPrompt camp_prompt_;
 
@@ -2991,6 +2993,7 @@ private:
     std::filesystem::path character_import_root_;
     std::filesystem::path character_import_target_;
     std::vector<game::KeyMap::Event> key_events_; // this frame's key commands
+    bool automated_input_ = false; // queued /keypress and socials can activate the player's UI controls
     // The gamepad (app/gamepad.h): its mode, settings and bindings; this frame's key commands from it; the left
     // stick's movement as last sent; the group member its target_group gave last (0 yourself); the camera distance
     // R3 brings back; the frames menu mode has had no window that asked for the pad open.

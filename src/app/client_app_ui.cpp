@@ -84,7 +84,10 @@ bool ClientApp::update_in_game_ui(AbilityView& ability) {
     if (actions_ui_ && player_ready_) {
         const auto* character = stats_ui_ ? stats_ui_->character() : nullptr;
         ability = ability_view();
+        // A queued social can click the Camp button through /notify as well as running /camp.
+        automated_input_ = true;
         actions_ui_->update(*conn_, character, ability);
+        automated_input_ = false;
         append_action_messages(*actions_ui_, game_view_.chat);
     }
 
@@ -491,7 +494,7 @@ void ClientApp::draw_ui(float fps, const AbilityView& ability) {
                 }
             }
         }
-        if (actions.chat_submit) conn_->send_command(*actions.chat_submit);
+        if (actions.chat_submit) conn_->send_command(*actions.chat_submit, net::CommandSource::Player);
         draw_character_import();
         draw_settings_profiles();
         if (actions.target_spawn) conn_->set_target(*actions.target_spawn);

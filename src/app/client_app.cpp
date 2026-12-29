@@ -264,18 +264,19 @@ int ClientApp::run() {
         if (window_.input().key_pressed[0xb7] && !(actions_ui_ && actions_ui_->diagnostic_capture_active()) &&
             print_screen_takes_screenshot()) take_screenshot();
         change_asset_folder_at_login();
-        if (window_.take_close_request()) window_close_request();
+        if (window_.take_close_request() || launcher_quit_) window_close_request(std::exchange(launcher_quit_, false));
         // A close request held through a loading screen reaches the window procedure once a screen pumps messages.
         if (close_pending_ && screen_ != Screen::Loading) {
             close_pending_ = false;
-            window_close_request();
+            window_close_request(close_automated_);
         }
         // A close request's camp that a zone change ended: camped again once the next zone shows (a deliberate
         // difference: the original's EnterZone ends it and stays open, app/close_camp.h).
         if (!conn_) close_camp_.reset();
-        else if (close_camp_.update(conn_->state(), screen_ == Screen::InGame && player_ready_)) {
+        else if (close_camp_.update(conn_->state(), screen_ == Screen::InGame && player_ready_,
+                                    camp_prompt_.open(), conn_->zone_change_pending())) {
             log::info("window close request: a zone change ended its camp; camping again in this zone");
-            window_close_request();
+            window_close_request(close_camp_.automated());
         }
         if (quit_) break;
         auto now = Clock::now();
@@ -347,7 +348,7 @@ int ClientApp::run() {
                       bench_ui.unchanged, bench_ui.kept, bench_ui.live, hud_skip_unchanged_ ? 1 : 0);
             log_memory("bench", true);
             bench_left_at = t;
-            window_close_request();
+            window_close_request(true);
         }
         if (bench_left_at && screen_ != Screen::InGame && !quit_) {
             // Out of the game without camp_finished: EQEmu camps a GM at once by dropping the session (link death),
@@ -714,7 +715,8 @@ int ClientApp::run() {
         if (draw_hud && camp_prompt_.open() && conn_ && !ui_host_.client_confirm && !zone_settling()) {
             const bool enabled = config_.get_bool("game.temporary_item_warning", true);
             bool choice = enabled;
-            const auto answer = camp_prompt_.draw(conn_->inventory(), ui_textures_.get(), choice);
+            const auto answer = camp_prompt_.draw(conn_->inventory(), ui_textures_.get(), choice,
+                                                  conn_->bank_live() ? nullptr : &conn_->bank_seen(), conn_->bank_view_revision());
             if (enabled != choice) set_option_value("temporary_item_warning", choice);
             if (answer) {
                 conn_->confirm_camp(answer->kind);

@@ -6,6 +6,7 @@
 
 namespace hailstone::game {
 
+struct BankSnapshot;
 class Inventory;
 
 struct TemporaryItem {
@@ -17,7 +18,8 @@ struct TemporaryItem {
     bool operator==(const TemporaryItem&) const = default;
 };
 
-// Hailstone's camp warning. Each temporary stack or socketed augment has its own row.
-std::vector<TemporaryItem> temporary_items(const Inventory& inventory);
+// Each temporary stack or socketed augment has its own row. Pass the last-seen bank only while
+// the server has not sent this zone's bank. A live but empty bank needs no fallback.
+std::vector<TemporaryItem> temporary_items(const Inventory& inventory, const BankSnapshot* last_seen = nullptr);
 
 } // namespace hailstone::game

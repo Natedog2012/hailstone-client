@@ -2995,7 +2995,7 @@ TEST_CASE("mock server: a camp warning waits before sitting, saving or starting 
         requests.push_back(kind);
         return true;
     });
-    conn.say("/camp server");
+    conn.send_command("/camp server", CommandSource::Player);
     REQUIRE(requests == std::vector<std::uint32_t>{2});
     REQUIRE(conn.state() == ConnectionState::InZone);
     CHECK_FALSE(conn.sitting());
@@ -3035,6 +3035,46 @@ TEST_CASE("mock server: a camp warning waits before sitting, saving or starting 
     }
 }
 
+TEST_CASE("mock server: automated camp commands never wait for a player in a windowed client") {
+    Rig rig;
+    REQUIRE(rig.to_zone());
+    auto& conn = rig.conn;
+    conn.set_fast_camp(true);
+    int prompts = 0;
+    conn.set_camp_warning_handler([&](std::uint32_t) {
+        ++prompts;
+        return true;
+    });
+    std::uint32_t destination = 0;
+    SUBCASE("a script or plugin sends a command through the ordinary command interpreter") {
+        conn.send_command("/camp");
+    }
+    SUBCASE("a queued social runs later with no plugin caller") {
+        Config config;
+        app::ActionsUi actions(config, rig.dir.path() / "hailstone.ini");
+        actions.hot_buttons().social(0).lines[0] = "/camp desktop";
+        actions.press_social(0);
+        conn.set_game_steps(std::vector<std::int64_t>{101});
+        actions.update(conn, nullptr, {});
+        conn.set_game_steps(std::nullopt);
+        destination = 1;
+    }
+    SUBCASE("a launcher exit proceeds even with a previous player request unanswered") {
+        conn.send_command("/camp server", CommandSource::Player);
+        REQUIRE(conn.state() == ConnectionState::InZone);
+        REQUIRE(prompts == 1);
+        prompts = 0;
+        conn.camp_command("desktop");
+        destination = 1;
+    }
+    CHECK(prompts == 0);
+    REQUIRE(conn.state() == ConnectionState::Camping);
+    REQUIRE(rig.until_state(ConnectionState::Disconnected));
+    REQUIRE(conn.camped_out());
+    CHECK(*conn.camped_out() == destination);
+    CHECK(rig.server.camp_requests == 1);
+}
+
 TEST_CASE("mock server: a camp without a warning starts normally and a second /camp bypasses the warning") {
     Rig rig;
     REQUIRE(rig.to_zone());
@@ -3047,7 +3087,7 @@ TEST_CASE("mock server: a camp without a warning starts normally and a second /c
     conn.camp(); // hot button
     REQUIRE(conn.state() == ConnectionState::Camping);
     CHECK(calls == 1);
-    conn.say("/camp desktop");
+    conn.send_command("/camp desktop", CommandSource::Player);
     CHECK(conn.state() == ConnectionState::InZone);
     CHECK(calls == 1);
     CHECK(has_line(rig.chat(), "[12290]"));

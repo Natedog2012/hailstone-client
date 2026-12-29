@@ -1194,8 +1194,9 @@ The main button's cascade menu keeps the game's rows and commands, laid out by `
 **Temporary Item Warning** is under **Gameplay → Items** in Modern and **Game** in Gamepad.
 Both packs use `temporary_item_warning`, saved per character and on by default. The [camp question](mechanics.md#camp)
 has the same setting under **Options**. The client draws it above the active pack, with the inventory icon,
-stack count and location of each temporary item. It reads the inventory on request and again only when that
-inventory changes while the question is up. No Lua window or inventory poll runs during ordinary play.
+stack count and location of each temporary item. Bank and shared bank entries from the saved snapshot
+are marked **last seen**. The list refreshes only when inventory or bank data changes while the question
+is up. No Lua window or inventory poll runs during ordinary play.
 
 Modern's **Graphics & Display** and Gamepad's **Display** control [Streamer Mode](graphics.md#streamer-mode-vulkan-only).
 The main Vulkan client reports `streamer_supported` as 1. Only then are `streamer_mode`, `streamer_vitals`,

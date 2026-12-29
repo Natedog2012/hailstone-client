@@ -4,6 +4,7 @@
 #include <imgui_internal.h>
 
 #include "app/camp_prompt.h"
+#include "game/bank_snapshot.h"
 #include "game/inventory.h"
 
 using namespace hailstone;
@@ -27,9 +28,9 @@ struct CampScreen {
     }
     ~CampScreen() { ImGui::DestroyContext(context); }
 
-    void frame() {
+    void frame(const game::BankSnapshot* last_seen = nullptr, std::uint64_t bank_revision = 0) {
         ImGui::NewFrame();
-        answer = prompt.draw(inventory, nullptr, enabled);
+        answer = prompt.draw(inventory, nullptr, enabled, last_seen, bank_revision);
         ImGui::Render();
     }
 
@@ -54,6 +55,23 @@ struct CampScreen {
 
 } // namespace
 
+TEST_CASE("Camp warning: a live bank replaces the last-seen list without a possessions change") {
+    CampScreen screen;
+    game::Inventory bank;
+    net::Item item;
+    item.id = 14;
+    item.name = "A temporary stone";
+    item.no_rent = 0;
+    REQUIRE(bank.put({net::kInvBank, 0}, item));
+    const auto last_seen = game::bank_snapshot_of(bank, 1);
+    REQUIRE(screen.prompt.request(screen.inventory, 0, true, &last_seen, 1));
+    screen.frame(&last_seen, 1);
+    CHECK(screen.prompt.open());
+    screen.frame(nullptr, 2);
+    CHECK_FALSE(screen.prompt.open());
+    CHECK_FALSE(screen.answer);
+}
+
 TEST_CASE("Camp warning: the native question holds its destination and only a deliberate click accepts") {
     CampScreen screen;
     auto& prompt = screen.prompt;
@@ -66,15 +84,32 @@ TEST_CASE("Camp warning: the native question holds its destination and only a de
     const auto slot = net::ItemSlot::possessions(net::kSlotGeneral1);
     REQUIRE(inventory.put(slot, item));
     CHECK_FALSE(prompt.request(inventory, 0, false));
-    REQUIRE(prompt.request(inventory, 1, true));
-    prompt.mark_window_close();
+    REQUIRE(prompt.request(inventory, 0, true));
     REQUIRE(prompt.request(inventory, 2, true));
     screen.frame();
     screen.frame();
     REQUIRE(prompt.open());
     REQUIRE_FALSE(screen.answer);
 
-    SUBCASE("confirm the window close once, even without textures") {
+    SUBCASE("a repeated camp command preserves the original choice") {
+        screen.click(screen.footer(true));
+        REQUIRE(screen.answer);
+        CHECK(screen.answer->kind == 0);
+        CHECK_FALSE(screen.answer->window_close);
+    }
+    SUBCASE("closing the window upgrades the pending camp and requires a fresh confirmation") {
+        const auto at = screen.footer(true);
+        auto& io = ImGui::GetIO();
+        io.AddMousePosEvent(at.x, at.y);
+        screen.frame();
+        io.AddMouseButtonEvent(0, true);
+        screen.frame();
+        prompt.mark_window_close();
+        screen.frame();
+        io.AddMouseButtonEvent(0, false);
+        screen.frame();
+        CHECK_FALSE(screen.answer);
+        REQUIRE(prompt.open());
         screen.click(screen.footer(true));
         REQUIRE(screen.answer);
         CHECK(screen.answer->kind == 1);

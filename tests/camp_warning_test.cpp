@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 
+#include "game/bank_snapshot.h"
 #include "game/camp_warning.h"
 #include "game/inventory.h"
 
@@ -88,11 +89,57 @@ TEST_CASE("Camp warning: temporary augments identify their socket in equipped an
     CHECK(game::temporary_items(inventory) == expected);
 }
 
-TEST_CASE("Camp warning: only carried possessions count, even if the bank or a trade holds temporary items") {
+TEST_CASE("Camp warning: bank and shared bank include loose items and the contents of permanent bags") {
+    game::Inventory inventory;
+    auto pack = temporary(1, "Satchel", 539);
+    pack.item_class = 1;
+    pack.bag_slots = 4;
+    pack.no_rent = 255;
+    auto stack = temporary(2, "Bread", 1021);
+    stack.max_stack = 20;
+    stack.stack_count = 6;
+    for (auto type : {net::kInvBank, net::kInvSharedBank}) {
+        REQUIRE(inventory.put({type, 0}, temporary(3, "Fang", 1047)));
+        REQUIRE(inventory.put({type, 1}, pack));
+        REQUIRE(inventory.put({type, 1, 3}, stack));
+    }
+    REQUIRE(inventory.put({net::kInvBank, 24}, temporary(4, "Milk", 717)));
+    const std::vector<game::TemporaryItem> expected = {
+        {"Fang", "Bank 1", 1, 1047},
+        {"Bread", "Bank 2 · Satchel · Slot 4", 6, 1021},
+        {"Milk", "Bank 25", 1, 717},
+        {"Fang", "Shared bank 1", 1, 1047},
+        {"Bread", "Shared bank 2 · Satchel · Slot 4", 6, 1021},
+    };
+    CHECK(game::temporary_items(inventory) == expected);
+}
+
+TEST_CASE("Camp warning: a lazy-loaded bank marks only the snapshot rows as last seen") {
+    game::Inventory inventory;
+    auto pack = temporary(1, "Pouch", 539);
+    pack.item_class = 1;
+    pack.bag_slots = 4;
+    pack.no_rent = 1;
+    REQUIRE(inventory.put({net::kInvBank, 5}, temporary(2, "Milk", 717)));
+    REQUIRE(inventory.put({net::kInvSharedBank, 0}, pack));
+    REQUIRE(inventory.put({net::kInvSharedBank, 0, 2}, temporary(3, "Fang", 1047)));
+    const auto snapshot = game::bank_snapshot_of(inventory, 1);
+    inventory.clear();
+    REQUIRE(inventory.put(ItemSlot::possessions(net::kSlotCursor), temporary(4, "Blade", 580)));
+    const std::vector<game::TemporaryItem> expected = {
+        {"Blade", "Cursor", 1, 580},
+        {"Milk", "Bank 6 (last seen)", 1, 717},
+        {"Fang", "Shared bank 1 (last seen) · Pouch · Slot 3", 1, 1047},
+    };
+    CHECK(game::temporary_items(inventory, &snapshot) == expected);
+    CHECK(game::temporary_items(inventory).size() == 1);
+}
+
+TEST_CASE("Camp warning: other inventories such as trade and corpse slots are excluded") {
     game::Inventory inventory;
     CHECK(game::temporary_items(inventory).empty());
     const auto item = temporary(1, "Fang", 1047);
-    for (auto type : {net::kInvBank, net::kInvSharedBank, net::kInvTrade, net::kInvCorpse, net::kInvLimbo})
+    for (auto type : {net::kInvTrade, net::kInvCorpse, net::kInvLimbo, net::kInvWorld, net::kInvTribute})
         REQUIRE(inventory.put({type, 0}, item));
     CHECK(game::temporary_items(inventory).empty());
 }

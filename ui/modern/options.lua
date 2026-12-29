@@ -375,7 +375,7 @@ local function generalTab()
       "Toggle whether you want to destroy items without a confirmation window.")
     check("loot_all_confirm", "Confirm Loot All", "Toggle whether you want to loot all with a confirmation window.")
     check("temporary_item_warning", "Temporary Item Warning",
-      "Hailstone: when you camp, show the temporary items you carry that may disappear while you're offline.")
+      "Hailstone: when you camp, show temporary items in your inventory, bank and shared bank that may disappear while you're offline.")
     combo("fast_drop", "Fast Drop", { "With confirmation", "Without confirmation", "Never" },
       "Dropping an item on the ground: whether it asks first, or never drops it.", { 0, 1, -1 })
     combo("loot_no_drop", "Loot No Drop Items", { "Always", "Not Usable", "Never" },

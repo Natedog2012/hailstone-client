@@ -18,20 +18,22 @@ public:
         bool window_close = false;
     };
 
-    // True holds the request before sitting or sending OP_Camp. A repeated request cannot
-    // change the destination behind the question the player is answering.
-    bool request(const game::Inventory& inventory, std::uint32_t kind, bool enabled);
+    // Repeated camps keep the original destination. Closing the game window explicitly changes it to desktop.
+    bool request(const game::Inventory& inventory, std::uint32_t kind, bool enabled,
+                 const game::BankSnapshot* last_seen = nullptr, std::uint64_t bank_revision = 0);
     bool open() const { return !items_.empty(); }
-    void mark_window_close() { destination_.window_close = true; }
+    void mark_window_close();
     void dismiss() { items_.clear(); }
 
     // Only Camp anyway returns a destination. Both checkboxes edit the same character option.
-    std::optional<Destination> draw(const game::Inventory& inventory, ui::UiTextures* textures, bool& enabled);
+    std::optional<Destination> draw(const game::Inventory& inventory, ui::UiTextures* textures, bool& enabled,
+                                    const game::BankSnapshot* last_seen = nullptr, std::uint64_t bank_revision = 0);
 
 private:
     Destination destination_;
     std::vector<game::TemporaryItem> items_;
     std::uint64_t revision_ = 0;
+    std::uint64_t bank_revision_ = 0;
     bool options_ = false;
     bool focus_ = false;
 };
