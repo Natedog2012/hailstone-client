@@ -1176,6 +1176,19 @@ Use this clock to flag stale readings during a gap. Without a new server reply, 
 last measured ping and cumulative loss. Neither read sends requests. Network values are only available while
 the zone connection is active.
 
+## Chat speech settings
+
+UI API 1.35 adds two `hs.UI.settings` calls for the built-in display packs. Add-ons and headless boxes
+cannot read or change these settings. Disabled speech and the selected rules are independent.
+
+- `SpeechText(key)` returns the current text, or nil when denied or unknown. `speech_channels` lists joined
+  channels. Each of `speech_tell`, `speech_raid`, `speech_group`, `speech_guild`, `speech_say`, `speech_shout`,
+  `speech_ooc`, `speech_auction` and `speech_custom` takes the suffix `_names`, `_include` or `_exclude`.
+- `SetSpeechText(key, value)` requires `commands`. It edits a comma-separated list of up to 160 bytes and
+  switches to Custom, or saves the current rules with `speech_save` and a name of up to 32 bytes. It returns
+  no values. Invalid, unavailable or denied writes leave settings alone. Read the selected index with
+  `Option("speech_preset")` and the names with `OptionChoices("speech_preset")`.
+
 ## Keybinding diagnostics
 
 UI API 1.34 adds four calls to `hs.UI.settings` for the bundled interfaces. All require `commands`.

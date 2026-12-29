@@ -428,6 +428,55 @@ TEST_CASE("UI packs (gamepad): Options > Interface toggles full nameplates") {
     CHECK(f.options["plate_full_names"] == 0);
 }
 
+TEST_CASE("UI packs (gamepad): Interface configures chat speech and uses the pad keyboard for presets") {
+    PackFixture f({{"options.section", "Interface"}});
+    f.options = {{"speech_enabled", 0}, {"speech_preset", 0}, {"speech_voice", 255}, {"speech_test", 0},
+                 {"speech_stop", 0}, {"speech_speed", 100}, {"speech_volume", 75}};
+    f.choices["speech_preset"] = {"Tells only", "Raid focus", "Group play", "Social", "Custom"};
+    for (int i = 0; i < 256; ++i) f.choices["speech_voice"].push_back("Voice " + std::to_string(i));
+    std::string saved;
+    f.s->host.set_speech_text = [&](std::string_view key, std::string_view text) {
+        if (key != "speech_save") return;
+        saved = text;
+        f.choices["speech_preset"].push_back(saved);
+        f.options["speech_preset"] = 5;
+    };
+    f.s->api.show("OptionsWindow", true);
+    f.s->frames(3);
+    REQUIRE(f.no_errors());
+    CHECK(f.drew("Chat text-to-speech"));
+    CHECK_FALSE(f.drew("Reading preset"));
+    f.click_row("speech-settings");
+    REQUIRE(f.drew("Reading preset"));
+    f.click_row("setting:speech_preset");
+    CHECK(f.options["speech_preset"] == 1);
+    f.wheel(-1); // W.list draws only the visible rows. Bring the voice and playback controls into view.
+    REQUIRE(f.drew("Stop speech"));
+    REQUIRE(f.drew("Voice 255"));
+    f.click_row("setting:speech_voice");
+    CHECK(f.options["speech_voice"] == 0);
+    CHECK(f.drew("Voice 0"));
+    f.click_row("setting:speech_voice");
+    CHECK(f.options["speech_voice"] == 1);
+    f.click_row("setting:speech_test");
+    CHECK(f.options["speech_test"] == 1);
+    f.click_row("setting:speech_stop");
+    CHECK(f.options["speech_stop"] == 1);
+    f.wheel(1);
+    f.click_row("setting:speech_save");
+    f.click("##kb2_1"); // q
+    f.click("##kbcancel");
+    CHECK(saved.empty());
+    f.click_row("setting:speech_save");
+    f.click("##kb2_2"); // w
+    f.click("##kbok");
+    CHECK(saved == "w");
+    CHECK(f.options["speech_enabled"] == 0);
+    f.click_row("setting:speech_enabled");
+    CHECK(f.options["speech_enabled"] == 1);
+    CHECK(f.no_errors());
+}
+
 TEST_CASE("UI packs (gamepad): Options > Audio has reverb, Advanced the asset folder") {
     PackFixture f({{"options.section", "Audio"}});
     f.options = {{"reverb", 1}, {"realism", 50}, {"asset_folder_pick", 0}};

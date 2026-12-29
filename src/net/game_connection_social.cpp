@@ -104,6 +104,24 @@ std::string after_last_dot(const std::string& s) {
     return dot == std::string::npos ? s : s.substr(dot + 1);
 }
 
+// A bubble needs a unique spawn. Even an ambiguous NPC or pet name rules out reading local
+// dialogue as a player message when the server sends a display name instead of a spawn name.
+struct DisplayedNpc {
+    const game::Spawn* speaker = nullptr;
+    bool ambiguous = false;
+};
+
+DisplayedNpc displayed_npc(const game::WorldState& world, std::string_view name) {
+    DisplayedNpc match;
+    if (name.empty()) return match;
+    for (const auto& [id, spawn] : world.spawns) {
+        if (spawn.is_corpse || !spawn.is_npc || !game::display_name_iequals(spawn.name, name)) continue;
+        if (match.speaker) return {nullptr, true};
+        match.speaker = &spawn;
+    }
+    return match;
+}
+
 ChatEvent::Kind kind_of_channel(std::uint32_t channel) {
     using K = ChatEvent::Kind;
     switch (channel) {
@@ -1061,8 +1079,10 @@ bool GameConnection::handle_zone_chat_notice(const AppPacket& p) {
                 auto line = fmt_eq(files_->strings, 1451, {name, message->text});
                 auto presentation = chat_presentation(2, actor.name, name, message->text, &actor);
                 presentation.body = message->text;
+                auto speech = make_chat_speech(&actor, ChatEvent::Kind::Group);
+                speech.incoming = actor.id != world_.player_id && !actor.is_npc && !actor.is_corpse && !is_ignored(name);
                 chat(ChatEvent::Kind::Group, std::move(line), 0, 0x102, std::move(name), std::nullopt, true, false, 0,
-                     std::move(presentation), make_chat_speech(&actor, ChatEvent::Kind::Group));
+                     std::move(presentation), std::move(speech));
             }
             break;
         }
@@ -1087,14 +1107,7 @@ const game::Spawn* GameConnection::speech_spawn(std::string_view name) const {
     if (name.empty()) return nullptr;
     for (const auto& [id, spawn] : world_.spawns)
         if (!spawn.is_corpse && iequals(name, spawn.name)) return &spawn;
-    const game::Spawn* match = nullptr;
-    for (const auto& [id, spawn] : world_.spawns) {
-        if (spawn.is_corpse || !spawn.is_npc || !game::display_name_iequals(spawn.name, name)) continue;
-        // The server can send a display name for an NPC or pet rather than its numbered spawn name.
-        if (match) return nullptr;
-        match = &spawn;
-    }
-    return match;
+    return displayed_npc(world_, name).speaker;
 }
 
 ChatEvent::Speech GameConnection::make_chat_speech(const game::Spawn* spawn, ChatEvent::Kind kind, std::string_view body,
@@ -1237,11 +1250,22 @@ void GameConnection::handle_channel_message(const ChannelMessage& m) {
     auto presentation = chat_presentation(static_cast<int>(m.channel), m.sender, sender_name, text, sender);
     const auto kind = kind_of_channel(m.channel);
     const bool shares_body = language.empty() && (game::own_chat_echo(m.channel) != 0 || m.channel == 7 || m.channel == 14 || m.channel == 17);
-    const auto* visible_speaker = sender;
-    if (chat_speech_enabled_ && !visible_speaker && (kind == ChatEvent::Kind::Say || kind == ChatEvent::Kind::Emote))
-        visible_speaker = speech_spawn(m.sender);
+    // Local dialogue can use a nearby NPC's display name even with bubbles off. A tell or
+    // raid message can come from a player in another zone who happens to share that name.
+    DisplayedNpc npc;
+    if (!sender && (kind == ChatEvent::Kind::Say || kind == ChatEvent::Kind::Shout ||
+                    (chat_speech_enabled_ && kind == ChatEvent::Kind::Emote)))
+        npc = displayed_npc(world_, m.sender);
+    const auto* visible_speaker = sender || kind == ChatEvent::Kind::Shout ? sender : npc.speaker;
     auto speech = make_chat_speech(visible_speaker, kind, shares_body ? std::string_view{} : std::string_view(text));
+    // Do not let a trimmed NPC name match a player's rule. Ignored senders stay silent even on
+    // channels where the client displays their messages. A language prefix keeps the body out
+    // of compact chat formatting, but the already filtered words are still available for speech.
+    speech.incoming = kind != ChatEvent::Kind::Other && kind != ChatEvent::Kind::Emote && !f.sender_ignored &&
+                      sender_name == m.sender && !npc.speaker && !npc.ambiguous &&
+                      (!sender || (!sender->is_npc && !sender->is_corpse));
     if (shares_body) presentation.body = std::move(text);
+    else if (speech.incoming && speech.body.empty()) speech.body = std::move(text);
     chat(kind, std::move(line), 0, color_of_channel(m.channel), std::move(sender_name),
          std::nullopt, true, false, 0, std::move(presentation), std::move(speech));
 }
@@ -2987,6 +3011,14 @@ void GameConnection::handle_chat_server_event(const ChatServerEvent& e) {
             }
             auto speech = color == 0x101 ? make_chat_speech(spawn, ChatEvent::Kind::Tell) : ChatEvent::Speech{};
             if (color == 0x134 && me) speech = make_chat_speech(world_.player(), ChatEvent::Kind::Tell, text);
+            // UCS sends both short.Name and SOE.EQ.short.Name. A namesake on another world must
+            // not inherit a local friend's or raid member's permissions.
+            std::string_view identity = e.sender;
+            if (identity.starts_with("SOE.EQ.")) identity.remove_prefix(7);
+            const auto separator = identity.rfind('.');
+            speech.incoming = !me && !sender.empty() && (presentation.channel == 7 || presentation.channel_number > 0) &&
+                              (separator == std::string_view::npos ||
+                               iequals(identity.substr(0, separator), chat_server_->server_short_name()));
             chat(ChatEvent::Kind::Other, std::move(line), 0, color, {}, std::nullopt, true, false, 0,
                  std::move(presentation), std::move(speech));
         }

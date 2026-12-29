@@ -54,9 +54,7 @@ if(APPLE)
     set(metal_default ON)
   endif()
   option(HAILSTONE_RENDER_METAL "Build the native Metal scene renderer (macOS 14+)" ${metal_default})
-  if(HAILSTONE_RENDER_METAL)
-    enable_language(OBJCXX)
-  endif()
+  enable_language(OBJCXX) # AVSpeechSynthesizer also runs with the Vulkan renderer.
 endif()
 
 # The build's options and settings were NMSC_* up to 0.6. One still set (on the command line, or in an older build
@@ -882,6 +880,7 @@ add_library(hailstone_engine STATIC
   src/game/nameplate_style.cpp
   src/game/qol_options.cpp
   src/game/accessibility.cpp
+  src/game/chat_speech.cpp
   src/game/option_commands.cpp
   src/game/output_file.cpp
   src/ui/lua/lua_host.cpp
@@ -943,6 +942,7 @@ add_library(hailstone_engine STATIC
   src/app/lua_ui_chat_bubbles.cpp
   src/app/chat_tab_bar.cpp
   src/app/chat_bubble_feed.cpp
+  src/app/chat_speech_routing.cpp
   src/app/chat_bubble_renderer.cpp
   src/app/chat_tabs_command.cpp
   src/app/lua_ui_spellbook.cpp
@@ -1024,6 +1024,7 @@ add_library(hailstone_engine STATIC
   src/app/switch_particles.cpp
   src/audio/codec_impl.cpp
   src/platform/audio_device.cpp
+  src/platform/chat_speech.cpp
 )
 # Third-party single-header implementations: their own warnings are not ours.
 if(MSVC)
@@ -1160,9 +1161,12 @@ set_property(SOURCE src/app/updater.cpp APPEND PROPERTY COMPILE_DEFINITIONS
              HAILSTONE_PROJECT_PAGE="${HAILSTONE_PROJECT_PAGE}")
 target_link_libraries(hailstone_engine PUBLIC SDL3::SDL3 Vulkan::Headers volk::volk_headers GPUOpen::VulkanMemoryAllocator glm::glm ZLIB::ZLIB)
 if(WIN32)
-  target_link_libraries(hailstone_engine PUBLIC ws2_32 advapi32 dbghelp winhttp ole32 shell32)
+  target_link_libraries(hailstone_engine PUBLIC ws2_32 advapi32 dbghelp winhttp ole32 sapi shell32)
 elseif(APPLE)
-  target_link_libraries(hailstone_engine PUBLIC "-framework Security" "-framework CoreFoundation")
+  set_source_files_properties(src/platform/chat_speech.cpp PROPERTIES LANGUAGE OBJCXX COMPILE_OPTIONS "-fobjc-arc")
+  set_target_properties(hailstone_engine PROPERTIES OBJCXX_STANDARD 20 OBJCXX_STANDARD_REQUIRED ON OBJCXX_EXTENSIONS OFF)
+  target_link_libraries(hailstone_engine PUBLIC "-framework Security" "-framework CoreFoundation"
+                                               "-framework AVFoundation" "-framework Foundation")
 else()
   target_link_libraries(hailstone_engine PUBLIC ${CMAKE_DL_LIBS}) # libsecret, opened when first used (platform/credentials.h)
 endif()
@@ -2236,6 +2240,9 @@ if(HAILSTONE_BUILD_TESTS)
     tests/qol_policy_test.cpp
     tests/map_pick_test.cpp
     tests/accessibility_test.cpp
+    tests/chat_speech_test.cpp
+    tests/chat_speech_platform_test.cpp
+    tests/chat_speech_routing_test.cpp
     tests/nameplate_canvas_api_test.cpp
     tests/lua_nameplate_lifetime_test.cpp
     tests/nameplate_canvas_painter_test.cpp

@@ -2917,7 +2917,9 @@ int ComboInfo(lua_State* L) {
 // client does not have
 int Option(lua_State* L) {
     auto& m = Impl::of(L);
-    std::optional<int> v = m.host.find_option ? m.host.find_option(luaL_checkstring(L, 1)) : std::nullopt;
+    const std::string_view name = luaL_checkstring(L, 1);
+    const bool allowed = !name.starts_with("speech_") || (m.host.trusted_ui && ui::lua::pack_code(L));
+    std::optional<int> v = allowed && m.host.find_option ? m.host.find_option(name) : std::nullopt;
     if (v) lua_pushinteger(L, *v);
     else lua_pushnil(L);
     return 1;
@@ -3018,9 +3020,32 @@ int SetOption(lua_State* L) {
     auto& m = Impl::of(L);
     if (!m.host.set_option) return 0;
     const std::string_view name = luaL_checkstring(L, 1);
-    // Only Hailstone's own UI may change the output that a recording or stream can see.
-    if (name.starts_with("streamer_") && (!m.host.trusted_ui || !ui::lua::pack_code(L))) return 0;
+    // A script must not turn on reading private tells aloud or change what a recording can see.
+    if ((name.starts_with("streamer_") || name.starts_with("speech_")) &&
+        (!m.host.trusted_ui || !ui::lua::pack_code(L))) return 0;
     m.host.set_option(name, held_int(luaL_checkinteger(L, 2)));
+    return 0;
+}
+
+// value = hs.SpeechText(key)   -- speech filter text in the built-in display UI, nil if unavailable
+int SpeechText(lua_State* L) {
+    auto& host = Impl::of(L).host;
+    const char* key = luaL_checkstring(L, 1);
+    const auto text = host.speech_text && host.trusted_ui && ui::lua::pack_code(L)
+                        ? host.speech_text(key) : std::nullopt;
+    if (text) lua_pushlstring(L, text->data(), text->size());
+    else lua_pushnil(L);
+    return 1;
+}
+
+// hs.SetSpeechText(key, value)   -- edit a speech filter or save a named preset in the built-in display UI
+int SetSpeechText(lua_State* L) {
+    auto& host = Impl::of(L).host;
+    if (!host.set_speech_text || !host.trusted_ui || !ui::lua::pack_code(L)) return 0;
+    const char* key = luaL_checkstring(L, 1);
+    std::size_t size = 0;
+    const char* value = luaL_checklstring(L, 2, &size);
+    host.set_speech_text(key, {value, size});
     return 0;
 }
 
@@ -3036,9 +3061,10 @@ int PlaySoundTest(lua_State* L) {
 // choices = hs.OptionChoices(name)   -- the choices the client lists for an option ("resolution"), else empty
 int OptionChoices(lua_State* L) {
     auto& m = Impl::of(L);
-    const char* name = luaL_checkstring(L, 1);
+    const std::string_view name = luaL_checkstring(L, 1);
+    const bool allowed = !name.starts_with("speech_") || (m.host.trusted_ui && ui::lua::pack_code(L));
     std::vector<std::string> choices;
-    if (m.host.option_choices) choices = m.host.option_choices(name);
+    if (allowed && m.host.option_choices) choices = m.host.option_choices(name);
     lua_createtable(L, static_cast<int>(choices.size()), 0);
     for (std::size_t i = 0; i < choices.size(); ++i) {
         lua_pushstring(L, choices[i].c_str());
@@ -4296,7 +4322,7 @@ std::optional<ui::lua::paint::Classes> hs_read_classes(std::string_view binding)
         "HasSlot", "CanReuseItemRecord", "Item", "SlotItem", "BagSlotItem", "BagInfo", "InventorySpace",
         // UiAnimation reads a named first frame, including the static race portraits in Friends.
         "ItemsRevision", "ItemIcon", "UiTexture", "UiImage", "UiAnimation", "UiInterfaceImage", "UiInterfaceImageByHash",
-        "SpellIcon", "Option", "OptionChoices", "UiIni", "ClassColor", "TasksRevision", "HotBarSettingsRevision",
+        "SpellIcon", "Option", "OptionChoices", "SpeechText", "UiIni", "ClassColor", "TasksRevision", "HotBarSettingsRevision",
         "LayoutProfilesGeneration", "Achievement", "Achievements", "ItemExpTransfer", "PluginConsent", "AddonPolicy",
         "AchievementTracked",
         // The Sell marks (net/sell_items.h): changed only by an hs call that acts, or at the entry into the world.
@@ -4320,7 +4346,7 @@ std::optional<ui::lua::paint::Classes> hs_read_classes(std::string_view binding)
         "InGame", "UiReady", "GameState", "Name", "SlotName", "ClassName", "ClassNamesRevision", "Money",
         "AltCurrencies", "HasSlot", "CanReuseItemRecord", "Item", "SlotItem", "BagSlotItem", "BagInfo",
         "InventorySpace", "ItemsRevision", "ItemIcon", "UiTexture", "UiImage", "UiInterfaceImage",
-        "UiInterfaceImageByHash", "SpellIcon", "Option", "OptionChoices", "UiIni", "WindowShown", "ChildShown",
+        "UiInterfaceImageByHash", "SpellIcon", "Option", "OptionChoices", "SpeechText", "UiIni", "WindowShown", "ChildShown",
         "WindowTitle", "TabPage", "TasksRevision", "HotBarSettingsRevision", "LayoutProfilesGeneration",
         "Achievement", "ItemExpTransfer",
         // hs.Gauge marks the gauges worked out from the clock Volatile itself (Gauge).
@@ -4550,6 +4576,7 @@ void UiApi::register_functions(lua_State* L) {
         {"CursorAttachment", CursorAttachment}, {"StmlLink", StmlLink}, {"DebugTree", ReturnEmptyTable},
         {"SetSlider", SetSlider}, {"ComboInfo", ComboInfo}, {"ListHeaderClick", ListHeaderClick}, {"Option", Option}, {"SetOption", SetOption}, {"UiIni", UiIniGet}, {"SetUiIni", UiIniSet}, {"OptionChoices", OptionChoices},
         {"PlaySoundTest", PlaySoundTest},
+        {"SpeechText", SpeechText}, {"SetSpeechText", SetSpeechText},
         {"InterfaceList", InterfaceList}, {"InterfaceLoadBase", InterfaceLoadBase}, {"InterfaceLoadData", InterfaceLoadData}, {"InterfaceStatus", InterfaceStatus},
         {"ComboSelect", ComboSelect}, {"BagInfo", BagInfo}, {"SortItems", SortItems}, {"SellJunk", SellJunk}, {"Parcels", Parcels}, {"RetrieveParcel", RetrieveParcel}, {"ClaimAllParcels", ClaimAllParcels}, {"SendParcel", SendParcel}, {"SendParcelMoney", SendParcelMoney}, {"ItemJob", ItemJob}, {"StopItemJob", StopItemJob}, {"FindItems", FindItems},
         {"InventorySpace", InventorySpace}, {"PlaceClick", PlaceClick}, {"BagSlotItem", BagSlotItem}, {"BagSlotClick", BagSlotClick},
@@ -4579,7 +4606,7 @@ void UiApi::register_functions(lua_State* L) {
         "GemInfo", "HoldingButton", "SlotItem", "ListInfo", "ListRow", "ChildState", "WindowTitle", "ChildGauge",
         "ChildColor", "TabPage", "ItemPreview",
         "ChildTooltip", "DebugScreens", "ChildUnder", "VoiceChat", "ChildRect", "WindowClient", "CursorAttachment",
-        "DebugTree", "ComboInfo", "Option", "UiIni", "OptionChoices", "ClassColor", "PlaySoundTest", "BagInfo", "Parcels", "FindItems",
+        "DebugTree", "ComboInfo", "Option", "UiIni", "OptionChoices", "SpeechText", "ClassColor", "PlaySoundTest", "BagInfo", "Parcels", "FindItems",
         "InventorySpace", "BagSlotItem", "CascadeMenus", "CascadeOpen", "GameMenus", "ContextMenus", "ItemJob", "InterfaceList", "InterfaceLoadBase", "InterfaceLoadData", "InterfaceStatus",
         "LayoutProfilesCanUndo", "LayoutProfilesGeneration", "LayoutProfilesList", "LayoutProfilesPreview"};
     auto changes_lists = [](lua_State* L2) -> int {

@@ -2,6 +2,7 @@
 // frame settings (window mode, resolution, vertical sync, frame caps, field of view, UI scale).
 
 #include "app/client_app_internal.h"
+#include "app/chat_speech_routing.h"
 #include "ui/text_floor.h"
 #include <algorithm>
 #include <limits>
@@ -599,6 +600,11 @@ bool ClientApp::restart_client() {
 }
 
 std::vector<std::string> ClientApp::option_choices(std::string_view name) const {
+    if (name == "speech_voice") {
+        speech_output_.start();
+        return speech_output_.voices();
+    }
+    if (name.starts_with("speech_")) return chat_speech_.choices(name);
     std::vector<std::string> out;
     if (name == "box_attachable") return ui::box_attachable_names(box_launch_view_);
     if (name == "renderer")
@@ -685,6 +691,8 @@ int ClientApp::shared_cache_disk_mib() const {
 }
 
 std::optional<int> ClientApp::option_value(std::string_view o) const {
+    if (o == "speech_voice") return speech_output_.discovering() ? -2 : chat_speech_.voice_index(speech_output_.voices());
+    if (o.starts_with("speech_")) return chat_speech_.option(o);
     // Hailstone: the boxes this window can attach to now (their names the choices; set: attach to that one). A shown
     // box's group and raid windows are the box's, so they read and set it through the display's options.
     if (o == "box_attachable") {
@@ -896,7 +904,26 @@ std::optional<int> ClientApp::option_value(std::string_view o) const {
     return std::nullopt;
 }
 
+void ClientApp::save_chat_speech() {
+    chat_speech_.store(config_);
+    save_config_soon();
+}
+
+void ClientApp::speak_chat(std::string text) {
+    const int voice = chat_speech_.voice_index(speech_output_.voices());
+    speech_output_.speak(std::move(text), voice, chat_speech_.speed, chat_speech_.volume);
+}
+
 void ClientApp::set_option_value(std::string_view o, int v) {
+    if (o.starts_with("speech_")) {
+        if (o == "speech_test" || o == "speech_stop") {
+            speech_output_.stop();
+            if (o == "speech_test" && v) speak_chat("Chat text-to-speech is ready.");
+            return;
+        }
+        if (set_chat_speech_option(chat_speech_, speech_output_, o, v)) save_chat_speech();
+        return;
+    }
     if (o == "box_attachable") {
         // Attach to launch row v, when it can be attached to now (checked again here: a box's list may be a little
         // late), as the Box Set window's Attach: run at the next update_box_launch, never inside the call that asked.
@@ -1438,6 +1465,9 @@ void ClientApp::apply_settings() {
     apply_plate_font();
     accessibility_ = game::load_accessibility(config_);
     apply_accessibility();
+    speech_output_.stop();
+    chat_speech_.load(config_);
+    if (chat_speech_.enabled) speech_output_.start();
     actor_clip_plane_ = std::max(config_.get_int("display.actor_clip_plane", game::kDefaultActorClipPlane), 0);
     mouse_invert_y_ = config_.get_bool("mouse.invert_y", false);
     mouse_wheel_zoom_ = config_.get_bool("mouse.wheel_zoom", true);

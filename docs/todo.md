@@ -1021,7 +1021,8 @@ The lists below name only what is still missing (checked against the registered 
     of the minimum text size in both packs only).
   - [ ] The extended consider chat colours a server may send (user colours 390..396) keep the default con set until
     the chat colours load again after a Colour Vision change.
-  - [ ] Later: text-to-speech for chosen chat channels, behind a `platform/` interface.
+  - [x] Opt-in text-to-speech for chosen tells, raid instructions and chat channels, with sender and phrase
+    filters, saved presets and local voices behind `platform/chat_speech.h` (docs/dev-ui.md "Chat text-to-speech").
 
 - [x] Trace and fix the upstream gamepad all-pack smoke test's cursor-extent assertion with ImGui debug checks enabled (docs/unknowns.md "UI").
 
