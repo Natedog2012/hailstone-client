@@ -66,6 +66,8 @@ public:
     float reach() const { return selection_.reach(); }
     // Grow plants on the extra ground only while the land round the zone is drawn.
     virtual void set_distant(bool show);
+    // Extra helper threads while behind the loading screen (FloraSelection::set_loading).
+    virtual void set_loading(bool loading);
     // How thick the lawn is, near and far off: kMinGrassDensity .. kMaxGrassDensity (render::LawnDensity).
     virtual void set_density(LawnDensity density);
     LawnDensity density() const { return selection_.density(); }
@@ -167,7 +169,7 @@ private:
     VkPipeline pipeline_ = VK_NULL_HANDLE;
     VkPipeline lawn_pipeline_ = VK_NULL_HANDLE;     // without the camera's cut
     VkPipeline lawn_cut_pipeline_ = VK_NULL_HANDLE; // with it (lawn_needs_cut)
-    // The grown tiles and the frame's plants (its growth thread). Last: stopped and joined first as this goes.
+    // The grown tiles and the frame's plants (its growth threads). Last: stopped and joined first as this goes.
     FloraSelection selection_;
 };
 

@@ -105,7 +105,9 @@ std::optional<std::uint64_t> private_commit_memory() {
 }
 
 void lower_current_thread_priority() {
-#if defined(__linux__)
+#if defined(_WIN32)
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+#elif defined(__linux__)
     setpriority(PRIO_PROCESS, static_cast<id_t>(syscall(SYS_gettid)), 10);
 #endif
 }

@@ -1429,7 +1429,7 @@ The frame hands some loops to a worker pool (`core/worker_pool.h`): one fewer th
 inside a worker it runs inline. `core::parallel_for_nested` also splits from inside a worker (the particle loops use
 it).
 
-The client's own threads have names (`platform/thread_name.h`: `worker 1`, `flora growth`, `network`, `file writer`), which
+The client's own threads have names (`platform/thread_name.h`: `worker 1`, `flora growth`, `flora helper`, `network`, `file writer`), which
 a debugger, `top -H` and `perf` show. The main thread keeps the process's.
 
 #### Worker threads: characters and particles
@@ -2892,8 +2892,10 @@ Changing Horizon hills or lighting regrows just the tiles touching the land on t
 
 The zone keeps the ground triangles that may grow plants, binned by 128-unit tile (`assets::ZoneFloraGrower`). The
 renderer grows tiles as they come within reach, nearest first, on a background thread (`render::FloraGrowth`), and
-lets go of those well past it. A tile keeps its old plants while it grows again; one whose growing fails is logged
-once and not retried until the cover there changes or it leaves reach.
+lets go of those well past it. Behind the loading screen (while the zone settles) extra `flora helper` threads (half
+the hardware threads less one, at most three; none on a PC with three or fewer) take tiles from the same queue, and
+after it only the growth thread is left. A tile keeps its old plants while it grows again; one whose growing fails is
+logged once and not retried until the cover there changes or it leaves reach.
 
 Plants are seeded per piece, so a tile grows the same plants every time and memory scales with the reach, not the
 zone. Tiles grow in every direction so turning the camera can reveal them immediately. Before submitting a lawn
@@ -2930,7 +2932,7 @@ somewhere in the middle three fifths of its square (`kNightSwarmStray`), so swar
 hangs over the plant nearest that spot, within 8 units. So a swarm is always over grass, never over a path's frayed edge
 (`kNightSwarmCover`), and is in the same place at every visit. The shipped rules give a zone one kind or the other: wisps
 alone in the swamps, Kithicor, Nektulos, Luclin and the Plane of Growth, fireflies elsewhere. The swarms are placed as a tile grows,
-on the growth thread. A zone with flora of its own (an EQG zone) takes the two lines of its rules file, or
+on the tile's growing thread. A zone with flora of its own (an EQG zone) takes the two lines of its rules file, or
 `default.txt`'s, and nothing else from it; its tiles are placed as they first come near.
 
 **When** (`render::night_life_strength`). From a little after sunset to a little before sunrise, not in rain or a storm,

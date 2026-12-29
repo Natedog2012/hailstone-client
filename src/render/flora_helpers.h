@@ -1,0 +1,101 @@
+#pragma once
+
+// Extra threads that take jobs from a core::LatestJobs queue while a zone's flora grows behind the loading screen:
+// each calls `step` (LatestJobs::run_one) outside the lock until it has nothing left or its limit says stop. The
+// threads are made on the first limit above zero and then kept, asleep while the limit is 0: after the loading screen
+// only the queue's own thread grows tiles, as before.
+
+#include <algorithm>
+#include <condition_variable>
+#include <cstdint>
+#include <functional>
+#include <mutex>
+#include <thread>
+#include <vector>
+
+#include "platform/crash_log.h"
+#include "platform/process.h"
+#include "platform/thread_name.h"
+
+namespace hailstone::render {
+
+// How many extra threads may help grow flora: half the hardware threads less one, at most three. None on a PC with
+// three or fewer hardware threads, so the frame and the characters keep theirs.
+inline unsigned flora_helper_count(unsigned hardware) {
+    return hardware / 2 <= 1 ? 0 : std::min(hardware / 2 - 1, 3u);
+}
+
+class FloraHelpers {
+public:
+    explicit FloraHelpers(std::function<bool()> step) : step_(std::move(step)) {}
+    ~FloraHelpers() {
+        set_limit(0);
+        stop();
+    }
+    FloraHelpers(const FloraHelpers&) = delete;
+    FloraHelpers& operator=(const FloraHelpers&) = delete;
+
+    // Up to `n` helpers work beside the queue's own thread, from the next kick(); 0 lets each one stop after the job it
+    // has. Threads are made here the first time one is wanted.
+    void set_limit(unsigned n) {
+        {
+            std::lock_guard lock(mutex_);
+            limit_ = n;
+            while (threads_.size() < limit_)
+                threads_.emplace_back([this, index = static_cast<unsigned>(threads_.size())] { run(index); });
+            ++generation_;
+        }
+        wake_.notify_all();
+    }
+    // Tells the helpers there may be work to take; a kick while one is at work is not lost.
+    void kick() {
+        {
+            std::lock_guard lock(mutex_);
+            ++generation_;
+        }
+        wake_.notify_all();
+    }
+    // Ends the threads: one at work finishes its job first.
+    void stop() {
+        {
+            std::lock_guard lock(mutex_);
+            stop_ = true;
+            ++generation_;
+        }
+        wake_.notify_all();
+        for (auto& thread : threads_)
+            if (thread.joinable()) thread.join();
+        threads_.clear();
+    }
+
+private:
+    void run(unsigned index) {
+        platform::name_thread("flora helper");
+        platform::CrashStack crash_stack;
+        platform::lower_current_thread_priority();
+        std::unique_lock lock(mutex_);
+        std::uint64_t seen = 0; // this helper's own, under the mutex
+        for (;;) {
+            wake_.wait(lock, [this, index, &seen] { return stop_ || (index < limit_ && generation_ != seen); });
+            if (stop_) return;
+            seen = generation_;
+            for (;;) {
+                if (stop_ || index >= limit_) break;
+                lock.unlock();
+                const bool worked = step_();
+                lock.lock();
+                if (!worked) break;
+            }
+        }
+    }
+
+    std::function<bool()> step_;
+    std::mutex mutex_;
+    std::condition_variable wake_;
+    unsigned limit_ = 0;
+    std::uint64_t generation_ = 0; // bumped by set_limit and kick: a wake between a helper's checks is not lost
+    bool stop_ = false;
+    std::vector<std::thread> threads_;
+};
+
+} // namespace hailstone::render

@@ -614,6 +614,7 @@ void ClientApp::record_scene(const SceneFrame& input, render::FrameInfo& target,
                 update_flora_pushers(in_game);
                 flora_renderer_->set_pushers(flora_pushers_);
                 flora_renderer_->set_counting(perf_ui_.open());
+                flora_renderer_->set_loading(zone_settling());
                 // Hidden grass is skipped: the plants chosen now, beside the scene's other jobs, and tested in `snapshot`
                 // against all that is opaque. The depth must speak for every sample of a pixel.
                 flora_renderer_->set_hide_covered(vk_.depth_proves_every_sample());

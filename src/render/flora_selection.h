@@ -6,6 +6,7 @@
 // (render/portable_flora.h) draw the same instances with the same shaders.
 
 #include <array>
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <optional>
@@ -98,6 +99,8 @@ public:
     float reach() const { return reach_; }
     // Grow plants on the extra ground only while the land round the zone is drawn.
     void set_distant(bool show);
+    // Extra helper threads while behind the loading screen (render::FloraHelpers); back to one growth thread after.
+    void set_loading(bool loading);
     // How thick the lawn is, near and far off: kMinGrassDensity .. kMaxGrassDensity (render::LawnDensity).
     void set_density(LawnDensity density) { density_ = density; }
     LawnDensity density() const { return density_; }
@@ -202,6 +205,8 @@ private:
     float far_end_ = kFloraReach;
     LawnTuning tuning_;
     bool distant_ = false;
+    bool loading_ = false;
+    std::chrono::steady_clock::time_point loading_since_{};
     bool counting_ = false;
     std::vector<std::uint32_t> definition_slot_;
     std::vector<glm::vec4> pushers_;

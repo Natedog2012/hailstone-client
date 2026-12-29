@@ -7,6 +7,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <thread>
 #include <utility>
 
 #include "assets/texture.h"
@@ -112,6 +113,28 @@ void FloraSelection::set_distant(bool show) {
     distant_ = show;
     if (const auto& grower = zone_.flora.grower)
         growth_.regrow([&](std::uint32_t tile) { return grower->has_land(tile); });
+}
+
+void FloraSelection::set_loading(bool loading) {
+    if (loading_ == loading) return;
+    loading_ = loading;
+    growth_.set_helpers(loading ? flora_helper_count(std::thread::hardware_concurrency()) : 0);
+    if (loading) {
+        loading_since_ = std::chrono::steady_clock::now();
+        return;
+    }
+    if (!zone_.flora.grower) return;
+    const double seconds =
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - loading_since_).count();
+    std::size_t grown = 0, left = 0;
+    for (const auto& entry : near_tiles_) {
+        const std::uint32_t tile = entry.second;
+        const auto it = growth_.grown().find(tile);
+        if (it != growth_.grown().end() && !it->second.stale) ++grown;
+        else if (!growth_.failed(tile)) ++left;
+    }
+    log::info("flora: loading screen helpers off after {:.2f} s; {} of {} nearby tiles grown, {} still to grow", seconds,
+              grown, near_tiles_.size(), left);
 }
 
 void FloraSelection::grow_tiles(const glm::vec3& camera, float reach) {
