@@ -71,7 +71,10 @@ std::vector<std::uint32_t> FloraSelection::texture_slots(const assets::Zone& zon
     return slots;
 }
 
-FloraSelection::FloraSelection(const assets::Zone& zone) : zone_(zone) {}
+FloraSelection::FloraSelection(const assets::Zone& zone) : zone_(zone) {
+    const unsigned hardware = std::thread::hardware_concurrency();
+    growth_.set_thread_counts(flora_helper_count(hardware), flora_play_helper_count(hardware));
+}
 
 void FloraSelection::set_full_distance(float units) {
     const float full = std::isnan(units) ? kLawnFull : std::clamp(units, kLawnFull, kMaxLawnFull);
@@ -118,7 +121,7 @@ void FloraSelection::set_distant(bool show) {
 void FloraSelection::set_loading(bool loading) {
     if (loading_ == loading) return;
     loading_ = loading;
-    growth_.set_helpers(loading ? flora_helper_count(std::thread::hardware_concurrency()) : 0);
+    growth_.set_loading(loading);
     if (loading) {
         loading_since_ = std::chrono::steady_clock::now();
         return;

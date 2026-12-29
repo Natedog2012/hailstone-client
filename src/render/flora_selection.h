@@ -99,7 +99,7 @@ public:
     float reach() const { return reach_; }
     // Grow plants on the extra ground only while the land round the zone is drawn.
     void set_distant(bool show);
-    // Extra helper threads while behind the loading screen (render::FloraHelpers); back to one growth thread after.
+    // Helper threads behind the loading screen, and during play while a large backlog catches up (render::FloraHelpers).
     void set_loading(bool loading);
     // How thick the lawn is, near and far off: kMinGrassDensity .. kMaxGrassDensity (render::LawnDensity).
     void set_density(LawnDensity density) { density_ = density; }

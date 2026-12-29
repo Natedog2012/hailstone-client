@@ -1,12 +1,13 @@
 #pragma once
 
-// Extra threads that take jobs from a core::LatestJobs queue while a zone's flora grows behind the loading screen:
-// each calls `step` (LatestJobs::run_one) outside the lock until it has nothing left or its limit says stop. The
-// threads are made on the first limit above zero and then kept, asleep while the limit is 0: after the loading screen
-// only the queue's own thread grows tiles, as before.
+// Extra threads that take jobs from a core::LatestJobs queue while a zone's flora grows: each calls `step`
+// (LatestJobs::run_one) outside the lock until it has nothing left or its limit says stop. The threads are made on the
+// first limit above zero and then kept, asleep while the limit is 0. Behind the loading screen several help; during
+// play one helps only while a large backlog catches up (flora_catching_up), on PCs with 8 or more hardware threads.
 
 #include <algorithm>
 #include <condition_variable>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <mutex>
@@ -19,11 +20,21 @@
 
 namespace hailstone::render {
 
-// How many extra threads may help grow flora: half the hardware threads less one, at most three. None on a PC with
-// three or fewer hardware threads, so the frame and the characters keep theirs.
+// How many extra threads may help grow flora behind the loading screen: half the hardware threads less one, at most
+// three. None on a PC with three or fewer hardware threads, so the frame and the characters keep theirs.
 inline unsigned flora_helper_count(unsigned hardware) {
     return hardware / 2 <= 1 ? 0 : std::min(hardware / 2 - 1, 3u);
 }
+
+// How many extra threads may help grow flora during play while a backlog catches up: one, on a PC with 8 or more
+// hardware threads (four real cores). On fewer, nice does not keep it off the SMT sibling or another client.
+inline constexpr unsigned kFloraPlayHelpers = 1;
+inline unsigned flora_play_helper_count(unsigned hardware) { return hardware >= 8 ? kFloraPlayHelpers : 0; }
+// Whether play keeps its helper on, with hysteresis so it does not switch on and off at the threshold: a backlog is
+// the tiles in reach that are missing or stale and not failed (growing ones count too). 24 starts it (a full refill,
+// as after the loading screen or a teleport); it stays on while more than 8 remain (crossing one tile edge adds at
+// most ~15 tiles, which from 8 stays under 24).
+inline bool flora_catching_up(bool was, std::size_t backlog) { return was ? backlog > 8 : backlog >= 24; }
 
 class FloraHelpers {
 public:

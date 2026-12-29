@@ -19,7 +19,10 @@
 #include "render/flora_growth.h"
 
 using hailstone::render::FloraGrowth;
+using hailstone::render::flora_catching_up;
 using hailstone::render::flora_helper_count;
+using hailstone::render::flora_play_helper_count;
+using hailstone::render::kFloraPlayHelpers;
 
 namespace {
 
@@ -244,6 +247,132 @@ TEST_CASE("flora growth: the helper count follows the hardware threads") {
     for (unsigned hardware : {4u, 5u}) CHECK(flora_helper_count(hardware) == 1);
     for (unsigned hardware : {6u, 7u}) CHECK(flora_helper_count(hardware) == 2);
     for (unsigned hardware : {8u, 10u, 64u}) CHECK(flora_helper_count(hardware) == 3);
+}
+
+TEST_CASE("flora growth: the play helper needs eight hardware threads and a backlog of 24, and stops below 9") {
+    CHECK(kFloraPlayHelpers == 1);
+    for (unsigned hardware : {4u, 7u}) CHECK(flora_play_helper_count(hardware) == 0);
+    for (unsigned hardware : {8u, 64u}) CHECK(flora_play_helper_count(hardware) == 1);
+    CHECK_FALSE(flora_catching_up(false, std::size_t{23}));
+    CHECK(flora_catching_up(false, std::size_t{24}));
+    CHECK(flora_catching_up(true, std::size_t{9}));
+    CHECK_FALSE(flora_catching_up(true, std::size_t{8}));
+}
+
+TEST_CASE("flora growth: during play the play helper engages at a backlog of 24 and not at 23") {
+    const auto twenty_three = [] {
+        Near near;
+        for (std::uint32_t t = 1; t <= 23; ++t) near.emplace_back(static_cast<float>(t), t);
+        return near;
+    };
+    {
+        Gate gate;
+        Growth growth(3);
+        ReleaseOnExit open_gate{gate};
+        growth.set_thread_counts(0, 1);
+        int made = 0;
+        const auto make = [&](std::uint32_t t) -> Growth::Job {
+            ++made;
+            return [&gate, t] {
+                gate.pass();
+                return Tile{static_cast<int>(t)};
+            };
+        };
+        growth.update(twenty_three(), kAll, make);
+        CHECK(growth.growing_count() == 3);
+        CHECK(made == 3);
+        CHECK_FALSE(gate.wait_entered(2, std::chrono::milliseconds(200))); // the growth thread alone
+    }
+    {
+        Gate gate;
+        Growth growth(3);
+        ReleaseOnExit open_gate{gate};
+        growth.set_thread_counts(0, 1);
+        int made = 0;
+        const auto make = [&](std::uint32_t t) -> Growth::Job {
+            ++made;
+            return [&gate, t] {
+                gate.pass();
+                return Tile{static_cast<int>(t)};
+            };
+        };
+        Near near = twenty_three();
+        near.emplace_back(24.0f, 24u);
+        growth.update(near, kAll, make);
+        CHECK(growth.growing_count() == 4);
+        CHECK(made == 4);
+        REQUIRE(gate.wait_entered(2, std::chrono::seconds(5))); // the growth thread and the play helper
+    }
+}
+
+TEST_CASE("flora growth: a play helper keeps going above a backlog of 8 and stops at 8") {
+    Gate first, later;
+    Growth growth(3);
+    ReleaseOnExit open_first{first};
+    ReleaseOnExit open_later{later};
+    growth.set_thread_counts(0, 1);
+    std::atomic<int> phase{1};
+    int made = 0;
+    const auto make = [&](std::uint32_t t) -> Growth::Job {
+        ++made;
+        return [&, t] {
+            if (phase.load() == 1) first.pass();
+            if (phase.load() == 4) later.pass();
+            return Tile{static_cast<int>(t)};
+        };
+    };
+    Near near24;
+    for (std::uint32_t t = 1; t <= 24; ++t) near24.emplace_back(static_cast<float>(t), t);
+    growth.update(near24, kAll, make); // backlog 24: catching up
+    CHECK(growth.growing_count() == 4);
+    CHECK(made == 4);
+    REQUIRE(first.wait_entered(2, std::chrono::seconds(5)));
+    phase = 2;
+    first.release();
+    growth.wait_idle();
+    // Backlog 9 (the nine missing tiles 10..18): still catching up, so four in the queue.
+    phase = 3;
+    growth.update(near_of({1, 2, 3, 4, 10, 11, 12, 13, 14, 15, 16, 17, 18}), kAll, make);
+    CHECK(growth.growing_count() == 4);
+    CHECK(made == 8);
+    growth.wait_idle();
+    // Backlog 8 (tiles 20..27): play's helper stops, three in the queue; nothing more while three are queued.
+    phase = 4;
+    const Near near_four = near_of({1, 2, 3, 4, 10, 11, 12, 13, 20, 21, 22, 23, 24, 25, 26, 27});
+    growth.update(near_four, kAll, make);
+    CHECK(growth.growing_count() == 3);
+    CHECK(made == 11);
+    CHECK_FALSE(later.wait_entered(2, std::chrono::milliseconds(200))); // the play helper stopped: one worker
+    growth.update(near_four, kAll, make);
+    CHECK(growth.growing_count() == 3);
+    CHECK(made == 11);
+    phase = 5;
+    later.release();
+    growth.wait_idle();
+    growth.update(near_four, kAll, make); // three grown, five missing: the next three queue
+    CHECK(growth.growing_count() == 3);
+    CHECK(made == 14);
+}
+
+TEST_CASE("flora growth: with play 0 the queue stays at three however large the backlog") {
+    Gate gate;
+    Growth growth(3);
+    ReleaseOnExit open_gate{gate};
+    growth.set_thread_counts(0, 0);
+    int made = 0;
+    const auto make = [&](std::uint32_t t) -> Growth::Job {
+        ++made;
+        return [&gate, t] {
+            gate.pass();
+            return Tile{static_cast<int>(t)};
+        };
+    };
+    Near near;
+    for (std::uint32_t t = 1; t <= 24; ++t) near.emplace_back(static_cast<float>(t), t);
+    growth.update(near, kAll, make);
+    CHECK(growth.growing_count() == 3);
+    CHECK(made == 3);
+    CHECK_FALSE(gate.wait_entered(2, std::chrono::milliseconds(200)));
 }
 
 TEST_CASE("flora growth: helpers queue more tiles at once, and set_helpers(0) keeps the queue as it was") {
