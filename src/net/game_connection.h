@@ -1205,6 +1205,11 @@ public:
     void spell_book_swap_click(int book_slot);
     // CSpellBookWnd +0x230 SelectedBookIndex: the book slot picked up to move, -1 none (cleared when the book opens).
     int spell_book_swap_slot() const { return book_swap_slot_; }
+    // Delete a book slot's spell (CSpellBookWnd::WndNotification VK_DELETE @0x75d5d0): only a Deletable spell
+    // sitting or still, with no scribe, memorization of it or spell set under way; sends OP_DeleteSpell {slot, 0}
+    // and true. False and nothing sent when refused (a wrong slot or spell, a spell that cannot be deleted or a busy
+    // book says so in chat). The book changes on the server's answer.
+    bool delete_spell(int book_slot, std::uint32_t spell_id);
     // The controlled spawn's SpeedRun (+0x7c) this frame (AboutToShow refuses above 0).
     void set_speed_run(float speed_run) { speed_run_ = speed_run; }
     // The hover respawn window (Character:RespawnFromHover), if the server sent one. CRespawnWnd's Select

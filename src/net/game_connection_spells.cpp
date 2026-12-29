@@ -1801,8 +1801,17 @@ void GameConnection::handle_spell(Op op, const AppPacket& p) {
                                        static_cast<std::uint32_t>(n->effect), n->spawn_id, n->spawn_id});
         break;
     case Op::DeleteSpell:
-        if (auto d = decode_delete_spell(p); d && d->success && d->book_slot >= 0 && d->book_slot < game::kSpellBookSize)
-            spells_.book[static_cast<std::size_t>(d->book_slot)] = game::kNoSpell;
+        // The server's answer to OP_DeleteSpell (and its own /unscribe): success 1 and a book slot clears the slot
+        // (4028, dropping the pick); any other answer says 4029 and changes nothing.
+        if (auto d = decode_delete_spell(p)) {
+            if (d->success == 1 && d->book_slot >= 0 && d->book_slot < game::kSpellBookSize) {
+                spells_.book[static_cast<std::size_t>(d->book_slot)] = game::kNoSpell;
+                system(4028, {}, 15);
+                book_swap_slot_ = -1;
+            } else {
+                system(4029, {}, 15);
+            }
+        }
         break;
     case Op::SwapSpell:
         // Handle_OP_SwapSpell @0x75d380: both slots non-negative (and in the book), 1388, the two entries swapped,

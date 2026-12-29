@@ -10,7 +10,7 @@ does not bypass a function's own caller, screen or server-state checks.
 `API.version`, `API.Supports(module[, member])` and `API.Describe([module[, member]])`
 provide contract version and structural discovery. They confer no permissions.
 
-Coverage: **442/442 method implementation links**, **442/442 adjacent binding comment excerpts**, and **6/6 constant implementation links**. Excerpts below are verbatim binding comments; they preserve any documented signatures and results, and do not invent omitted arguments or results. **See binding** marks an author documentation gap.
+Coverage: **443/443 method implementation links**, **443/443 adjacent binding comment excerpts**, and **6/6 constant implementation links**. Excerpts below are verbatim binding comments; they preserve any documented signatures and results, and do not invent omitted arguments or results. **See binding** marks an author documentation gap.
 
 Unresolved method implementations: none.
 Unresolved constant implementations: none.
@@ -576,6 +576,7 @@ called it, by priority and registration order.
 | --- | --- | --- | --- | --- |
 | `API.spells.Book` | `hs.SpellBook() returns an array of scribed spell records with zero-based slot and optional zero-based gem.` | `hs.SpellBook` · [source](../src/app/lua_ui_spellbook.cpp) | none (outer gate) | closed |
 | `API.spells.BookClick` | `hs.SpellBookClick(slot) returns true if the click on a zero-based slot requested scribing or picked up a spell.` | `hs.SpellBookClick` · [source](../src/app/lua_ui_spellbook.cpp) | actions | closed |
+| `API.spells.BookDelete` | `hs.SpellBookDelete(slot, spellId) asks the server to delete that spell from the zero-based book slot and returns`<br>`true when the request was sent. False when nothing was sent: disconnected, a shown box's character (h.box_call),`<br>`or delete_spell refused it. A spell on the cursor from that slot is let go when the request is sent.` | `hs.SpellBookDelete` · [source](../src/app/lua_ui_spellbook.cpp) | actions | closed |
 | `API.spells.BookMemorize` | `hs.SpellBookMemorize(slot, gem) requests memorization from the book. Both indices start at zero. Returns nothing.` | `hs.SpellBookMemorize` · [source](../src/app/lua_ui_spellbook.cpp) | actions | closed |
 | `API.spells.BookState` | `hs.SpellBookState() returns a table with book, posture, memorization and cursor state and a one-based gems array.`<br>`It returns an empty table while disconnected.` | `hs.SpellBookState` · [source](../src/app/lua_ui_spellbook.cpp) | none (outer gate) | closed |
 | `API.spells.BookSwap` | `hs.SpellBookSwap(slot) clicks a zero-based book slot for a swap and returns nothing.` | `hs.SpellBookSwap` · [source](../src/app/lua_ui_spellbook.cpp) | actions | closed |
