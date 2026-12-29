@@ -410,6 +410,7 @@ Find Items tile, the inventory's Advanced button): everything worn, carried, ban
 **Spell gems and the spell book**: A on a spell takes it (sitting or mounted), then A on a gem memorizes it there.
 X on a gem forgets its spell; X on a spell picks it up to move in the book (the stock right click,
 `hs.UI.spells.BookSwap`), X on another slot (an empty one too) swaps the two, and X on the same one puts it back.
+R3 on a spell (on the pages and in Find) deletes it after a question (Cancel is focused).
 Y on a spell or a gem opens its Spell Info (`hs.UI.spells.Show`). A on a memorized gem casts it. LB on a memorized
 gem puts it on a hot button or a cross hotbar slot through the slot picker (the gem's hotbutton, as dragging it onto a
 bar does: it casts whatever spell the gem holds then); elsewhere LB / RB turn the pages. RT opens the spell sets

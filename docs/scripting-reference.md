@@ -1699,11 +1699,12 @@ achievement and reward-selection APIs.
 
 | Function | Args → returns | What | Cap |
 |---|---|---|---|
-| SpellBook | () → {{slot, id, name, icon, level, mana, endurance, castTime, recastTime, recoveryTime, range, aeRange, duration, beneficial, targetType, skill, skillName, category, categoryName, subcategory, subcategoryName, resist, gem}} | Every scribed spell | — |
+| SpellBook | () → {{slot, id, name, icon, level, mana, endurance, castTime, recastTime, recoveryTime, range, aeRange, duration, beneficial, targetType, skill, skillName, category, categoryName, subcategory, subcategoryName, resist, deletable, gem}} | Every scribed spell | — |
 | SpellBookState | () → {open, sitting, sittingOrMounted, gems, usableGems, memorizing={gem,spell}, settingSet, scribing, cursorSpell, holdingScroll, swapSlot} | Book state. `sittingOrMounted` reports whether the posture permits memorizing or scribing. | — |
 | SpellIcon | (icon) → tex,u0,v0,u1,v1 \| nil | Spell icon cell | — |
 | SpellBookClick | (slot) → ok | Stock book click: scribe, or spell to cursor | actions |
-| SpellBookSwap | (slot) → — | Quick right click: pick up or swap book slots | actions |
+| SpellBookSwap | (slot) → — | Quick right click: pick up or swap book slots; nothing is sent while a swap or delete is unanswered (the pick stays) | actions |
+| SpellBookDelete | (slot, spellId) → ok | Ask the server to delete that spell from the book slot; false when nothing was sent (refused, including while a swap or delete is unanswered, or not sent) | actions |
 | SpellBookMemorize | (slot, gem) → — | Memorize into an empty gem (0-based) | actions |
 | ShowSpell | (id [, temporary]) → — | Open the spell display window | commands |
 | SpellDetails | (id) → title, stml \| nil | Spell display text | — |

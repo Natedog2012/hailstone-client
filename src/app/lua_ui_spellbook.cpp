@@ -4,7 +4,7 @@
 //   book = hs.SpellBook()        -- every scribed spell: { slot (0-based), id, name, icon, level, mana, endurance,
 //                                   castTime, recastTime, recoveryTime, range, aeRange, duration, beneficial,
 //                                   targetType, skill, skillName, category, categoryName, subcategory,
-//                                   subcategoryName, resist, gem (0-based, when memorized) }
+//                                   subcategoryName, resist, deletable, gem (0-based, when memorized) }
 //   state = hs.SpellBookState()  -- { open, sitting, sittingOrMounted, gems = { id or -1 x12 }, usableGems,
 //                                   memorizing = { gem, spell } or nil, settingSet, scribing,
 //                                   cursorSpell (book slot or nil), holdingScroll,
@@ -14,7 +14,11 @@
 //                                   scroll on the cursor is scribed there, else the spell goes on the cursor for a gem
 //   hs.SpellBookSwap(slot)       -- the stock book's quick right click on that book slot (Send_OP_SwapSpell): the first
 //                                   picks it up (state.swapSlot), the same slot again puts it back, another slot asks
-//                                   the server to swap the two (the book follows the server's echo)
+//                                   the server to swap the two (the book follows the server's echo); while a swap or
+//                                   delete is unanswered nothing is sent and the picked slot stays
+//   ok = hs.SpellBookDelete(slot, spellId) -- asks the server to delete that spell from the book slot; false when
+//                                   nothing was sent (disconnected, not that spell there, not deletable, busy (a swap
+//                                   or delete unanswered too), or a shown box)
 //   hs.SpellBookMemorize(slot, gem)  -- memorizes the slot's spell into gem (0-based), as the cursor and a gem click do
 //                                   (an empty gem only: StartSpellMemorization with bReplace 0)
 //   hs.ShowSpell(id [, temporary])   -- the spell's display window (CSpellDisplayManager::ShowSpell)
@@ -415,7 +419,7 @@ int SpellBook(lua_State* L) {
         if (id == game::kNoSpell || id == 0) continue;
         const game::SpellData* s = c.spell_table().get(id);
         if (!s) continue;
-        lua_createtable(L, 0, 24);
+        lua_createtable(L, 0, 25);
         set_int(L, "slot", slot);
         set_int(L, "id", id);
         set_str(L, "name", s->name);
@@ -442,6 +446,7 @@ int SpellBook(lua_State* L) {
             return s->subcategory > 0 ? strings.db_string(static_cast<std::uint32_t>(s->subcategory), 5) : std::string();
         });
         set_int(L, "resist", s->resist);
+        set_bool(L, "deletable", s->deletable);
         for (int g = 0; g < game::kSpellGems; ++g)
             if (st.gems[static_cast<std::size_t>(g)].spell == id) set_int(L, "gem", g);
         lua_rawseti(L, -2, ++n);
@@ -520,11 +525,29 @@ int SpellBookClick(lua_State* L) {
     return 1;
 }
 
-// hs.SpellBookSwap(slot) clicks a zero-based book slot for a swap and returns nothing.
+// hs.SpellBookSwap(slot) clicks a zero-based book slot for a swap and returns nothing. While a swap or delete is
+// unanswered, nothing is sent and the picked slot stays.
 int SpellBookSwap(lua_State* L) {
     auto& h = host(L);
     if (h.conn) h.conn->spell_book_swap_click(held_int(luaL_checkinteger(L, 1)));
     return 0;
+}
+
+// hs.SpellBookDelete(slot, spellId) asks the server to delete that spell from the zero-based book slot and returns
+// true when the request was sent. False when nothing was sent: disconnected, a shown box's character (h.box_call),
+// delete_spell refused it (including while a swap or delete is unanswered), or the request could not be sent. A
+// spell on the cursor from that slot is let go when the request is sent.
+int SpellBookDelete(lua_State* L) {
+    auto& h = host(L);
+    const int slot = held_int(luaL_checkinteger(L, 1));
+    const auto spell_id = static_cast<std::uint32_t>(luaL_checkinteger(L, 2));
+    bool ok = false;
+    if (h.conn && !h.box_call) {
+        ok = h.conn->delete_spell(slot, spell_id);
+        if (ok && h.cursor_spell && *h.cursor_spell == slot) h.cursor_spell.reset();
+    }
+    lua_pushboolean(L, ok);
+    return 1;
 }
 
 // hs.SpellBookMemorize(slot, gem) requests memorization from the book. Both indices start at zero. Returns nothing.
@@ -781,7 +804,7 @@ void register_spellbook_api(lua_State* L, UiHost& h) {
                                    {"CaptureClickCast", CaptureClickCast},
                                    {"SpellIcon", SpellIcon},       {"SpellBookClick", SpellBookClick},
                                    {"SpellBookMemorize", SpellBookMemorize}, {"ShowSpell", ShowSpell},
-                                   {"SpellBookSwap", SpellBookSwap},
+                                   {"SpellBookSwap", SpellBookSwap}, {"SpellBookDelete", SpellBookDelete},
                                    {"SpellDetails", SpellDetails}, {"DisplaySpellId", DisplaySpellId},
                                    {"SpellSlotLines", SpellSlotLines},
                                    {"DisplayItemData", DisplayItemData},

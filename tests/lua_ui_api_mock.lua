@@ -381,6 +381,7 @@ local descriptors = {
   {"BindClickCast", "spells", "BindClickCast", "function", 2, false},
   {"SpellBook", "spells", "Book", "function", 0, false},
   {"SpellBookClick", "spells", "BookClick", "function", 8, false},
+  {"SpellBookDelete", "spells", "BookDelete", "function", 8, false},
   {"SpellBookMemorize", "spells", "BookMemorize", "function", 8, false},
   {"SpellBookState", "spells", "BookState", "function", 0, false},
   {"SpellBookSwap", "spells", "BookSwap", "function", 8, false},
