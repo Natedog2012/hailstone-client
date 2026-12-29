@@ -698,6 +698,12 @@ and choose **Apply draft**. The switches and sample badges disappear when the pr
 **Standard Names** contains the regular nameplate visibility, highlighting, font and sizing controls. These settings
 apply immediately and use the character's existing preferences. Gamepad presents its nameplate controls in Options → Interface.
 
+Under **Standard Names → Idle fading**, choose **Use global** to follow **Options → Interface → Idle fading**,
+**Custom** for nameplate settings or **Off** to disable idle fading. Choose **Apply draft** to save.
+This works with **Enable custom nameplates** unchecked. **Design → Shared defaults → Visibility** edits the same
+setting for standard names, Classic, Classic + Health, the other custom layouts and Personal Resources.
+Each name fades independently. To keep names visible while you have a target, enable **Have a target**.
+
 **Show full names** applies immediately across custom presets and layouts and is saved per character. It lifts the
 character limit and widens the plate to fit the name and its guild or owner line. **Use short names** still selects
 which NPC caption appears. The scene viewport still clips world drawing at its edges. Gamepad exposes the same
@@ -832,6 +838,62 @@ Grid snapping (`lib/snap.lua`, `hud.snap`) is off by default. Find it in a frame
 A window's transparency is its own Opacity (right-click menu) times Options' Window Transparency (`[Main] GlobalAlpha`).
 
 With Fades ticked (`hud.fades.<window>`, off by default; the original's per-window Fades), it fades as CXWnd::OnProcessFrame does: to the Fade-to Transparency (`GlobalFadeToAlpha`) once the mouse has been away for the Fade Delay (`GlobalFadeDelay`), back while the mouse is over it, each over the Fade Duration (`GlobalFadeDuration`).
+
+In Modern, **Options → Interface** groups layout, menu size, inventory slot size and right-click behavior
+under one **Interface** heading. Turn on **Fade while idle** under **Idle fading** to set defaults for
+this character. The feature starts off. By default each element has its own timer.
+A new buff reveals its tray. Changing a hotbar page reveals only that bar.
+
+- **Hotbar Manager → Global settings → All hotbars** controls the numbered bars. Choose **Use UI global**
+  to follow Options, **Custom** for a separate set of defaults or **Off** to disable fading on bars that follow it.
+- Enable **Fade numbered bars together** there to share the timer across bars using those settings.
+  Hovering one bar or changing its page or assignments wakes all linked bars when that trigger is enabled.
+  They fade out together and keep their individual active opacity. Bars set to **Custom** or **Off** and
+  bars using the frame menu's **Fades** stay independent.
+- In **EQ → UI Managers**, each element starts on **Use global**. Numbered bars follow **All hotbars**.
+  Everything else follows Options, including the Spell Bar, Discipline Window and Actions.
+- The **Network Bar** and **minimap** also follow Options. Right-click the Network Bar or Alt+right-click
+  the minimap and open **Idle fading** for an override. **Window Fades** keeps the original hover-only
+  behavior from **Options → Interface → Windows**. **Use global** returns to the managed defaults.
+- Choose **Custom** to set an element's own fade or **Off** to restore its usual opacity immediately. Choose **Use global** again
+  to resume following the parent. Existing enabled manager fades open as **Custom**. A window that used
+  the frame menu's **Fades** keeps its hover behavior while inheriting. Untick **Fades** to follow the shared settings.
+
+In Options, **Idle opacity** shows a percentage (0% makes the element completely transparent).
+**Stay visible** and **Fade duration** show milliseconds. The defaults are 3000 ms before fading and
+500 ms for each transition. The limits are 30 seconds and 3 seconds respectively. Set the duration to 0 for an instant change.
+The frame keeps its mouse area at 0%, so you can still hover it. A bar hidden by a visibility rule stays hidden.
+
+Choose any combination of **Show on hover**, **Show on change**, **In combat**, **Have a target** and
+**Have a pet**. While any selected condition holds, the element stays visible. The countdown starts when the
+last condition ends or the element finishes fading in. Another change restarts the countdown.
+Holding a slider or scrollbar under the pointer counts as hovering. For fading, **In combat** means
+the server reports combat, melee auto attack is on, or ranged autofire (`/autofire`) is on. Combat-only
+visibility, hotbar paging and nameplate combat sizes still use the server flag alone.
+
+| Manager | Where to look | What triggers Show on change |
+| --- | --- | --- |
+| Buff & Song Bar | Design → Visibility → Idle fading, separately for each tray | An effect appears, disappears or is replaced in a visible slot. Timers, cure counters, remaining hits, sorting and blinking icons do not count. |
+| Hotbar | Visibility for each numbered bar | The effective page or a displayed assignment changes. Stack counts, cooldowns and their check marks do not count. |
+| Hotbar | Spell Bar → Customize → Fading, or Fading on Discipline Window and Actions | Memorized spells, discipline assignments or the active discipline, action buttons, tabs and social pages. |
+| Unit Frame | Design → Frame → Visibility for each built-in frame | Changes to units, displayed vitals, effects or casts. Attached casts fade with Player. A detached Cast has its own settings. |
+| Chat Window | Select a window in Filters | A new message or a tab switch reveals the window. **Ignore background tabs** restricts message triggers to the selected tab. Typing and selecting text keep the window visible. |
+| Nameplate | Standard Names → Idle fading or Design → Shared defaults → Visibility | Standard names respond to caption, guild or owner line, color and target changes. Custom plates and Personal Resources track health, resources, target, marks and casts. Movement and elapsed cast time do not count. |
+| Network Bar (F11) | Right-click → Idle fading | The connection enters or leaves **No reply**. Ordinary ping, packet loss, FPS, history and countdown updates do not count. |
+| Minimap | Alt+right-click → Idle fading | Moving, entering a zone, changing zoom or rotation mode, selecting a Find result or toggling Find marks. The countdown restarts with each step, so the minimap stays visible until you stop. Turning in place, other moving markers and the game clock do not count. |
+
+By default, messages in any tab reveal its chat window and restart **Stay visible**. To limit that to the
+selected tab, open **Chat Window Manager → Filters**, select the window name and check **Ignore background tabs**
+under **Idle fading**. The checkbox appears when **Show on change** is enabled in **Use global** or **Custom**.
+Background tabs still mark unread messages, and switching tabs still reveals the window.
+
+To let a window fade even while messages arrive in the selected tab, choose **Custom**, clear **Show on change**
+and leave **Show on hover** enabled. When you finish typing or release a text selection, the countdown resumes.
+
+For example, choose **Custom** and enable **Show on change** and **Show on hover** for the Buff Bar.
+Set **Stay visible** to 5000 ms and apply the draft. A newly gained buff brings the tray back for five
+seconds. If another buff wears off during that time, the five seconds start again. **Hide when empty**
+still hides the tray when the last effect is gone. Enable **In combat** to keep the tray visible throughout a fight.
 
 #### Close with Esc
 

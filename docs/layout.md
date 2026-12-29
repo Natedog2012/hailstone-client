@@ -522,6 +522,20 @@ modifier or leave the state to return to the latest manually selected page. A Sh
 key press only when that chord (Shift+1, say) is itself bound to the slot. Reducing the visible button count
 preserves the actions and keys of every slot.
 
+**Options → Interface → Idle fading** sets the character's managed HUD defaults (`hud.idleFade.*`).
+The Network Bar and minimap keep their overrides in `hud.idleFade.NetworkBarWindow` and
+`hud.idleFade.Minimap`. Like chat, each stores custom values by frame, such as `hud.fadeOpacity.Minimap`.
+Each chat window saves **Ignore background tabs** separately (`hud.fadeVisibleOnly.Chat1` for the first
+window, off by default), even when it inherits the global fade settings.
+
+In the Hotbar Manager, **Global settings → All hotbars** can override them for all numbered bars.
+**Fade numbered bars together** (`hud.hotbar.global.fadeTogether`, off by default) gives bars that
+follow those settings a shared fade timer.
+Each bar's **Visibility** page lets it follow those settings, use its own or opt out. Existing
+hover-only bars keep that behavior. In the same manager,
+**Spell Bar → Customize → Fading**, **Discipline Window → Fading** and **Actions → Fading** each have their
+own settings and inherit directly from Options. See [Transparency and fading](dev-ui.md#transparency-and-fading) for the triggers.
+
 **Discipline Window** and **Actions** have their own entries and live sample previews. Choose a per-window
 palette or inherit the Modern palette, adjust opacity and tile spacing and height, or lock its position.
 Discipline Window (formerly Combat Abilities) keeps all eight slots, with Auto and fixed grids. Its
@@ -1029,7 +1043,7 @@ files are in `servers/<profile>/characters/<world>/<name>/` (`core/character_fil
 | `GuildNotes.txt` | the guild window's personal notes ("%08X %s %s" lines) |
 | `recent_teammates.ini` | Recent Teammates keeps up to 40 group rosters and private notes for the players still in them. Each character has its own history on each server. |
 | `chat.ini` | chat filters and user colours |
-| `nameplates.txt` | Applied nameplate layout and named profiles. A fresh character has Classic configured with custom plates off. If this file is absent, Hailstone checks the character's Crest settings. |
+| `nameplates.txt` | Applied nameplate layout, shared idle fade override and named profiles. A fresh character has Classic configured with custom plates off. Idle fading also applies to standard names. If this file is absent, Hailstone checks the character's Crest settings. |
 | `options.ini` | the game options (Options window, /hidecorpses, /lootnodrop, /trackplayers, /log ...) |
 | `<name>_<character>_<server>.txt` | the chat log (/log; `eqlog` unless named), named as the original names it so log parsers read the player and the server from the name. `<server>` is the server's short name (`__ServerName`), from the world's OP_LogServer before a character is chosen, so a session writes one file; Hailstone uses the login's server name when the server sent none. Hailstone: written by a thread of its own, not the frame; a line after a quiet second goes out at once, the lines after it together a second later, so a parser reading the file is at most a second behind (the original writes and flushes each line). A plugin's or a script's own lines (`print`, `/echo`, `WriteChatf`) are not in it. Kept open while logging; `/log off` closes it once its lines are out |
 

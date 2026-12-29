@@ -60,7 +60,11 @@ Script and plugin callers cannot read or change the saved profiles.
 `hs.UI.chat.Windows([into])` lists visible chat windows in slot order: `slot` identifies the window, `tab` is the
 selected position in `tabs`, `title` the selected tab's label, `windowTitle` the window's title. A tab's `slot` stays
 with it as it moves; slots may be reused after closing. Tab arguments are the current one-based position in `tabs`.
-A per-frame caller can pass `into` to reuse the list and records; copy what must survive the next fill.
+`lastMessage` is the latest live message sequence received by any tab in that window.
+`lastVisibleMessage` tracks the latest message that arrived while its tab was selected.
+Both start at zero. Selecting a tab, unread flashes and formatting changes leave both values unchanged.
+A per-frame caller can pass `into` to reuse the list and records.
+Copy what must survive the next fill.
 
 | Method | Behavior |
 | --- | --- |
@@ -839,6 +843,9 @@ API 1.13 adds:
   shown state is the window's own and is not counted.
 - `hs.UI.hotbars.Paging(bar [, into])` and `hs.UI.hotbars.Context([into])` refill and return a plain `into` table
   when supplied, so a draw loop can reuse its records. Without the optional table, each call returns a fresh one.
+  In `Context`, `combat` is the server's combat flag. `autoAttack` and `autoFire` report the local melee
+  auto attack and ranged autofire toggles separately. Any of the three keeps a combat-triggered fade
+  visible. Combat paging and visibility rules use only `combat`.
 - `previousName`, the sixth argument of `hs.UI.buffs.Slot` (flat `hs.BuffSlot`): the name the slot returned last.
   While the name is unchanged, the call returns that same string, so a window that polls each frame makes no new
   one.

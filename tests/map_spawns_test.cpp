@@ -223,6 +223,19 @@ struct MarkerRig {
 
 } // namespace
 
+TEST_CASE("Minimap: window opacity scales native lines and spawn marks independently of the zone map") {
+    MarkerRig r(std::make_shared<ShowRat>(), false, true);
+    ImGui::GetStyle().Alpha = 0.5f;
+    const auto alpha = [&](const std::string& draw, ImU32 rgb) {
+        int peak = 0;
+        CHECK(marked_vertices(r.L, draw, rgb, nullptr, nullptr, nullptr, &peak) > 0);
+        return peak;
+    };
+    CHECK(alpha(kMapDraws[2], IM_COL32(0, 255, 0, 0)) == 115); // Map ink starts at 230.
+    CHECK(alpha(kMapDraws[2], kMark & ~IM_COL32_A_MASK) == 128);
+    CHECK(alpha(kMapDraws[1], kMark & ~IM_COL32_A_MASK) == 255);
+}
+
 TEST_CASE("Map breadcrumbs: one history while closed, fading in each view until the last dot expires") {
     MarkerRig r;
     r.clock.step = {};

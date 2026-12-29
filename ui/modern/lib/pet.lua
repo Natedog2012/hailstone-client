@@ -92,6 +92,7 @@ end
 
 local function read_target()
   local fraction, name, raw = API.character.Gauge(41)
+  target.stockFraction, target.stockName, target.raw = fraction, name, raw
   local hasTarget = raw ~= nil and raw >= 0
   target.fraction = hasTarget and fraction or nil
   if not hasTarget or name == "" then name = nil end
@@ -114,7 +115,7 @@ local function gather()
     mode = style and dashboard.hpMode() or vitals.Mode(HP_DISPLAY, "percent")
     main.hpText.text, main.hpText.right = nil, nil
     if main.present then main.hpText.text, main.hpText.right = vitals.Read(mode, 16, main.fraction) end
-    if style then read_target() end
+    read_target()
   end
   if not style and (not cfg or cfg.showPetCommands) then
     for i = 1, BUTTONS do
@@ -316,9 +317,15 @@ local function custom_size()
   return cfg.width, math.max(32, height + 2 * cfg.padding)
 end
 
+local HUD_OPTS
 -- (hud.Window asks for the size only while the window is drawn: the contents are read then)
 local function size()
   gather()
+  if HUD_OPTS.fadeValues then
+    UF.Watch(HUD_OPTS, main.present, main.name, main.fraction, target.name, target.fraction, nOthers)
+    for i = 1, nOthers do UF.Watch(HUD_OPTS, others[i].name, others[i].fraction) end
+    UF.WatchEffects(HUD_OPTS, buffs, nBuffs)
+  end
   local opts = drawn.opts
   if style then return dashboard.size(style, opts, nBuffs, nOthers) end
   showCommands = not cfg or cfg.showPetCommands
@@ -350,7 +357,7 @@ local function stock_body(x, y, w, s)
     C.pet, main.hpText.text and main.hpText or nil)
   if T.Hit(main.hit, x + pad, by, x + w - pad, by + hpHeight) then API.windows.ClickChild(WINDOW, main.child, "left") end
   by = by + hpHeight + 4 * s
-  local tf, tname, traw = API.character.Gauge(41)
+  local tf, tname, traw = target.stockFraction, target.stockName, target.raw
   local ttext = (traw ~= nil and traw ~= -1 and tname and tname ~= "") and tname or "No target"
   T.Text(x + pad, by, "\xC2\xBB " .. T.Fit(ttext, w * 0.55, T.font.tiny), C.muted, T.font.tiny)
   T.Bar("pet.target", x + w * 0.6, by + 4 * s, x + w - pad, by + 9 * s, s, (traw ~= -1) and tf or nil, C.hp)
@@ -462,7 +469,7 @@ local function body(x, y, w, h, s)
   else stock_body(x, y, w, s) end
 end
 
-local HUD_OPTS = {
+HUD_OPTS = {
   managed = MANAGED,
   size = size,
   menu = function()
@@ -480,8 +487,8 @@ local HUD_OPTS = {
 HUD_OPTS.showOverride = function(shown, layout)
   if not shown then return false end
   UF = UF or dofile("lib/unit_frames.lua")
-  cfg = UF.Get(MANAGED)
-  -- A dashboard takes nothing from the manager's design, its visibility included.
+  cfg = UF.HudConfig(HUD_OPTS)
+  -- A dashboard shares the window's idle fade but has its own design and visibility.
   local selected = petLayout.Current()
   style = selected ~= "Stock" and selected or nil
   if cfg and not style and not layout then

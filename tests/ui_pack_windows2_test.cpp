@@ -396,7 +396,7 @@ TEST_CASE("UI packs (modern): warmed hot bars and the manager keep Lua allocatio
     for (int bar = 2; bar <= 5; ++bar) s.api.show("HotButtonWnd" + std::to_string(bar), true);
 
     namespace sections = core::frame_sections;
-    auto measure = [&](const char* mode, bool moving_other_window = false) {
+    auto measure = [&](const char* mode, bool moving_other_window = false, bool paging = false) {
         CAPTURE(std::string_view(mode));
         constexpr int sample_frames = 60;
         s.frames(30);
@@ -405,15 +405,22 @@ TEST_CASE("UI packs (modern): warmed hot bars and the manager keep Lua allocatio
         for (int frame = 0; frame < sample_frames; ++frame) {
             if (moving_other_window)
                 REQUIRE(s.lua.set_setting("hud.pos.CompassWindow", frame % 2 ? "500,500" : "501,500"));
+            if (paging) actions.hot_buttons().set_page(0, frame % 2);
             s.frames(1);
         }
         const auto rows = sections::take_bytes();
-        sections::take();
+        const auto times = sections::take();
         REQUIRE(s.lua.load_status().errors.empty());
         REQUIRE(s.api.replaces("HotbarManagerWindow"));
         const auto allocation = [&](std::string_view name) {
             const auto row = std::ranges::find_if(rows, [&](const auto& value) { return value.first == name; });
             REQUIRE(row != rows.end());
+            if (std::getenv("HAILSTONE_HOTBAR_BENCH")) {
+                const auto time = std::ranges::find_if(times, [&](const auto& value) { return value.first == name; });
+                REQUIRE(time != times.end());
+                MESSAGE(std::string_view(mode), " ", name, " - ", static_cast<double>(row->second) / sample_frames, " B/frame, ",
+                        time->second / sample_frames, " ms/frame");
+            }
             return row->second;
         };
         CHECK(allocation("Lua window Hotbuttons") < 128 * sample_frames);
@@ -423,6 +430,14 @@ TEST_CASE("UI packs (modern): warmed hot bars and the manager keep Lua allocatio
     };
     measure("gameplay");
     measure("moving another HUD window", true);
+    REQUIRE(s.lua.set_setting("hud.hotbar.global.fadeMode", "Custom"));
+    REQUIRE(s.lua.set_setting("hud.hotbar.global.fadeDelay", "100"));
+    REQUIRE(s.lua.set_setting("hud.hotbar.global.fadeDuration", "100"));
+    measure("independent idle");
+    measure("independent paging", false, true);
+    REQUIRE(s.lua.set_setting("hud.hotbar.global.fadeTogether", "1"));
+    measure("linked idle");
+    measure("linked paging", false, true);
     s.api.show("HotbarManagerWindow", true);
     measure("editor");
     REQUIRE(luaL_dostring(s.lua.state(), "dofile('lib/hotbar_manager_state.lua').beginPlacement()") == LUA_OK);
@@ -3984,6 +3999,125 @@ TEST_CASE("UI packs (modern): the Options window's Window Transparency and a win
         CHECK(ImGui::FindWindowByName("UI errors") == nullptr);
     }
     ImGui::DestroyContext(ctx);
+}
+
+TEST_CASE("UI packs (modern): idle buff and song trays wake independently for effects, hover or game states") {
+    hailstone::test::ScratchDir scratch("idle_trays");
+    const auto dir = scratch.path();
+    fs::create_directories(dir / "game");
+    fs::copy(fs::path(__FILE__).parent_path().parent_path() / "ui" / "modern", dir / "modern", fs::copy_options::recursive);
+    std::unique_ptr<ImGuiContext, decltype(&ImGui::DestroyContext)> context(ImGui::CreateContext(), ImGui::DestroyContext);
+    auto& io = ImGui::GetIO();
+    io.IniFilename = nullptr;
+    io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+    io.MousePos = ImVec2(-1000, -1000);
+    Session s(dir, "modern");
+    s.lua.set_character_settings(dir / "modern.txt");
+    s.lua.set_entry_scripts({"buffs.lua", "songs.lua"});
+    s.api.show("BuffWindow", true);
+    s.api.show("ShortDurationBuffWindow", true);
+    s.frames(2);
+    const auto run = [&](const char* code) {
+        auto* L = s.lua.state();
+        const int rc = luaL_dostring(L, code);
+        INFO(std::string(rc == LUA_OK ? "" : lua_tostring(L, -1)));
+        REQUIRE(rc == LUA_OK);
+    };
+    run(R"lua(
+        local C = dofile("lib/buffconfig.lua")
+        local buffs, songs = table.unpack(C.Windows)
+        local bar = C.Default(buffs)
+        assert(bar.fadeMode == "Use global" and bar.fadeHover and bar.fadeChange)
+        assert(C.Restore(buffs, "fade=1;fadeOpacity=45;") and C.Restore(songs, "fade=0;"))
+        assert(C.Read(buffs).fadeMode == "Custom" and C.Read(buffs).fadeOpacity == 45)
+        assert(C.Read(songs).fadeMode == "Use global")
+        bar.background, bar.title, bar.sort = true, true, "hits"
+        bar.fadeMode, bar.fadeDuration, bar.fadeDelay, bar.fadeOpacity = "Custom", 100, 250, 0
+        bar.fadeCombat, bar.fadeTarget, bar.fadePet = true, true, true
+        assert(C.Write(buffs, bar))
+        bar.fadeHover, bar.fadeChange, bar.fadeCombat, bar.fadePet, bar.fadeTarget = false, false, false, false, false
+        assert(C.Write(songs, bar) and ui.FlushSettings())
+        assert(C.Read(buffs).fadeHover and not C.Read(songs).fadeChange)
+        ctx, effects, hits, ms = {}, {Buff0=11, Buff1=12}, 1, 31000
+        hs.HotBarContext = function() return ctx end
+        hs.BuffSlot = function(_, slot)
+            local spell = effects[slot]
+            if spell then
+                return spell, ms, 'Guard', true, 1, tostring(hits), 1, 1, 1, slot == 'Buff1' and '3' or tostring(hits)
+            end
+        end
+    )lua");
+    const char* buffs = "###modern.BuffWindow";
+    const char* songs = "###modern.ShortDurationBuffWindow";
+    s.frames(3);
+    REQUIRE(max_alpha(buffs) > 200);
+    REQUIRE(max_alpha(songs) > 200);
+    s.frames(16);
+    CHECK(max_alpha(buffs) > 0);
+    CHECK(max_alpha(buffs) < 230);
+    s.frames(10);
+    CHECK(max_alpha(buffs) == 0);
+    CHECK(max_alpha(songs) == 0);
+    run("hits, ms = 7, 25000"); // Reorders the effects, but neither has changed.
+    s.frames(10);
+    CHECK(max_alpha(buffs) == 0);
+    run("effects.Buff1 = 13");
+    s.frames(8);
+    CHECK(max_alpha(buffs) > 200);
+    CHECK(max_alpha(songs) == 0);
+    s.frames(24);
+    CHECK(max_alpha(buffs) == 0);
+    run("effects.Buff1 = nil");
+    s.frames(8);
+    CHECK(max_alpha(buffs) > 200);
+    s.frames(10);
+    run("effects.Buff1 = 12");
+    s.frames(10);
+    CHECK(max_alpha(buffs) > 200); // The second change restarted the hold.
+    s.frames(18);
+    CHECK(max_alpha(buffs) == 0);
+    const auto* tray = ImGui::FindWindowByName(buffs);
+    REQUIRE(tray);
+    io.MousePos = ImVec2(tray->Pos.x + 5, tray->Pos.y + 5);
+    s.frames(30);
+    CHECK(max_alpha(buffs) > 200);
+    io.MousePos = ImVec2(-1000, -1000);
+    s.frames(30);
+    CHECK(max_alpha(buffs) == 0);
+    for (const char* action : {"ctx.combat = true", "ctx.target = true", "ctx.combat = false",
+                               "ctx.pet = true", "ctx.target = false"}) {
+        run(action);
+        s.frames(30);
+        CHECK(max_alpha(buffs) > 200);
+        CHECK(max_alpha(songs) == 0);
+    }
+    run("ctx.pet = false");
+    s.frames(12);
+    CHECK(max_alpha(buffs) > 200);
+    s.frames(15);
+    CHECK(max_alpha(buffs) == 0);
+    run(R"lua(
+        local C = dofile("lib/buffconfig.lua")
+        local buffs, songs = table.unpack(C.Windows)
+        local bar = C.Read(buffs)
+        bar.fadeMode = "Use global"
+        assert(C.Write(buffs, bar))
+        bar.fadeMode = "Off"
+        assert(C.Write(songs, bar))
+        ui.SetSetting("hud.idleFade.fade", "1")
+        ui.SetSetting("hud.idleFade.fadeDelay", "100")
+        ui.SetSetting("hud.idleFade.fadeDuration", "0")
+        ui.SetSetting("hud.idleFade.fadeOpacity", "0")
+    )lua");
+    s.frames(40);
+    CHECK(max_alpha(buffs) == 0);
+    CHECK(max_alpha(songs) > 200);
+    run("effects.Buff0 = 14");
+    s.frames(2);
+    CHECK(max_alpha(buffs) > 200);
+    s.frames(10);
+    CHECK(max_alpha(buffs) == 0);
+    CHECK(s.lua.load_status().errors.empty());
 }
 
 TEST_CASE("UI packs (modern): a resizable dialog's Scale zooms the whole window") {

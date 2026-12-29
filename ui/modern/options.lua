@@ -16,6 +16,7 @@ local API = hs.UI
 local style = dofile("lib/style.lua")
 local T = dofile("lib/theme.lua")
 local snap = dofile("lib/snap.lua")
+local Fade = dofile("lib/idle_fade.lua")
 local esc = dofile("lib/escape.lua")
 local interfaceStatus = dofile("lib/interface_status.lua")
 local petLayout = dofile("lib/pet_layout.lua")
@@ -400,31 +401,6 @@ local function generalTab()
     check("offline_mode_confirm", "Confirm Offline Mode",
       "Toggle whether you want to receive a confirmation window before entering Offline Mode.")
   end)
-  section("Interface", function()
-    check("context_menus", "Allow Context Menus", "Right-clicking a window opens its menu.")
-    check("player_menu", "Player Right-Click Menu",
-      "Hailstone: right-clicking another player opens a menu (Send Tell, Invite to Group, Invite to Raid, Trade, Inspect) instead of inspecting them. Needs context menus allowed.")
-    check("right_click_consider", "Right-Click to Consider",
-      "Right-click an NPC to consider it, as the original client always does. Hailstone: turn it off to make the right click do nothing. NPCs with their own right-click interaction, such as merchants, keep that action.")
-    check("right_click_corpse_consider", "Right-Click Corpse Consider",
-      "Right-click a corpse you cannot loot, such as one out of range, to consider it and see its decay timer, as the original client always does. Hailstone: turn it off to make that right click do nothing.")
-    -- menus.lua's menus.scale (this pack's look: the size its context menus draw at; Ctrl+wheel over a menu too)
-    row("Menu Size", "The size of right-click menus and their text. Ctrl+mouse wheel over a menu changes it too.", function()
-      local v = math.floor((tonumber(ui.GetSetting("menus.scale")) or 1.25) * 100 + 0.5)
-      local nv, changed = ui.SliderInt("##menus.scale", v, 75, 200, v .. " %")
-      if changed then ui.SetSetting("menus.scale", string.format("%.2f", nv / 100)) end
-    end)
-    -- inventory.lua's inventory.slot_size (default 36 px; 32..64 px)
-    row("Inventory Slot Size", "The default size of worn and carried slots in the Inventory window (32 to 64 px). Resizing the window still scales the paper doll slots up to 64 px.", function()
-      local v = math.floor((tonumber(ui.GetSetting("inventory.slot_size")) or 36) + 0.5)
-      if v < 32 then v = 32 elseif v > 64 then v = 64 end
-      local nv, changed = ui.SliderInt("##inventory.slot_size", v, 32, 64, v .. " px")
-      if changed then ui.SetSetting("inventory.slot_size", tostring(nv)) end
-    end)
-    check("pet_window_popup", "Pet Window Auto-Popup", "The pet window opens when you get a pet.")
-    check("target_click_help", "Target Click Shows Help",
-      "Show help text when you left click on a target object or player.")
-  end)
   section("Movement and Clicking", function()
     check("allow_auto_duck", "Allow Auto-duck",
       "Toggle whether you will let the game make you duck to fit into small spaces.")
@@ -619,6 +595,34 @@ local function indicatorOptions()
   end
 end
 
+local function idleFadeOptions()
+  local values = Fade.global()
+  local function toggle(key, label, help)
+    row(label, help, function()
+      local v, changed = ui.Checkbox("##" .. Fade.keys[key], values[key])
+      if changed then ui.SetSetting(Fade.keys[key], v) end
+    end)
+  end
+  local function range(key, label, limit, format, help)
+    row(label, help, function()
+      local value = values[key]
+      local v, changed = ui.SliderInt("##" .. Fade.keys[key], value, 0, limit, string.format(format, value))
+      if changed then ui.SetSetting(Fade.keys[key], v) end
+    end)
+  end
+  toggle("fade", "Fade while idle", "Set the default for this character's HUD. Numbered hotbars can fade together in Hotbar Manager.")
+  note("Override these defaults in UI Managers or the frame menus for the Network Bar and minimap.")
+  if not values.fade then return end
+  range("fadeOpacity", "Idle opacity", 100, "%d %%", "At 0% a transparent window can still respond to hover.")
+  range("fadeDelay", "Stay visible", 30000, "%d ms", "How long to stay visible after the last trigger.")
+  range("fadeDuration", "Fade duration", 3000, "%d ms", "Time to fade in or out. Set to zero for an instant change.")
+  toggle("fadeHover", "Show on hover", "Keep the element visible while the pointer is over it.")
+  toggle("fadeChange", "Show on change", "Reveal the element when its contents change. Chat Window Manager can exclude background tabs. Timers and counters are ignored.")
+  toggle("fadeCombat", "In combat", "Stay visible during server combat or while melee auto attack or ranged autofire is on.")
+  toggle("fadeTarget", "Have a target", "Stay visible while you have a target.")
+  toggle("fadePet", "Have a pet", "Stay visible while you have a pet.")
+end
+
 local function displayTab()
   section("Window", function()
     combo("window_mode", "Display Mode", { "Windowed", "Borderless Fullscreen", "Fullscreen" },
@@ -705,6 +709,7 @@ local function displayTab()
     check("iso_marker", "Click Marker", "A ring on the ground where a click is taking you.")
     check("iso_hover", "Highlight Under Cursor", "A ring under the character, door or item the mouse is over.")
   end)
+  section("Idle fading", idleFadeOptions)
   section("Interface", function()
     row("Settings Profiles", "Save, copy or share settings. Review a code before importing it.", function()
       if ui.Button("Open Settings Profiles", -1, 0) then API.chat.Submit(1, "/settingsprofiles") end
@@ -808,6 +813,29 @@ local function displayTab()
       "Hailstone: hot buttons of the Actions window's skills show their timers, Melee Attack lights while auto attack is on, Sit while sitting.")
     check("offer_layout_copy", "Offer Layouts to New Characters",
       "Hailstone: a character's first time in the world opens Copy Layout, to start from another character's windows, hot buttons and settings.")
+    check("context_menus", "Allow Context Menus", "Right-clicking a window opens its menu.")
+    check("player_menu", "Player Right-Click Menu",
+      "Hailstone: right-clicking another player opens a menu (Send Tell, Invite to Group, Invite to Raid, Trade, Inspect) instead of inspecting them. Needs context menus allowed.")
+    check("right_click_consider", "Right-Click to Consider",
+      "Right-click an NPC to consider it, as the original client always does. Hailstone: turn it off to make the right click do nothing. NPCs with their own right-click interaction, such as merchants, keep that action.")
+    check("right_click_corpse_consider", "Right-Click Corpse Consider",
+      "Right-click a corpse you cannot loot, such as one out of range, to consider it and see its decay timer, as the original client always does. Hailstone: turn it off to make that right click do nothing.")
+    -- menus.lua's menus.scale (this pack's look: the size its context menus draw at; Ctrl+wheel over a menu too)
+    row("Menu Size", "The size of right-click menus and their text. Ctrl+mouse wheel over a menu changes it too.", function()
+      local v = math.floor((tonumber(ui.GetSetting("menus.scale")) or 1.25) * 100 + 0.5)
+      local nv, changed = ui.SliderInt("##menus.scale", v, 75, 200, v .. " %")
+      if changed then ui.SetSetting("menus.scale", string.format("%.2f", nv / 100)) end
+    end)
+    -- inventory.lua's inventory.slot_size (default 36 px; 32..64 px)
+    row("Inventory Slot Size", "The default size of worn and carried slots in the Inventory window (32 to 64 px). Resizing the window still scales the paper doll slots up to 64 px.", function()
+      local v = math.floor((tonumber(ui.GetSetting("inventory.slot_size")) or 36) + 0.5)
+      if v < 32 then v = 32 elseif v > 64 then v = 64 end
+      local nv, changed = ui.SliderInt("##inventory.slot_size", v, 32, 64, v .. " px")
+      if changed then ui.SetSetting("inventory.slot_size", tostring(nv)) end
+    end)
+    check("pet_window_popup", "Pet Window Auto-Popup", "The pet window opens when you get a pet.")
+    check("target_click_help", "Target Click Shows Help",
+      "Show help text when you left click on a target object or player.")
   end)
   section("Offscreen Group Indicators", indicatorOptions)
   -- Hailstone's accessibility options (game/accessibility.h; docs/dev-ui.md "Accessibility"), the player's own
@@ -2192,13 +2220,13 @@ end
 -- ---------------------------------------------------------------- window
 local WINDOW_SECTIONS = { Window = true, ["Frame Rates"] = true }
 local RENDER_SECTIONS = { Particles = true, Picture = true, ["Character Models and Lighting (restart)"] = true }
-local HUD_SECTIONS = { Interface = true, ["Offscreen Group Indicators"] = true, ["Target Ring"] = true, Windows = true }
+local HUD_SECTIONS = { Interface = true, ["Idle fading"] = true, ["Offscreen Group Indicators"] = true,
+  ["Target Ring"] = true, Windows = true }
 local CHARACTER_SECTIONS = { Character = true, Combat = true, Items = true, Purchases = true,
   ["Mercenaries and Offline Mode"] = true, ["Movement and Clicking"] = true }
 local SOCIAL_SECTIONS = { Social = true, Mail = true }
 local CAMERA_SECTIONS = { View = true, ["Isometric Camera"] = true }
 local ACCESS_SECTIONS = { Accessibility = true }
-local GENERAL_INTERFACE = { Interface = true }
 
 local function graphicsPage()
   rememberGraphicsStart()
@@ -2254,7 +2282,6 @@ local function interfacePage()
   drawLink(overlayLink)
   drawLink(mapLink)
   drawSections(displayTab, HUD_SECTIONS)
-  drawSections(generalTab, GENERAL_INTERFACE)
   if search ~= "" or ui.CollapsingHeader("Nameplate, spell and map conveniences") then qolTab() end
 end
 

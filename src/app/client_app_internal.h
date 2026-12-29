@@ -2606,6 +2606,7 @@ private:
     // first use.
     std::unique_ptr<NameplateLayer> plate_layer_; // draw_nameplates, made at its first use
     nameplates::Renderer native_nameplates_;
+    PersonalFade personal_fade_;
     std::weak_ptr<void> native_nameplate_registry_;
     game::NameplateCanvasOwner native_nameplate_owner_ = 0;
     ChatBubbleFeed chat_bubbles_;
@@ -2625,10 +2626,12 @@ private:
     // draw_nameplates' lists, kept for their capacity (and the plates' strings for theirs): the first plate_count_.
     struct PlateEntry {
         std::uint32_t id = 0;
+        std::uint64_t incarnation = 0;
         NameplateText plate;
         glm::vec3 head{0.0f};
         float distance = 0;
         std::uint64_t canvas_owner = 0;
+        std::size_t managed_candidate = game::kCanvasMaxCandidates;
     };
     std::vector<PlateEntry> plates_;
     std::size_t plate_count_ = 0;

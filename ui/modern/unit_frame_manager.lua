@@ -305,7 +305,20 @@ local function extraTab(row, element)
 end
 
 local fieldViews = setmetatable({}, { __mode = "k" })
+local legacyFades = {
+  Player = "hud.fades.PlayerWindow", Party = "hud.fades.GroupWindow", Target = "hud.fades.TargetWindow",
+  Pet = "hud.fades.PetInfoWindow", Cast = "hud.fades.CastingWindow", ["Extended Targets"] = "hud.fades.ExtendedTargetWnd",
+}
 local function field(row, resource, s)
+  if row.fadeOption and UF.DraftValue(E.frame, "fadeMode") ~= "Custom" then return end
+  if row.key == "fadeMode" then
+    ui.Separator()
+    if E.frame == "Cast" and UF.DraftValue("Cast", "dockMode") == "Attached" then
+      ui.TextWrapped("Attached casts fade with Player. These settings apply to the detached cast bar.")
+    end
+  elseif row.key == "fadeCombat" then
+    ui.TextDisabled("Keep visible while")
+  end
   local view = fieldViews[row]
   if not view or view.resource ~= resource then
     local key = resource and resource .. "." .. row.key or row.key
@@ -347,6 +360,9 @@ local function field(row, resource, s)
         value = string.format("#%02x%02x%02x", math.floor(r * 255 + 0.5), math.floor(g * 255 + 0.5), math.floor(b * 255 + 0.5)) .. val:sub(8)
       end
     end
+  end
+  if key == "fadeMode" and value == "Use global" then
+    ui.TextDisabled(ui.GetSetting(legacyFades[E.frame]) == "1" and "Using window Fades" or "Following UI global")
   end
   if value ~= val then
     local ok, reason = UF.EditDraft(E.frame, key, value)

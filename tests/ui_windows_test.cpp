@@ -1235,6 +1235,66 @@ constexpr const char* kTextRectHook = R"lua(
 
 } // namespace
 
+TEST_CASE("Minimap: idle fading follows movement, zone and map choices, ignoring heading and game time") {
+    RolePackRig r("modern", {"minimap.lua"});
+    auto& host = r.t.host;
+    host.zone_long_name = "Fixture";
+    host.feet_valid = true;
+    host.game_hour = 5.0f;
+    REQUIRE(r.lua->set_setting("hud.idleFade.fade", "1"));
+    REQUIRE(r.lua->set_setting("hud.idleFade.fadeDelay", "100"));
+    REQUIRE(r.lua->set_setting("hud.idleFade.fadeDuration", "0"));
+    REQUIRE(r.lua->set_setting("hud.idleFade.fadeOpacity", "25"));
+    REQUIRE(r.run(R"lua(
+        local draw = hs.DrawMinimap
+        hs.DrawMinimap = function(...)
+            minimapAlpha = ui.GetStyleAlpha()
+            return draw(...)
+        end
+        return true
+    )lua") == "true");
+    const auto check = [&](int frames, const char* expected) {
+        REQUIRE(r.run("minimapAlpha = nil; return true") == "true");
+        r.frames(frames);
+        CHECK(r.run(expected) == "true");
+    };
+    constexpr auto visible = "return minimapAlpha == 1";
+    constexpr auto idle = "return minimapAlpha == 0.25";
+    check(2, visible);
+    check(10, idle);
+    host.heading += 64.0f;
+    host.game_hour += 0.5f;
+    check(2, idle);
+    for (int axis : {0, 1}) { // Each step restarts the countdown, which runs once the player stops.
+        for (int step = 0; step < 10; ++step) {
+            host.feet[axis] += 1.0f;
+            check(2, visible);
+        }
+        check(10, idle);
+    }
+    ++host.zone_entry; // Re-entering even the same zone is a new view.
+    check(2, visible);
+    check(10, idle);
+    REQUIRE(r.lua->set_setting("minimap.range", "150"));
+    check(2, visible);
+    check(10, idle);
+    REQUIRE(r.lua->set_setting("minimap.rotate", "1"));
+    check(2, visible);
+    check(10, idle);
+    REQUIRE(r.lua->set_setting("hud.idleFade.Minimap", "Custom"));
+    REQUIRE(r.lua->set_setting("hud.fadeOpacity.Minimap", "50"));
+    REQUIRE(r.lua->set_setting("hud.fadeDuration.Minimap", "0"));
+    REQUIRE(r.lua->set_setting("hud.fadeDelay.Minimap", "0"));
+    REQUIRE(r.lua->set_setting("hud.fadeChange.Minimap", "0"));
+    ++host.zone_entry;
+    host.feet[0] += 10.0f;
+    check(2, "return minimapAlpha == 0.5");
+    REQUIRE(r.lua->set_setting("hud.idleFade.Minimap", "Off"));
+    check(2, visible);
+    REQUIRE(r.lua->set_setting("hud.minimap", "0"));
+    check(2, "return minimapAlpha == nil");
+}
+
 TEST_CASE("Group indicator pins: Modern stock and custom card pin clicks do not target the member") {
     RolePackRig r("modern", {"group.lua"});
     r.group("Leader");
@@ -1456,6 +1516,119 @@ TEST_CASE("Modern Group: clicking the pet bar targets the pet and clicking the o
     CHECK(conn.world().target_id == member.spawn_id);
     click_bar("group.hp1");
     CHECK(conn.world().target_id == member.spawn_id);
+}
+
+TEST_CASE("Unit Frame Manager: per-frame fades keep the stock look and follow Apply and Discard") {
+    RolePackRig r("modern", {"unit_frame_manager.lua"});
+    const auto settings = r.scratch.path() / "character.txt";
+    r.lua->set_character_settings(settings);
+    REQUIRE(r.run(R"lua(
+      local uf = dofile('lib/unit_frames.lua')
+      uf.Open('Party', 'Frame', 'Visibility')
+      for _, id in ipairs(uf.frames) do
+        local c = uf.DraftPreview(id)
+        assert(c.fadeMode == 'Use global' and c.fadeHover and c.fadeChange and c.fadeOpacity == 20)
+        assert(c.fadeDelay == 3000 and c.fadeDuration == 500)
+        assert(not c.fadeCombat and not c.fadeTarget and not c.fadePet)
+        assert(uf.EditDraft(id, 'fadeMode', 'Custom') and uf.IsStock(id, true))
+        assert(uf.Value(id, 'fadeMode') == 'Use global')
+      end
+      uf.DiscardDraft()
+      assert(uf.DraftChanges() == 0 and uf.DraftValue('Party', 'fadeMode') == 'Use global')
+      assert(uf.EditDraft('Party', 'fadeMode', 'Custom'))
+      assert(uf.EditDraft('Party', 'fadeHover', false))
+      assert(uf.EditDraft('Party', 'fadeCombat', true))
+      assert(uf.EditDraft('Party', 'fadeDelay', 4200))
+      assert(not uf.EditDraft('Party', 'fadeDelay', -1))
+      assert(not uf.EditDraft('Party', 'fadeOpacity', 101))
+      assert(uf.ApplyDraft())
+      local opts = { managed = 'Party' }
+      assert(not uf.HudConfig(opts) and opts.idleFade and opts.idleFade.fadeCombat)
+      assert(opts.idleFade.fadeDelay == 4200 and not opts.idleFade.fadeHover)
+      assert(uf.Value('Player', 'fadeMode') == 'Use global' and uf.IsStock('Party'))
+      return true
+    )lua") == "true");
+    r.frames(2);
+    ui::lua::LuaUi saved({}, r.scratch.path() / "pack.txt");
+    saved.set_character_settings(settings);
+    const auto layout = saved.setting("hud.unitFrames.v2");
+    CHECK(layout.find("fadeDelay=4200;") != std::string::npos);
+    CHECK(layout == r.lua->setting("hud.unitFrames.v2"));
+}
+
+TEST_CASE("Unit Frame Manager: saved fades override the live UI default until reset") {
+    RolePackRig r("modern", {"player.lua"});
+    REQUIRE(r.run(R"lua(
+      local uf = dofile('lib/unit_frames.lua')
+      assert(uf.Restore("2:Player;Hailstone Default;fade=true;fadeOpacity=35;|Party;Hailstone Default;fade=false;"))
+      local player, party = { managed = 'Player' }, { managed = 'Party' }
+      assert(not uf.HudConfig(player) and player.idleFade.fadeOpacity == 35)
+      assert(not uf.HudConfig(party) and not party.idleFade and not party.fadeOff)
+      assert(ui.SetSetting('hud.idleFade.fade', '1') and ui.SetSetting('hud.idleFade.fadeOpacity', '45'))
+      uf.HudConfig(party)
+      assert(party.idleFade.fadeOpacity == 45 and party.fadeValues)
+      uf.HudConfig(player)
+      assert(player.idleFade.fadeOpacity == 35)
+      assert(uf.Edit('Player', 'fadeMode', 'Use global'))
+      assert(uf.Edit('Party', 'fadeMode', 'Off'))
+      assert(ui.SetSetting('hud.idleFade.fadeOpacity', '55'))
+      uf.HudConfig(player)
+      uf.HudConfig(party)
+      assert(player.idleFade.fadeOpacity == 55 and not party.idleFade and party.fadeOff)
+      assert(uf.Edit('Player', 'fadeMode', 'Custom'))
+      uf.HudConfig(player)
+      return player.idleFade.fadeOpacity == 35
+    )lua") == "true");
+}
+
+TEST_CASE("Unit Frame Manager: pet effects wake an idle frame without timer or hit-count noise") {
+    RolePackRig r("modern", {"pet.lua"});
+    seed_pet_window(r);
+    REQUIRE(r.run(R"lua(
+      local uf = dofile('lib/unit_frames.lua')
+      uf.BeginDraft()
+      assert(uf.EditDraft('Pet', 'fadeMode', 'Custom'))
+      assert(uf.EditDraft('Pet', 'fadeHover', false))
+      assert(uf.EditDraft('Pet', 'fadeDelay', 100))
+      assert(uf.EditDraft('Pet', 'fadeDuration', 0))
+      assert(uf.EditDraft('Pet', 'fadeOpacity', 25))
+      assert(uf.ApplyDraft())
+      local text = ui.DrawText
+      ui.DrawText = function(x, y, r, g, b, a, value, ...)
+        if value == 'Fixture Pet' then petAlpha = ui.GetStyleAlpha() end
+        return text(x, y, r, g, b, a, value, ...)
+      end
+      return true
+    )lua") == "true");
+    const auto check_alpha = [&](int frames, const char* expected) {
+        REQUIRE(r.run("petAlpha = nil; return true") == "true");
+        r.frames(frames);
+        CHECK(r.run(expected) == "true");
+    };
+    const auto effect = [&](bool present) {
+        net::BuffIcons buffs;
+        buffs.entity_id = 21;
+        buffs.all_buffs = 1;
+        if (present) buffs.entries = {{7, 11, 7, 3, "Caster"}};
+        auto packet = net::encode(buffs, false);
+        packet.opcode = net::to_wire(net::Op::PetBuffWindow);
+        r.t.conn.receive_zone_packet_for_test(packet);
+    };
+    constexpr auto idle = "return petAlpha == 0.25";
+    constexpr auto visible = "return petAlpha == 1";
+    check_alpha(2, visible);
+    check_alpha(10, idle);
+    effect(true); // Same spell and slot, new timer and hit count.
+    check_alpha(2, idle);
+    effect(false);
+    check_alpha(2, visible);
+    check_alpha(10, idle);
+    effect(true);
+    check_alpha(2, visible);
+    check_alpha(10, idle);
+    REQUIRE(r.run("return dofile('lib/unit_frames.lua').Edit('Pet', 'fadeChange', false)") == "true");
+    effect(false);
+    check_alpha(2, idle);
 }
 
 TEST_CASE("Unit Frame Manager: Party presets keep exact readouts and member and pet actions") {
@@ -2007,6 +2180,11 @@ TEST_CASE("Unit Frame Manager: warmed Pet HUD and editor draws reuse their Lua a
     REQUIRE(ImGui::FindWindowByName("###modern.PetInfoWindow"));
     sample("Stock Pet", pet_section);
     sample("Stock Pet with changing HP", pet_section, true);
+    REQUIRE(r.run("return dofile('lib/unit_frames.lua').Edit('Pet', 'fadeMode', 'Custom')") == "true");
+    r.frames(240); // Reach idle opacity with the default hold and transition.
+    sample("Stock Pet with idle fade", pet_section);
+    sample("Stock Pet with idle fade and changing HP", pet_section, true);
+    REQUIRE(r.run("return dofile('lib/unit_frames.lua').Edit('Pet', 'fadeMode', 'Use global')") == "true");
     for (const auto* layout : {"Commands", "Compact", "Pack"}) {
         REQUIRE(r.lua->set_setting("pet.layout", layout));
         r.frames(30);
@@ -6041,6 +6219,25 @@ TEST_CASE("Hotbar Manager HUD: server combat, target and pet state drive visibil
     click();
     CHECK(presses == 1);
 
+    REQUIRE(r.lua->set_setting("hud.hotbar.1.fade", "1"));
+    REQUIRE(r.lua->set_setting("hud.hotbar.1.fadeOpacity", "0"));
+    REQUIRE(r.lua->set_setting("hud.hotbar.1.fadeDelay", "0"));
+    REQUIRE(r.lua->set_setting("hud.hotbar.1.fadeDuration", "0"));
+    REQUIRE(r.run(R"lua(
+      local info = hs.HotButtonInfo
+      hs.HotButtonInfo = function(w, ...)
+        if w == "HotButtonWnd" then barAlpha = ui.GetStyleAlpha() end
+        return info(w, ...)
+      end
+      return true
+    )lua") == "true");
+    io.AddMousePosEvent(1, 1);
+    r.frames(6);
+    CHECK(r.run("return barAlpha < .002") == "true");
+    CHECK(hover().empty());
+    CHECK(r.run("return barAlpha == 1") == "true");
+    CHECK_FALSE(io.WantCaptureMouse);
+
     REQUIRE(r.lua->set_setting("hud.hotbar.1.showIn", "In combat"));
     r.frames(2);
     CHECK(shown());
@@ -6263,6 +6460,257 @@ return a[1] > b[1] and a[2] < c[2] and a[3] - a[1] > savedBox[3] - savedBox[1] a
     io.AddMousePosEvent(center.x, center.y);
     r.frames(40);
     CHECK(r.run("return math.abs(rendered.text.Sit[1].opacity - .8) < .01") == "true");
+}
+
+TEST_CASE("Hotbar Manager HUD: content changes wake only the affected bar and ignore live counts and timers") {
+    RolePackRig r("modern", {"hotbuttons.lua"});
+    Config config;
+    app::ActionsUi actions(config, r.scratch.path() / "hailstone.ini");
+    auto& store = actions.hot_buttons();
+    r.t.host.actions = &actions;
+    r.t.host.hot_buttons = &store;
+    for (int bar = 0; bar < 2; ++bar) {
+        store.current(bar, 0) = {game::HotButtonType::MenuButton, 4, -1, -1, "0000000000000000", 0, "Sit"};
+        r.t.api->show(bar == 0 ? "HotButtonWnd" : "HotButtonWnd2", true);
+    }
+    REQUIRE(r.lua->set_setting("hud.hotbar.global.fadeMode", "Custom"));
+    REQUIRE(r.lua->set_setting("hud.hotbar.global.fadeHover", "0"));
+    REQUIRE(r.lua->set_setting("hud.hotbar.global.fadeChange", "1"));
+    REQUIRE(r.lua->set_setting("hud.hotbar.global.fadeOpacity", "0"));
+    REQUIRE(r.lua->set_setting("hud.hotbar.global.fadeDelay", "350"));
+    REQUIRE(r.lua->set_setting("hud.hotbar.global.fadeDuration", "100"));
+    // Old, disabled settings must not prevent a bar from following the group.
+    REQUIRE(r.lua->set_setting("hud.hotbar.1.fade", "0"));
+    REQUIRE(r.lua->set_setting("hud.hotbar.1.fadeChange", "0"));
+    r.frames(2);
+    REQUIRE(r.run(R"lua(
+        alpha = {}
+        local info = hs.HotButtonInfo
+        hs.HotButtonInfo = function(w, id, ...)
+            local v = info(w, id, ...)
+            if id == "HB_Button1" then
+                alpha[w] = ui.GetStyleAlpha()
+                v.stackCount = ui.GetFrameCount()
+                v.checked = v.stackCount < 32
+                if v.checked then
+                    v.left, v.cooldown = (32 - v.stackCount) * 16, 1 - v.stackCount / 32
+                end
+            end
+            return v
+        end
+        return true
+    )lua") == "true");
+    r.frames(36);
+    CHECK(r.run("return alpha.HotButtonWnd < .002 and alpha.HotButtonWnd2 < .002") == "true");
+    store.current(0, 1) = store.current(0, 0);
+    r.frames(10);
+    CHECK(r.run("return alpha.HotButtonWnd == 1 and alpha.HotButtonWnd2 < .002") == "true");
+    r.frames(10); // still within the hold after finishing the fade-in
+    CHECK(r.run("return alpha.HotButtonWnd == 1") == "true");
+    r.frames(20);
+    CHECK(r.run("return alpha.HotButtonWnd < .002") == "true");
+    store.at(0, 1, 0) = store.current(0, 0);
+    store.at(0, 1, 1) = store.current(0, 1);
+    store.set_page(0, 1); // identical visible assignments, different page
+    r.frames(10);
+    CHECK(r.run("return alpha.HotButtonWnd == 1 and alpha.HotButtonWnd2 < .002") == "true");
+    REQUIRE(r.lua->set_setting("hud.hotbar.global.fadeChange", "0"));
+    r.frames(30);
+    store.current(0, 1) = {};
+    r.frames(10);
+    CHECK(r.run("return alpha.HotButtonWnd < .002 and alpha.HotButtonWnd2 < .002") == "true");
+}
+
+TEST_CASE("Hotbar Manager HUD: bar overrides and legacy fades survive changes to both defaults") {
+    RolePackRig r("modern", {"hotbuttons.lua"});
+    game::HotButtonStore store;
+    r.t.host.hot_buttons = &store;
+    for (const auto* screen : {"HotButtonWnd", "HotButtonWnd2", "HotButtonWnd3", "HotButtonWnd4"})
+        r.t.api->show(screen, true);
+    REQUIRE(r.lua->set_setting("hud.idleFade.fade", "1"));
+    REQUIRE(r.lua->set_setting("hud.idleFade.fadeOpacity", "20"));
+    REQUIRE(r.lua->set_setting("hud.idleFade.fadeDelay", "0"));
+    REQUIRE(r.lua->set_setting("hud.idleFade.fadeDuration", "0"));
+    REQUIRE(r.lua->set_setting("hud.hotbar.2.fade", "1")); // pre-mode Custom
+    REQUIRE(r.lua->set_setting("hud.hotbar.2.fadeOpacity", "60"));
+    REQUIRE(r.lua->set_setting("hud.hotbar.2.fadeDelay", "0"));
+    REQUIRE(r.lua->set_setting("hud.hotbar.2.fadeDuration", "0"));
+    REQUIRE(r.lua->set_setting("hud.hotbar.3.fadeMode", "Off"));
+    REQUIRE(r.lua->set_setting("hud.fades.HotButtonWnd3", "1"));
+    REQUIRE(r.lua->set_setting("hud.fades.HotButtonWnd4", "1"));
+    ImGui::GetIO().AddMousePosEvent(-100, -100);
+    r.frames(2);
+    REQUIRE(r.run(R"lua(
+        local alpha, info = {}, hs.HotButtonInfo
+        hs.HotButtonInfo = function(w, ...)
+            alpha[w] = ui.GetStyleAlpha()
+            return info(w, ...)
+        end
+        function checkFades(first, second)
+            return math.abs(alpha.HotButtonWnd - first) < .01 and math.abs(alpha.HotButtonWnd2 - second) < .01
+              and alpha.HotButtonWnd3 == 1 and math.abs(alpha.HotButtonWnd4 - .5) < .01
+        end
+        return true
+    )lua") == "true");
+    r.frames(165); // includes the original frame-menu delay and fade
+    CHECK(r.run("return checkFades(.2, .6)") == "true");
+    REQUIRE(r.lua->set_setting("hud.hotbar.global.fadeMode", "Custom"));
+    REQUIRE(r.lua->set_setting("hud.hotbar.global.fadeOpacity", "40"));
+    REQUIRE(r.lua->set_setting("hud.hotbar.global.fadeDelay", "0"));
+    REQUIRE(r.lua->set_setting("hud.hotbar.global.fadeDuration", "0"));
+    r.frames(3);
+    CHECK(r.run("return checkFades(.4, .6)") == "true");
+    REQUIRE(r.lua->set_setting("hud.hotbar.global.fadeMode", "Off"));
+    r.frames(35);
+    CHECK(r.run("return checkFades(1, .6)") == "true");
+    REQUIRE(r.lua->set_setting("hud.hotbar.2.fadeMode", "Use global"));
+    REQUIRE(r.lua->set_setting("hud.hotbar.global.fadeMode", "Use global"));
+    REQUIRE(r.lua->set_setting("hud.idleFade.fadeOpacity", "30"));
+    r.frames(3);
+    CHECK(r.run("return checkFades(.3, .3)") == "true");
+}
+
+TEST_CASE("Hotbar Manager HUD: linked bars share hover, changes and transitions while respecting overrides") {
+    RolePackRig r("modern", {"hotbuttons.lua"});
+    game::HotButtonStore store;
+    r.t.host.hot_buttons = &store;
+    for (const auto* screen : {"HotButtonWnd", "HotButtonWnd2", "HotButtonWnd3", "HotButtonWnd4"})
+        r.t.api->show(screen, true);
+    REQUIRE(r.lua->set_setting("hud.pos.HotButtonWnd", "100,100"));
+    REQUIRE(r.lua->set_setting("hud.pos.HotButtonWnd2", "100,300"));
+    REQUIRE(r.lua->set_setting("hud.hotbar.global.fadeTogether", "1"));
+    REQUIRE(r.lua->set_setting("hud.idleFade.fade", "1"));
+    REQUIRE(r.lua->set_setting("hud.idleFade.fadeOpacity", "0"));
+    REQUIRE(r.lua->set_setting("hud.idleFade.fadeDelay", "180"));
+    REQUIRE(r.lua->set_setting("hud.idleFade.fadeDuration", "100"));
+    REQUIRE(r.lua->set_setting("hud.hotbar.3.fadeMode", "Custom"));
+    REQUIRE(r.lua->set_setting("hud.hotbar.3.fadeOpacity", "30"));
+    REQUIRE(r.lua->set_setting("hud.hotbar.3.fadeDelay", "0"));
+    REQUIRE(r.lua->set_setting("hud.hotbar.3.fadeDuration", "0"));
+    REQUIRE(r.lua->set_setting("hud.hotbar.4.fadeMode", "Off"));
+    auto& io = ImGui::GetIO();
+    io.AddMousePosEvent(-100, -100);
+    r.frames(2);
+    REQUIRE(r.run(R"lua(
+        alpha = {}
+        local info = hs.HotButtonInfo
+        hs.HotButtonInfo = function(w, ...)
+            alpha[w] = ui.GetStyleAlpha()
+            return info(w, ...)
+        end
+        function linked()
+            return alpha.HotButtonWnd == alpha.HotButtonWnd2 and math.abs(alpha.HotButtonWnd3 - .3) < .01
+                and alpha.HotButtonWnd4 == 1
+        end
+        return true
+    )lua") == "true");
+    r.frames(25);
+    CHECK(r.run("return linked() and alpha.HotButtonWnd < .002") == "true");
+    store.current(1, 0) = {game::HotButtonType::MenuButton, 4, -1, -1, "0000000000000000", 0, "Sit"};
+    r.frames(5);
+    CHECK(r.run("return linked() and alpha.HotButtonWnd > .1 and alpha.HotButtonWnd < .9") == "true");
+    r.frames(6);
+    CHECK(r.run("return linked() and alpha.HotButtonWnd == 1") == "true");
+    r.frames(20);
+    CHECK(r.run("return linked() and alpha.HotButtonWnd < .002") == "true");
+    // Replay uses real redraw deadlines. Keep the hold at zero while advancing ImGui's clock.
+    REQUIRE(r.lua->set_setting("hud.idleFade.fadeDelay", "0"));
+    r.lua->set_paint_cache(true, true);
+    const auto frames = [&](int count) {
+        for (int i = 0; i < count; ++i) {
+            r.frames(1);
+            r.lua->after_render();
+        }
+    };
+    frames(4);
+    io.AddMousePosEvent(112, 112);
+    frames(30);
+    CHECK(r.run("return linked() and alpha.HotButtonWnd == 1") == "true");
+    io.AddMousePosEvent(-100, -100);
+    frames(5);
+    CHECK(r.run("return linked() and alpha.HotButtonWnd > .1 and alpha.HotButtonWnd < .9") == "true");
+    frames(10);
+    CHECK(r.run("return linked() and alpha.HotButtonWnd < .002") == "true");
+    io.AddMousePosEvent(112, 112);
+    frames(12);
+    r.t.api->show("HotButtonWnd", false);
+    frames(28);
+    CHECK(r.run("return alpha.HotButtonWnd2 < .002") == "true");
+    r.lua->set_paint_cache(false, false);
+    r.t.api->show("HotButtonWnd", true);
+    REQUIRE(r.lua->set_setting("hud.hotbar.global.fadeMode", "Custom"));
+    REQUIRE(r.lua->set_setting("hud.hotbar.global.fadeOpacity", "20"));
+    REQUIRE(r.lua->set_setting("hud.hotbar.global.fadeDuration", "0"));
+    REQUIRE(r.lua->set_setting("hud.hotbar.global.fadeDelay", "0"));
+    REQUIRE(r.lua->set_setting("hud.hotbar.2.opacity", "70"));
+    r.frames(5);
+    CHECK(r.run("return alpha.HotButtonWnd == 1 and math.abs(alpha.HotButtonWnd2 - .7) < .01") == "true");
+    REQUIRE(r.lua->set_setting("hud.hotbar.global.fadeTogether", "0"));
+    r.frames(5);
+    CHECK(r.run("return alpha.HotButtonWnd == 1 and math.abs(alpha.HotButtonWnd2 - .2) < .01") == "true");
+}
+
+TEST_CASE("Hotbar Manager HUD: memorizing, changing a discipline and switching actions each wake their window") {
+    RolePackRig r("modern", {"spellgems.lua", "combatability.lua", "actions.lua"});
+    net::PlayerProfile profile;
+    profile.class_ = 4; // Rangers can open the discipline window and memorize spells.
+    r.t.conn.set_profile_for_test(profile);
+    for (const auto* screen : {"CastSpellWnd", "CombatAbilityWnd", "ActionsWindow"}) {
+        r.t.api->show(screen, true);
+        REQUIRE(r.t.api->shown(screen));
+    }
+    for (const std::string prefix : {"hud.spellBar.", "hud.actionWindow.CombatAbilityWnd.", "hud.actionWindow.ActionsWindow."}) {
+        REQUIRE(r.lua->set_setting(prefix + "fade", "1"));
+        REQUIRE(r.lua->set_setting(prefix + "fadeHover", "0"));
+        REQUIRE(r.lua->set_setting(prefix + "fadeDelay", "250"));
+        REQUIRE(r.lua->set_setting(prefix + "fadeDuration", "0"));
+    }
+    r.frames(2);
+    REQUIRE(r.run(R"lua(
+        local begin, gem, text, shown = ui.Begin, hs.GemInfo, hs.WindowText, hs.ChildShown
+        alpha, spell, discipline, sit = {}, 20, "Defend", false
+        ui.Begin = function(name, ...)
+            local id = name:match("###modern%.(.+)$")
+            if id then alpha[id] = ui.GetStyleAlpha() end
+            return begin(name, ...)
+        end
+        hs.GemInfo = function(w, id, ...)
+            local v = gem(w, id, ...)
+            if id == "CSPW_Spell0" then v.shown, v.spellId, v.left = true, spell, ui.GetFrameCount() end
+            return v
+        end
+        hs.WindowText = function(w, id)
+            if id == "CAW_Button1" then return discipline end
+            return text(w, id)
+        end
+        hs.ChildShown = function(w, id)
+            if id == "AMP_SitButton" then return sit end
+            return shown(w, id)
+        end
+        function idle(key) return math.abs(alpha[key] - .2) < .01 end
+        return true
+    )lua") == "true");
+    r.frames(25);
+    CHECK(r.run("return idle('CastSpellWnd') and idle('CombatAbilityWnd') and idle('ActionsWindow')") == "true");
+    // Only the numbered bars get the hotbar-wide override. The other windows can
+    // return to the UI default while retaining their custom values.
+    REQUIRE(r.lua->set_setting("hud.hotbar.global.fadeMode", "Off"));
+    REQUIRE(r.lua->set_setting("hud.idleFade.fade", "1"));
+    REQUIRE(r.lua->set_setting("hud.idleFade.fadeDelay", "250"));
+    REQUIRE(r.lua->set_setting("hud.idleFade.fadeDuration", "0"));
+    for (const std::string prefix : {"hud.spellBar.", "hud.actionWindow.CombatAbilityWnd.", "hud.actionWindow.ActionsWindow."}) {
+        REQUIRE(r.lua->set_setting(prefix + "fadeMode", "Use global"));
+        REQUIRE(r.lua->set_setting(prefix + "fadeChange", "0"));
+    }
+    r.frames(3);
+    REQUIRE(r.run("spell = 21; return true") == "true");
+    r.frames(3);
+    CHECK(r.run("return alpha.CastSpellWnd == 1 and idle('CombatAbilityWnd') and idle('ActionsWindow')") == "true");
+    REQUIRE(r.run("discipline, sit = 'Guard', true; return true") == "true");
+    r.frames(3);
+    CHECK(r.run("return alpha.CombatAbilityWnd == 1 and alpha.ActionsWindow == 1") == "true");
+    r.frames(20);
+    CHECK(r.run("return idle('CastSpellWnd') and idle('CombatAbilityWnd') and idle('ActionsWindow')") == "true");
 }
 
 TEST_CASE("hs.PlaySoundTest: asks the host to play an Individual Sounds option and reports whether it knew it") {
