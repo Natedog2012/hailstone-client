@@ -682,7 +682,7 @@ void ClientApp::record_scene(const SceneFrame& input, render::FrameInfo& target,
             vk_.expect_late_depth(flora_renderer_ && grass_);
             // What reads the copies: water, the flames, the particles and the spells' bolts.
             const bool merged = modern && vk_.draws_tile_part(render::tile_part::kMergedPasses);
-            if (merged || (modern && f->split_stats)) {
+            if (merged || modern) {
                 using Split = render::SceneSplits;
                 bool needed = false;
                 // During measurement keep all reasons. Otherwise stop testing at the first reader as usual.
@@ -709,7 +709,7 @@ void ClientApp::record_scene(const SceneFrame& input, render::FrameInfo& target,
                     return (actor_emitters_ && actor_emitters_->in_view(vp)) || (actor_glows_ && actor_glows_->in_view(vp)) ||
                            (spell_particles_ && in_game && spell_particles_->in_view(vp));
                 });
-                if (merged) f->snapshot_unread = !needed;
+                f->snapshot_unread = !needed;
             }
             vk_.begin_translucent(*f);
         };

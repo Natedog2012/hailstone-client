@@ -2009,6 +2009,7 @@ if(HAILSTONE_BUILD_TESTS)
     tests/depth_tiles_test.cpp
     tests/ground_layers_test.cpp
     tests/ground_levels_test.cpp
+    tests/depth_snapshot_test.cpp
     tests/ground_shade_test.cpp
     tests/shadow_chunks_test.cpp
     tests/wrap_math_test.cpp
