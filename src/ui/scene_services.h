@@ -2,6 +2,7 @@
 
 // The native scene's UI resources are owned by the module that made its
 // device. These calls share the scene's build and lifetime.
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
@@ -45,6 +46,10 @@ struct SceneServices {
     VkDescriptorSet (*upload)(render::VkContext&, const assets::Image&, render::Texture&);
     void (*destroy)(render::VkContext&, VkDescriptorSet, render::Texture&);
     void (*retire)(render::VkContext&, VkDescriptorSet, render::Texture, std::uint32_t frames_ahead);
+    // An animated picture's slot: a single-level RGBA8 texture with a descriptor set, and new pixels for it.
+    VkDescriptorSet (*create_picture)(render::VkContext&, std::uint32_t width, std::uint32_t height,
+                                      render::Texture&);
+    void (*update_picture)(render::VkContext&, const render::Texture&, std::span<const std::byte> rgba);
 
     VkDescriptorSet (*add_texture)(VkImageView, VkImageLayout);
     void (*remove_texture)(VkDescriptorSet);

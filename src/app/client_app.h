@@ -47,6 +47,9 @@ struct ClientOptions {
     std::string account;
     std::string auto_character;
     bool no_enter = false; // --no-enter: with --account, stop at character select (a box set's entry without one)
+    // --box-attach: stay at the login screen as a display login and attach to this box once its stream link is ready
+    // (the Crew window's New window starts a display window so).
+    std::string box_attach;
     float auto_walk_seconds = 0.0f; // walk forward this long after zoning in
     float camera_distance = 0.0f;   // start in third person at this distance
     std::string watch;              // testing: point the camera at the nearest spawn whose name contains this

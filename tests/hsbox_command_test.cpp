@@ -57,4 +57,7 @@ TEST_CASE("/hsbox: a name picks its character's window, else its account's; a ch
 TEST_CASE("/hsbox stays the window's while it shows a box") {
     CHECK(box_line_home("/hsbox detach", false, nullptr) == BoxLineHome::Display);
     CHECK(box_line_home("/HSBOX attach toon01", false, nullptr) == BoxLineHome::Display);
+    CHECK(box_line_home("/crew", false, nullptr) == BoxLineHome::Display);
+    CHECK(box_line_home("/crew release", false, nullptr) == BoxLineHome::Display);
+    CHECK(box_line_home("/crew relay [A] hi", false, nullptr) == BoxLineHome::Display);
 }

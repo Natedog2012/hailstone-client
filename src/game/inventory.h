@@ -58,6 +58,11 @@ private:
     std::uint64_t cursor_placement_ = 0;
 };
 
+// The empty slots a newly looted item can go into: the empty general slots (23..32) and the empty slots inside the
+// bags there, as ${Me.FreeInventory} counts them. An empty general slot counts one; a filled one counts its bag's empty
+// slots, not the slot the bag occupies. An item's size against a bag's cap is not considered.
+int free_inventory_slots(const Inventory& inventory);
+
 // ---- item rules (client side; the server checks again) ----
 
 // The client's race bit for an item's race mask (CharacterZoneClient_CanUseItemRace

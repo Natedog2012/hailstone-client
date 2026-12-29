@@ -24,8 +24,10 @@ hailstone/
   shaders/                   shipped SPIR-V and, for Metal, hailstone.metallib. An update replaces both folders.
   icons/                     shipped: hailstone.png, the window and taskbar icon (hailstone-crest.png, the full crest;
                              on Windows the icon is built into hailstone.exe instead, cmake/windows/hailstone.ico)
-  pictures/                  shipped: the default picture behind the pre-game and loading screens, shown when
-                             neither the server nor ui/loadingbackgrounds/ (below) has any
+  pictures/                  shipped: the default animated picture behind the pre-game and loading screens
+                             (hailstone_village.webp), shown when neither the server nor
+                             ui/loadingbackgrounds/ (below) has any. Each launch rotates to the next
+                             picture (`ui.last_screen_picture` in hailstone.ini)
   fonts/                     shipped: fonts for plugins and scripts that name MacroQuest's (docs/plugins.md "Fonts"):
                              Roboto-Regular.ttf and Roboto-Bold.ttf (Roboto 3.016) and fontawesome-webfont.ttf
                              (FontAwesome 4.7), each with its SIL Open Font License text, and
@@ -52,10 +54,11 @@ hailstone/
                              every character, and the window layout a character starts from (no ui.ini, so not a
                              pack: a build or update leaves it alone; ui-settings/ before 2026-11, moved here at
                              start-up by move_old_ui_settings)
-  ui/loadingbackgrounds/     the player's, made empty at start (not shipped): pictures (PNG, JPEG, BMP, TGA, DDS) for
-                             the pre-game and loading screens, used unless the server's
-                             servers/<profile>/assets/loadingbackgrounds/ has any (src/ui/screen_pictures.h); made beside
-                             the UI packs, so under HAILSTONE_DATA_DIR it stays in the install's ui/
+  ui/loadingbackgrounds/     the player's, made empty at start (not shipped): pictures (PNG, JPEG, BMP, TGA, DDS,
+                             WebP, GIF; static or animated WebP/GIF) for the pre-game and loading screens, used
+                             unless the server's servers/<profile>/assets/loadingbackgrounds/ has any
+                             (src/ui/screen_pictures.h); made beside the UI packs, so under HAILSTONE_DATA_DIR it
+                             stays in the install's ui/
   Hailstone(.exe, .app), program/, launcher.ini, launcher.run,
   launcher.update/
                              only in the package for a web browser (docs/web.md "The launcher"), in place of the binary and
@@ -301,8 +304,11 @@ the account notes at character select, a script's `mq.pickle`) are handed over a
 (for `mq.pickle` the player is told in the chat too). `/debug_hudstats`
 shows the threads' counts and any save still made on the frame's thread.
 
-Modern saves **Full right-click menus** in the character's `UI.ini` under `[ChatManager]`. With
-`FullContextMenus=1`, chat tabs and output offer the full menu. A missing key or `0` gives the short menu.
+Modern saves **Full right-click menus** and **Use Chat Window Manager** in the character's `UI.ini` under
+`[ChatManager]`. With `FullContextMenus=1`, chat tabs and output offer the full menu. A missing key or `0` gives the
+short menu. With `UseChatWindowManager=0`, chat tabs and output offer the traditional full menu without the Chat
+Window Manager link, and `FullContextMenus` is left alone for when it is turned back on. A missing key or `1` uses the
+manager.
 
 ### Shared archive memory
 

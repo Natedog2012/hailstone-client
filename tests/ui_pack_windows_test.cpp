@@ -2352,3 +2352,136 @@ TEST_CASE("UI packs (modern): login Add-ons opens within narrow and short viewpo
     ImGui::DestroyContext(ctx);
 }
 
+
+TEST_CASE("UI packs (modern): crew inventory compares a slot and searches remote bag contents") {
+    const auto src = fs::path(__FILE__).parent_path().parent_path() / "ui" / "modern";
+    hailstone::test::ScratchDir scratch("crew_inventory_ui_test");
+    const auto dir = scratch.path();
+    fs::create_directories(dir / "game");
+    fs::copy(src, dir / "modern", fs::copy_options::recursive);
+    auto destroy = [](ImGuiContext* context) { ImGui::DestroyContext(context); };
+    std::unique_ptr<ImGuiContext, decltype(destroy)> ctx(ImGui::CreateContext(), destroy);
+    ImGui::GetIO().IniFilename = nullptr;
+    ImGui::GetIO().BackendFlags |= ImGuiBackendFlags_RendererHasTextures; // 1.92: the atlas is built by NewFrame
+    Session s(dir, "modern");
+    lua_State* L = s.lua.state();
+    REQUIRE(luaL_dostring(L, R"lua(
+        hs.CrewSupported = function() return true end
+        hs.CrewInventoryRevision = function() return crew_rev or 1 end
+        hs.CrewInventory = function()
+            local sharerRows
+            if crew_legacy then
+                sharerRows = {
+                    { slot = 13, sub = -1, id = 100, icon = 500, count = 1, name = 'Remote sword',
+                      stats = { ac = 15, hp = 30, mana = 60 } },
+                    { slot = 23, sub = 2, id = 101, icon = 501, count = 4, name = 'Remote gem', stats = {} },
+                }
+            else
+                sharerRows = {
+                    { slot = 13, sub = -1, id = 100, icon = 500, count = 1, stackSize = 1,
+                      category = 'weapons', value = 12000, tribute = 300, weight = 45,
+                      reqLevel = 10, recLevel = 0, bagSlots = 0, magic = true,
+                      name = 'Remote sword', augs = 'Shiny aug', stats = { ac = 15, hp = 30, mana = 60 } },
+                    { slot = 23, sub = 2, id = 101, icon = 501, count = 4, stackSize = 20,
+                      category = 'tradeskill', value = 200, tribute = 0, weight = 10,
+                      reqLevel = 0, recLevel = 0, bagSlots = 0, stackable = true,
+                      name = 'Remote gem', augs = '', stats = {} },
+                }
+            end
+            return {
+                { key = 'sharer', name = 'Sharer', revision = crew_rev or 1, legacy = crew_legacy == true,
+                  rows = sharerRows },
+                { key = 'missing', name = 'Missing', revision = 0 },
+            }
+        end
+        crew_text = {}
+        local text = ui.Text
+        ui.Text = function(value) crew_text[value] = true; text(value) end
+        local text_colored = ui.TextColored
+        ui.TextColored = function(r, g, b, a, value) crew_text[value] = true; text_colored(r, g, b, a, value) end
+        local draw_text = ui.DrawText
+        ui.DrawText = function(x, y, r, g, b, a, value, ...)
+            if type(value) == 'string' then crew_text[value] = true end
+            return draw_text(x, y, r, g, b, a, value, ...)
+        end
+        local begin_combo = ui.BeginCombo
+        ui.BeginCombo = function(id, preview, ...)
+            if type(preview) == 'string' then crew_text[preview] = true end
+            return begin_combo(id, preview, ...)
+        end
+        compare_width = 0
+        local begin_child = ui.BeginChild
+        ui.BeginChild = function(id, w, h, border)
+            if id == '##slot-comparison' then compare_width = w end
+            return begin_child(id, w, h, border)
+        end
+        ui.SetSetting('test.inv.page', 'compare')
+        ui.SetSetting('test.adv.owner', '@all')
+    )lua") == LUA_OK);
+    s.api.show("InventoryWindow", true);
+    s.frames(3);
+    CHECK(ImGui::FindWindowByName("UI errors") == nullptr);
+    REQUIRE(luaL_dostring(L, R"lua(
+        for value in pairs(crew_text) do
+            if value:match('^AC %d') then return false end -- the comparison shows no stats
+        end
+        return crew_text['Remote sword'] and crew_text['Inventory unavailable']
+    )lua") == LUA_OK);
+    CHECK(lua_toboolean(L, -1));
+    lua_pop(L, 1);
+
+    // The window can be widened, and the comparison table takes the extra width for the item names.
+    REQUIRE(luaL_dostring(L, "return compare_width") == LUA_OK);
+    const double narrow = lua_tonumber(L, -1);
+    lua_pop(L, 1);
+    CHECK(narrow > 0);
+    REQUIRE(luaL_dostring(L, "ui.SetSetting('hud.size.InventoryWindow', '900,600')") == LUA_OK);
+    s.frames(3);
+    CHECK(ImGui::FindWindowByName("UI errors") == nullptr);
+    REQUIRE(luaL_dostring(L, "return compare_width") == LUA_OK);
+    CHECK(lua_tonumber(L, -1) > narrow + 100);
+    lua_pop(L, 1);
+
+    s.api.show("InventoryWindow", false);
+    s.api.show("InventoryManagerWnd", true);
+    REQUIRE(luaL_dostring(L, R"lua(
+        crew_text = {}
+        local input = ui.InputTextWithHint
+        ui.InputTextWithHint = function(id, hint, val, limit, flags)
+            if id == '##advsearch' then val = crew_query or 'gem' end
+            return input(id, hint, val, limit, flags)
+        end
+    )lua") == LUA_OK);
+    s.frames(1);
+    REQUIRE(luaL_dostring(L, "crew_text = {}") == LUA_OK);
+    s.frames(2);
+    CHECK(ImGui::FindWindowByName("UI errors") == nullptr);
+    REQUIRE(luaL_dostring(L, R"lua(
+        local has_place = false
+        for k in pairs(crew_text) do
+            if type(k) == 'string' and k:find('^General 1, bag') then has_place = true end
+        end
+        return crew_text['Remote gem'] and crew_text['Sharer'] and has_place and not crew_text['Remote sword']
+    )lua") == LUA_OK);
+    CHECK(lua_toboolean(L, -1));
+    lua_pop(L, 1);
+
+    // Back on My Character, the sidebar's owner drop-down still offers the crew (the way in).
+    REQUIRE(luaL_dostring(L, "ui.SetSetting('test.adv.owner', '@self') crew_text = {}") == LUA_OK);
+    s.frames(3);
+    CHECK(ImGui::FindWindowByName("UI errors") == nullptr);
+    REQUIRE(luaL_dostring(L, "return crew_text['My Character']") == LUA_OK);
+    CHECK(lua_toboolean(L, -1));
+    lua_pop(L, 1);
+    REQUIRE(luaL_dostring(L, "ui.SetSetting('test.adv.owner', '@all')") == LUA_OK);
+
+    // The same view over a legacy snapshot: named v1 rows (no kind, value or flags) still draw,
+    // with no nil-slot error in lib/crewinventory.lua.
+    REQUIRE(luaL_dostring(L, "crew_legacy = true crew_rev = 2 crew_query = '' crew_text = {}") == LUA_OK);
+    s.frames(3);
+    CHECK(ImGui::FindWindowByName("UI errors") == nullptr);
+    REQUIRE(luaL_dostring(L, "return crew_text['Remote sword'] and crew_text['Remote gem'] and crew_text['Sharer']") ==
+            LUA_OK);
+    CHECK(lua_toboolean(L, -1));
+    lua_pop(L, 1);
+}

@@ -67,6 +67,17 @@
 #include "hailstone_plugin.h"
 
 HAILSTONE_PLUGIN
+#if defined(__has_include) && __has_include(<imgui.h>)
+#include <imgui.h>
+HAILSTONE_PLUGIN_IMGUI
+#else
+/* The HostProbe target links only the SDK; report the client's 64-bit Dear ImGui 1.93.0 layout directly. */
+HAILSTONE_API int hailstone_plugin_imgui_compatible(std::uint32_t version, std::size_t io, std::size_t style,
+                                                     std::size_t vertex, std::size_t index, std::size_t character) {
+    return sizeof(void*) == 8 && version == 19300 && io == 3016 && style == 1328 && vertex == 20 && index == 2 &&
+           character == 2;
+}
+#endif
 
 // Pin the released prefix (0.7.1 ends at get_xtarget_data_bulk) and the entries after it: the table only grows at its
 // end. All supported targets use one function-pointer size.
@@ -142,6 +153,46 @@ static_assert(offsetof(PluginHostApi, set_addon_ucs_per_minute) ==
               offsetof(PluginHostApi, ucs_channel) + sizeof(PluginHostApi::caps));
 static_assert(offsetof(PluginHostApi, get_service) ==
               offsetof(PluginHostApi, set_addon_ucs_per_minute) + sizeof(PluginHostApi::caps));
+static_assert(offsetof(PluginHostApi, get_loot_data_bulk) ==
+              offsetof(PluginHostApi, get_service) + sizeof(PluginHostApi::caps));
+static_assert(offsetof(PluginHostApi, loot_corpse) ==
+              offsetof(PluginHostApi, get_loot_data_bulk) + sizeof(PluginHostApi::caps));
+static_assert(offsetof(PluginHostApi, loot_item) ==
+              offsetof(PluginHostApi, loot_corpse) + sizeof(PluginHostApi::caps));
+static_assert(offsetof(PluginHostApi, loot_all) ==
+              offsetof(PluginHostApi, loot_item) + sizeof(PluginHostApi::caps));
+static_assert(offsetof(PluginHostApi, end_loot) ==
+              offsetof(PluginHostApi, loot_all) + sizeof(PluginHostApi::caps));
+static_assert(offsetof(PluginHostApi, answer_confirmation) ==
+              offsetof(PluginHostApi, end_loot) + sizeof(PluginHostApi::caps));
+static_assert(offsetof(PluginHostApi, free_inventory_slots) ==
+              offsetof(PluginHostApi, answer_confirmation) + sizeof(PluginHostApi::caps));
+static_assert(offsetof(PluginHostApi, can_loot_corpse) ==
+              offsetof(PluginHostApi, free_inventory_slots) + sizeof(PluginHostApi::caps));
+static_assert(offsetof(PluginHostApi, loot_item_modifiers) ==
+              offsetof(PluginHostApi, can_loot_corpse) + sizeof(PluginHostApi::caps));
+static_assert(offsetof(PluginHostApi, zone_long_name) ==
+              offsetof(PluginHostApi, loot_item_modifiers) + sizeof(PluginHostApi::caps));
+static_assert(offsetof(PluginHostApi, answer_loot_confirmation) ==
+              offsetof(PluginHostApi, zone_long_name) + sizeof(PluginHostApi::caps));
+static_assert(offsetof(PluginHostApi, inventory_rows) ==
+              offsetof(PluginHostApi, answer_loot_confirmation) + sizeof(PluginHostApi::caps));
+static_assert(offsetof(PluginHostApi, inventory_rows_v2) ==
+              offsetof(PluginHostApi, inventory_rows) + sizeof(PluginHostApi::caps));
+static_assert(offsetof(PluginHostApi, task_rows) ==
+              offsetof(PluginHostApi, inventory_rows_v2) + sizeof(PluginHostApi::caps));
+static_assert(offsetof(PluginHostApi, spell_icon) ==
+              offsetof(PluginHostApi, task_rows) + sizeof(PluginHostApi::caps));
+static_assert(offsetof(PluginHostApi, teleport) ==
+              offsetof(PluginHostApi, spell_icon) + sizeof(PluginHostApi::caps));
+static_assert(offsetof(PluginHostApi, zone_change) ==
+              offsetof(PluginHostApi, teleport) + sizeof(PluginHostApi::caps));
+static_assert(offsetof(PluginHostApi, zone_safe_point) ==
+              offsetof(PluginHostApi, zone_change) + sizeof(PluginHostApi::caps));
+static_assert(offsetof(PluginHostApi, zone_id_by_short_name) ==
+              offsetof(PluginHostApi, zone_safe_point) + sizeof(PluginHostApi::caps));
+static_assert(sizeof(HS_BulkLootHeader) == HS_BULK_LOOT_HEADER_SIZE);
+static_assert(sizeof(HS_BulkLootRecord) == HS_BULK_LOOT_RECORD_SIZE);
 static_assert(sizeof(void*) != 8 || offsetof(PluginHostApi, arg_node) == 1136);
 static_assert(offsetof(HailstoneHooks, nameplate_status) == offsetof(HailstoneHooks, aa_string) + sizeof(HailstoneHooks::aa_string));
 static_assert(offsetof(HailstoneHooks, replaces_plugin) ==

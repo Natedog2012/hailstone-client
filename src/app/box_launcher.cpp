@@ -17,6 +17,7 @@ std::vector<std::string> box_start_args(const BoxEntry& e, const BoxSet& set, co
     else args.push_back("--no-enter");
     if (!e.world.empty()) args.insert(args.end(), {"--world", e.world});
     if (e.minimized) args.push_back("--minimized");
+    if (e.headless && set.show_console) args.push_back("--console");
     if (set.background_fps != 0) args.insert(args.end(), {"--background-fps", std::to_string(set.background_fps)});
     if (!a.game_dir.empty()) args.insert(args.end(), {"--game-dir", a.game_dir});
     if (!a.classic_dir.empty()) args.insert(args.end(), {"--classic-dir", a.classic_dir});

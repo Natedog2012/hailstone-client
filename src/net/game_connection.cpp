@@ -644,7 +644,12 @@ void GameConnection::update() {
             // knows the client once it has OP_ZoneEntry, and keeps it connecting while the files come.
             const bool access_only = options_.server_files_dir.empty();
             const auto& files_dir = access_only ? options_.server_access_dir : options_.server_files_dir;
-            if (!files_dir.empty() && !server_files_) {
+            if (!options_.check_server_files) {
+                if (!server_rules_ || server_rules_->provisional) {
+                    log::info("server files: skipped (check_server_files=0)");
+                    update_server_rules();
+                }
+            } else if (!files_dir.empty() && !server_files_) {
                 server_files_ = std::make_unique<ServerFileSync>(
                     files_dir, [this](AppPacket p) { send_zone(std::move(p)); }, options_.server_files_limits,
                     access_only ? ServerFileSync::Scope::ConfigOnly : ServerFileSync::Scope::All);
@@ -837,6 +842,7 @@ void GameConnection::update() {
     }
     if (state_ == ConnectionState::InZone) {
         update_item_job();
+        update_crew_trade(now_ms());
         update_tradeskill_batch();
         // The server extension may run the zone-in's last step again (NMS: its client check was not echoed).
         if (server_ext().retry_zone_entry(*this)) finish_zone_in();

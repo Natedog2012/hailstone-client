@@ -722,6 +722,18 @@ TEST_CASE("TLO: Group, items, Zone and the rest") {
     CHECK(f.p("${MacroQuest.Version}") == release_version());
     CHECK(f.p("${Hailstone.Version}") == release_version());
     CHECK(f.p("${Hailstone.NativeNameplateManager}") == "TRUE");
+    // Headless-client flags and the invitation members plugins query.
+    CHECK(f.p("${Hailstone.Headless} ${Hailstone.ViewerConnected}") == "FALSE FALSE");
+    auto& grp = net::GameConnectionTestAccess::group(*f.world.conn);
+    auto& raid = net::GameConnectionTestAccess::raid(*f.world.conn);
+    grp.inviter = "GroupInviter";
+    raid.inviter = "RaidInviter";
+    CHECK(f.p("${Me.Invited} ${Me.Inviter} ${Me.RaidInviter}") == "TRUE GroupInviter RaidInviter");
+    grp.inviter.clear();
+    raid.inviter.clear();
+    CHECK(f.p("${Me.Invited}") == "FALSE");
+    CHECK(f.p("${Me.Inviter}") == "NULL");
+    CHECK(f.p("${Me.RaidInviter}") == "");
     mq::Context startup;
     startup.registry = &f.reg;
     CHECK(mq::parse_macro_data(startup, "${Hailstone.NativeNameplateManager}") == "TRUE");
@@ -785,6 +797,30 @@ TEST_CASE("TLO: an item's TimerReady, its own and its recast type's click reuse,
 
     conn.reset_all_item_recast_timers();
     CHECK(f.p("${FindItem[=Fixture Clicky].TimerReady}") == "0");
+}
+
+TEST_CASE("TLO: a socketed click effect uses the augment's recast on its carrier") {
+    Fixture f;
+    auto& conn = *f.world.conn;
+    auto& inventory = net::GameConnectionTestAccess::inventory(conn);
+    auto* item = inventory.at(net::ItemSlot::possessions(net::kSlotGeneral1 + 1, 0));
+    REQUIRE(item);
+    item->name = "Fixture Blade";
+    const auto* spell = conn.spell_table().find_by_name("Minor Healing");
+    REQUIRE(spell);
+    net::Item augment;
+    augment.effects[net::kEffectClick].effect = static_cast<std::int32_t>(spell->id);
+    augment.effects[net::kEffectClick].type = 4;
+    augment.effects[net::kEffectClick].extra[3] = 17;
+    item->contents.push_back({3, augment});
+    CHECK(f.p("${FindItem[=Fixture Blade].Clicky}") == "Minor Healing");
+    CHECK(f.p("${FindItem[=Fixture Blade].TimerReady}") == "0");
+    conn.set_item_recast_timer(item->content(3), 120, -1);
+    CHECK(std::stoi(f.p("${FindItem[=Fixture Blade].TimerReady}")) > 0);
+    conn.reset_all_item_recast_timers();
+    CHECK(f.p("${FindItem[=Fixture Blade].TimerReady}") == "0");
+    item->contents.clear();
+    CHECK(f.p("${FindItem[=Fixture Blade].TimerReady}") == "NULL");
 }
 
 TEST_CASE("TLO: Math, If and Range follow MQ's") {

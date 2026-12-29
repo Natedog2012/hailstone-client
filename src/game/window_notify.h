@@ -1,13 +1,17 @@
 #pragma once
 
-// /notify (MacroQuest's, which E3 uses to press a window's buttons): which window and child a line names, and the
-// notification. A Hailstone addition: the original client has no such command. The app runs it
-// (PlayerCommands::notify, app/player_commands.h): the buttons notify_action() knows run the connection's call the window's own handler
-// makes, UI or none; anything else goes to the stock window as a click would.
+// /notify (MacroQuest's, which E3 and Sentinel use to press a window's buttons): which window and child a line
+// names, and the notification. A Hailstone addition: the original client has no such command. The app runs it
+// (PlayerCommands::notify, app/player_commands.h): the buttons notify_action() knows run the connection's call
+// the window's own handler makes, UI or none; anything else goes to the stock window as a click would.
 //
-//   /notify <window> <child> <notification> [value]
+//   /notify <window> <child> <notification> [value] [expected]
 //   notifications: leftmouseup, rightmouseup (a click), listselect <row> (1-based), tabselect <page> (1-based),
 //   newvalue <n> (a slider's value)
+//
+// A trailing word after a click (Sentinel's AutoAccept appends the character it expects: "... leftmouseup Friend") is
+// a guard: TradeAccept / ConfirmYes / ConfirmNo refuse to act when the trade's partner or the question's requester is
+// not that character (and a guarded TradeAccept requires an empty outgoing side).
 //
 // MQ finds a child by its XML item name or its ScreenID, in any case; the stock windows here know the ScreenID, in
 // the XML's case. canonical_child() turns the item names and case E3 sends into it (from RoF2's EQUI_*.xml).
@@ -16,10 +20,10 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "core/ascii_case.h"
-#include "game/exchange.h"
 
 namespace hailstone::game {
 
@@ -27,6 +31,7 @@ struct WindowNotify {
     std::string window, child;
     std::string notification; // lower case
     int value = 0;            // listselect's row, tabselect's page (1-based as sent), newvalue's value
+    std::string expected;     // optional trailing guard word (partner or requester name)
     std::string error;        // empty when the line names a window, child and notification
 };
 
@@ -74,9 +79,29 @@ inline std::string canonical_child(std::string_view c) {
     return std::string(c);
 }
 
+// Split a /notify line into words; supports both double-quoted and single-quoted arguments.
+inline std::vector<std::string> notify_words(std::string_view line) {
+    std::vector<std::string> out;
+    std::size_t i = 0;
+    while (i < line.size()) {
+        while (i < line.size() && (line[i] == ' ' || line[i] == '\t')) ++i;
+        if (i >= line.size()) break;
+        std::string word;
+        if (line[i] == '"' || line[i] == '\'') {
+            const char q = line[i++];
+            while (i < line.size() && line[i] != q) word += line[i++];
+            if (i < line.size()) ++i;
+        } else {
+            while (i < line.size() && line[i] != ' ' && line[i] != '\t') word += line[i++];
+        }
+        out.push_back(std::move(word));
+    }
+    return out;
+}
+
 inline WindowNotify parse_window_notify(std::string_view line) {
     WindowNotify out;
-    const std::vector<std::string> w = exchange_words(line);
+    const std::vector<std::string> w = notify_words(line);
     if (w.size() < 3) {
         out.error = "Syntax: /notify <window|\"item\"> <control|0> <notification> [notification data]";
         return out;
@@ -85,6 +110,10 @@ inline WindowNotify parse_window_notify(std::string_view line) {
     out.child = canonical_child(w[1]);
     for (char ch : w[2]) out.notification += ascii_lower(ch);
     if (out.notification == "listselect" || out.notification == "tabselect" || out.notification == "newvalue") {
+        if (w.size() > 5) {
+            out.error = "Syntax: /notify <window|\"item\"> <control|0> <notification> [notification data]";
+            return out;
+        }
         int n = 0;
         bool ok = w.size() >= 4 && !w[3].empty() && w[3].size() <= 6;
         for (char ch : ok ? std::string_view(w[3]) : std::string_view())
@@ -95,7 +124,14 @@ inline WindowNotify parse_window_notify(std::string_view line) {
             return out;
         }
         out.value = n;
-    } else if (out.notification != "leftmouseup" && out.notification != "rightmouseup") {
+        if (w.size() == 5) out.expected = w[4];
+    } else if (out.notification == "leftmouseup" || out.notification == "rightmouseup") {
+        if (w.size() > 4) {
+            out.error = "Syntax: /notify <window|\"item\"> <control|0> <notification> [notification data]";
+            return out;
+        }
+        if (w.size() == 4) out.expected = w[3];
+    } else {
         out.error = "Notification '" + w[2] + "' not supported";
     }
     return out;
@@ -103,8 +139,9 @@ inline WindowNotify parse_window_notify(std::string_view line) {
 
 // The connection's call a button's left click makes, for a client with no UI to click.
 enum class NotifyAction : std::uint8_t {
-    None, TradeAccept, TradeCancel, LootAll, LootDone, ConfirmYes, ConfirmNo, LargeDialogYes, LargeDialogNo,
-    TaskAccept, TaskDecline, BankAuto, BankDone, TributeToggle, RespawnSelect, RaidLock, RaidUnlock,
+    None, TradeAccept, TradeCancel, LootAll, LootDone, ConfirmYes, ConfirmNo, ConfirmOk,
+    LargeDialogOk, LargeDialogYes, LargeDialogNo,
+    TaskAccept, TaskDecline, BankAuto, BankDone, TributeToggle, GuildTributeToggle, RespawnSelect, RaidLock, RaidUnlock,
     MerchantBuy, MerchantSell, MerchantDone, QuantityAccept, AltCurrencyReclaim, AltCurrencyCreate,
     Money0, Money1, Money2, Money3, // IW_Money0..3: platinum, gold, silver, copper
 };
@@ -126,8 +163,10 @@ inline NotifyAction notify_action(std::string_view window, std::string_view chil
         if (is(child, "DoneButton")) return NotifyAction::LootDone;
     } else if (is(window, "ConfirmationDialogBox")) {
         if (is(child, "Yes_Button")) return NotifyAction::ConfirmYes;
-        if (is(child, "No_Button") || is(child, "OK_Button")) return NotifyAction::ConfirmNo;
+        if (is(child, "OK_Button")) return NotifyAction::ConfirmOk;
+        if (is(child, "No_Button")) return NotifyAction::ConfirmNo;
     } else if (is(window, "LargeDialogWindow")) {
+        if (is(child, "LDW_OkButton")) return NotifyAction::LargeDialogOk;
         if (is(child, "LDW_YesButton")) return NotifyAction::LargeDialogYes;
         if (is(child, "LDW_NoButton")) return NotifyAction::LargeDialogNo;
     } else if (is(window, "TaskSelectWnd")) {
@@ -138,6 +177,7 @@ inline NotifyAction notify_action(std::string_view window, std::string_view chil
         if (is(child, "DoneButton")) return NotifyAction::BankDone;
     } else if (is(window, "TributeBenefitWnd")) {
         if (is(child, "ActivateButton")) return NotifyAction::TributeToggle;
+        if (is(child, "GuildActivateButton")) return NotifyAction::GuildTributeToggle;
     } else if (is(window, "RespawnWnd")) {
         if (is(child, "SelectButton")) return NotifyAction::RespawnSelect;
     } else if (is(window, "RaidWindow")) {

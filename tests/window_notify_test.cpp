@@ -1,5 +1,5 @@
-// /notify's line (game/window_notify.h): the window, child and notification, MQ's child names, and the buttons a
-// client with no UI runs from the connection.
+// /notify's line (game/window_notify.h): the window, child and notification, MQ's child names, Sentinel's AutoAccept
+// trailing guard, and the buttons a client with no UI runs from the connection.
 #include <doctest/doctest.h>
 
 #include "game/window_notify.h"
@@ -9,12 +9,20 @@ using game::NotifyAction;
 using game::notify_action;
 using game::parse_window_notify;
 
-TEST_CASE("notify: window, child, notification and value") {
+TEST_CASE("notify: window, child, notification, value and trailing guard") {
     auto n = parse_window_notify("TradeWnd TRDW_Trade_Button leftmouseup");
     CHECK(n.error.empty());
     CHECK(n.window == "TradeWnd");
     CHECK(n.child == "TRDW_Trade_Button");
     CHECK(n.notification == "leftmouseup");
+    CHECK(n.expected.empty());
+    // AutoAccept's guarded click: the requester's name trails the notification (quoted or bare).
+    n = parse_window_notify("ConfirmationDialogBox Yes_Button leftmouseup Friend");
+    CHECK(n.error.empty());
+    CHECK(n.expected == "Friend");
+    n = parse_window_notify("TradeWnd TRDW_Trade_Button leftmouseup 'Some One'");
+    CHECK(n.error.empty());
+    CHECK(n.expected == "Some One");
     n = parse_window_notify("MerchantWnd ItemList listselect 4");
     CHECK(n.error.empty());
     CHECK(n.notification == "listselect");
@@ -27,6 +35,8 @@ TEST_CASE("notify: window, child, notification and value") {
     CHECK(parse_window_notify("MerchantWnd ItemList listselect 0").error == "Invalid listselect value");
     CHECK(parse_window_notify("MerchantWnd ItemList listselect x").error == "Invalid listselect value");
     CHECK(parse_window_notify("QuantityWnd QTYW_Slider wheel 5").error == "Notification 'wheel' not supported");
+    CHECK(!parse_window_notify("TradeWnd TRDW_Trade_Button leftmouseup a b").error.empty());
+    CHECK(!parse_window_notify("TradeWnd TRDW_Trade_Button leftmouseup a b c").error.empty());
 }
 
 TEST_CASE("notify: MQ's item names and case become the ScreenID; pages their window") {
@@ -73,13 +83,18 @@ TEST_CASE("notify: the buttons a client with no UI runs") {
     CHECK(act("LootWnd DoneButton leftmouseup") == NotifyAction::LootDone);
     CHECK(act("ConfirmationDialogBox Yes_Button leftmouseup") == NotifyAction::ConfirmYes);
     CHECK(act("ConfirmationDialogBox CD_Yes_Button leftmouseup") == NotifyAction::ConfirmYes);
+    CHECK(act("ConfirmationDialogBox OK_Button leftmouseup") == NotifyAction::ConfirmOk);
     CHECK(act("ConfirmationDialogBox No_Button leftmouseup") == NotifyAction::ConfirmNo);
+    CHECK(act("LargeDialogWindow LDW_OkButton leftmouseup") == NotifyAction::LargeDialogOk);
     CHECK(act("LargeDialogWindow LDW_YesButton leftmouseup") == NotifyAction::LargeDialogYes);
     CHECK(act("LargeDialogWindow LDW_NoButton leftmouseup") == NotifyAction::LargeDialogNo);
     CHECK(act("TaskSelectWnd TSEL_DeclineButton leftmouseup") == NotifyAction::TaskDecline);
     CHECK(act("BigBankWnd BIGB_AutoButton leftmouseup") == NotifyAction::BankAuto);
     CHECK(act("BigBankWnd BIGB_DoneButton leftmouseup") == NotifyAction::BankDone);
+    CHECK(act("BankWnd AutoButton leftmouseup") == NotifyAction::BankAuto);
+    CHECK(act("BankWnd DoneButton leftmouseup") == NotifyAction::BankDone);
     CHECK(act("TBW_PersonalPage TBWP_ActivateButton leftmouseup") == NotifyAction::TributeToggle);
+    CHECK(act("TributeBenefitWnd GuildActivateButton leftmouseup") == NotifyAction::GuildTributeToggle);
     CHECK(act("TaskSelectWnd TSEL_AcceptButton leftmouseup") == NotifyAction::TaskAccept);
     CHECK(act("RespawnWnd SelectButton leftmouseup") == NotifyAction::RespawnSelect);
     CHECK(act("RaidWindow Raid_UnlockButton leftmouseup") == NotifyAction::RaidUnlock);
@@ -95,6 +110,7 @@ TEST_CASE("notify: the buttons a client with no UI runs") {
     CHECK(act("RespawnWnd RW_SelectButton leftmouseup") == NotifyAction::RespawnSelect);
     // Not one of E3's: the stock window's (a UI).
     CHECK(act("InventoryWindow IW_Tinting leftmouseup") == NotifyAction::None);
+    CHECK(act("TradeWnd TRDW_TradeSlot0 leftmouseup") == NotifyAction::None);
     CHECK(act("LootWnd TRDW_Trade_Button leftmouseup") == NotifyAction::None); // another window's button
 }
 

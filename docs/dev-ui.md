@@ -107,13 +107,15 @@ between updates. The actual chat rendering uses the standard path until a tab en
 After changing zones, routine Lua and compiled plug-in lifecycle notices appear in a gold **Client System Messages [n]** row in the window that receives those system messages. Select the row to expand it, and select it again to collapse it. The initial entry after signing in shows the notices individually. Only stops that a restart cancels go in the row: a script or plug-in the new zone stops and nothing starts again shows its stop notice as a line of its own. Server messages, add-on errors, and manual command responses still appear individually. Add-ons can post groups with their own titles through the Lua module or compiled plug-in SDK.
 
 Right-click any tab or the chat output for the shortcut menu when the interface draws the Chat Window Manager. It
-offers the manager, the **Window** layout menu, **Always Chat Here**, reply and tell shortcuts, **Channel**,
-**Language**, unread highlight and color, **Use Tell Windows**, and actions to clear or close chat. Use the manager
-to create, rename, detach, move, reorder, and combine tabs and windows or change routing, hit modes, and appearance.
-An overflow button lists all tabs when the strip fills. For the older menu with **Filters**, **Hit Modes** and
-tab management, turn on **Full right-click menus** in the manager. It starts off for each character. Both menus
-put **Chat Window Manager** in bright blue at the top. **Preview** opens the main tab's working menu. The …
-on a card opens that tab's menu without selecting it.
+offers **Chat Window Manager** in bright blue and **Use Chat Window Manager** at the top, then the **Window** layout
+menu, **Always Chat Here**, reply and tell shortcuts, **Channel**, **Language**, unread highlight and color, **Use
+Tell Windows**, and actions to clear or close chat. Use the manager to create, rename, detach, move, reorder, and
+combine tabs and windows or change routing, hit modes, and appearance. An overflow button lists all tabs when the
+strip fills. For the older menu with **Filters**, **Hit Modes** and tab management in short mode, turn on **Full
+right-click menus** in the manager. Turning **Use Chat Window Manager** off returns the traditional full menu without
+the manager's row, wherever that menu style is used. **Use Chat Window Manager** starts on for each character;
+**Full right-click menus** starts off. **Preview** opens the main tab's working menu. The … on a card opens that
+tab's menu without selecting it.
 
 Moving a tab keeps its filters, output and scroll position. Background tabs flash in their colour every half second
 for five seconds, then stay highlighted until selected. Later messages to a tab that is already highlighted do
@@ -192,7 +194,7 @@ They are kept as `ChannelMap0..108` in the character's UI ini and `User_1..153` 
 
 #### The journal
 
-The modern journal (`tasks.lua`) has Active and History pages. Active lists every current task, shared ones included, tracked quests first. The selected quest has Objectives, Description and Rewards:
+The modern journal (`tasks.lua`) has Active and History pages. Active lists every current task, shared ones included, tracked quests first. **Advanced** turns it into the crew's quest board: the actors-mesh task snapshots of every peer on the server are merged with your own by task id, shown as `[Type] (who have it) Name`, with an owner filter and a detail pane (objectives from a chosen owner, a **Who has this task** table and per-owner progress in the Progress tooltip). The selected quest has Objectives, Description and Rewards:
 
 - Objectives keep the native group/slot order, with every hidden `? ? ?` row and blank separator the task model supplies; no invented steps or dependencies.
 - Completed quests keep the native history request.
@@ -877,6 +879,7 @@ Each entry names the window and what is particular to it; the `hs.*` calls behin
 
 - **InventoryWindow**: the worn grid, numbers by EQType, carried slots, coins. The **Change Appearance** icon beside the character header opens the appearance editor. **Dye** opens the Armor Dye window. Testing: `test.inv.page=character|stats|bandolier|currency`.
   - An item or coin dropped between the worn slots goes to `IW_CharacterView`: CInventoryWnd::HandleLButtonUp's auto-equip (eqstr 5290 when it stays), or the coin back to the purse.
+  - The paper doll's art is Hailstone's own (`lib/dollart.lua`), not the stock window's animated class figure: a dark plate behind the whole worn grid and the character's class banner in the middle two columns of rows 2 to 5, with a glow, a turning halo and rising motes in the class colour. The pictures are packaged PNGs named by their content (`API.assets.InterfaceImageByHash`); a client without that read draws the plain slots. The art reads nothing that changes without its own redraw, which it asks for every 0.1 s (`ui.Clock`, `ui.RedrawIn`): a cached HUD keeps a window that draws only the art until then, and the Inventory window is no more volatile with the art than without it. Tests: `tests/inventory_doll_art_test.cpp`.
   - Stats page: every attribute and resist as total, base, heroic and cap, item bonuses, and `hs.CharacterStats`'s regeneration, unbuffed pools and defense (`app/lua_ui_stats.cpp`).
   - Bandolier page (Hailstone's: the stock window has none), drawn from `lib/bandolier.lua` over the hidden BandolierWnd.
   - Alt. Currency page: "Show all" (`AltCurr_DisplayMissingButton`), card click selects that row of `AltCurr_PointList`, Claim and Reclaim are `AltCurr_CreateItemButton` and `AltCurr_ReclaimButton`.
@@ -961,9 +964,9 @@ Helper: `lib/trade_common.lua`.
   selection revision own quantity and member questions. A full refresh or an update to that slot clears the
   selection and invalidates the answer even if the player selects the same key again.
 - **QuantityWnd**: number box, 1 / Half / All, where the game puts it.
-- **ItemDisplayWindow**..#6: one scrolling card: flag chips (Collectible and No Destroy too), class / race / deity / slot lines, a stat grid that folds as it narrows, heroic bonuses, description.
+- **ItemDisplayWindow**..#6: a fixed header with the icon, name, flag chips (Collectible and No Destroy too), and class / race / deity / slot lines. The scrollable body contains the stat grid in the stock window's three columns (each cell at the row the game gives it), heroic bonuses, augment sockets and the description.
   The deity line uses the item's RoF2 restriction mask. Bit 0 is Agnostic, and bits 1–16 correspond to deity IDs 201–216.
-- **LootWnd**: filled slots as tiles, Loot All.
+- **LootWnd**: filled slots as tiles, Loot All. A loot window opened by a script or plugin does not take keyboard focus while you type.
 - **SkillsWindow**: sortable, searchable list.
 
 Testing: `HAILSTONE_COMMERCE_TEST=merchant|bank|give:<item id>` near the NPC.
@@ -1457,11 +1460,12 @@ across open item displays for one frame. They read each displayed item separatel
 
 ItemDisplayWindow (.. #6) over `game/item_display.h`, pieces placed where the game places them (`hs.ChildRect`, relative to the parent).
 
-- **Show Item ID** adds the item's numeric ID to the end of its description. The option is on by default and updates
+- **Show Item ID** adds the item's numeric ID to its description, before any detailed spell descriptions (with an augment's Solvent line right before it). The option is on by default and updates
   open item windows as soon as it changes. Find it under **Options → Interface** in Modern or
   **Options → Interface** in Gamepad. The choice is saved as `items.show_id` in the character's `hailstone.ini`.
   In Gamepad's Item Details, use the right stick or mouse wheel to scroll through long descriptions.
 - The description has CreatePlaceableString's "This item is placeable in ..." line, the collection hint and a trophy's benefit lines. `net::Item::placeable_flags`, `collectible`, `no_destroy` and `trophy_benefit` read fields EQEmu's struct calls unknown; `ItemDisplayContext::trophy_benefit` gives the benefit.
+- **Item Lore** adds the item's lore string to its description as MacroQuest's Item Display shows it (`Item Lore: ...`), its label in the item window's label colour and the lore text in its description colour (game/spell_slot_colors.h; Options > QoL). One leading `*` (the lore-item marker the `Lore` TLO reads) is left out, and the line is hidden when the lore is empty or is the item's own name. The developer item window (`ui/item_windows.cpp`) shows the same line.
 - A left click on `IconButton` (`hs.ClickChild(window, "IconButton", "left")`) links the item into the active chat input (the Always Chat Here one when set), as Link All does (`request_chat_link_all`); not while `game::benefit_flag_max` is above 0.
 
 #### `lua_ui_dialogs.cpp`
@@ -1696,6 +1700,7 @@ when they arrive. The player can type a name while waiting. Create requires 4 to
     which opens by itself in the world while windows still wait. Started windows open without taking the focus.
     BoxLaunchWnd has two tabs (two pages, LB / RB, on the Gamepad interface): **Logged in characters**, the launch,
     first while there is one, and **Start characters**, the sets below; Start moves to the first.
+  - **Crew window** (`/crew`, `ClientApp::crew_command`/`draw_crew_window` in `client_app_ui.cpp`): the peers of the actors mesh (`hs:crew` mailbox, `app/crew_actors.h`) plus the box set's running windows in one table: Name, HP, Mana, End, Dist (same zone and instance only), Zone and Buffs (expandable into buff/song and pet-buff rows with time left, caster and hits). The name is clickable to attach/release; a headless box row has **Attach** (needs a display login or a window already showing a box, and the box must be in the world with its stream link ready) and **New window**, which starts a separate display login window with `--box-attach <name>` so a window playing its own character can show another box. The selected box's **Release** detaches it. `/crew <name>`, `/crew release`, `/crew launch <name>` and `/crew relay <text>` are the same actions from Sentinel's peer UI; a box forwards `/crew` to its attached display as a `DisplayRequestKind::RunLine`. Modern's Inventory Compare and Inventory Manager read the crew inventory snapshots (`lib/crewinventory.lua`, `hs.UI.crew.Inventory`), and **Trade to** asks the owner over the mesh to trade the item (the owner hands off to Sentinel's `/crewtradeask` or walks and runs `/crewtrade`).
   - **Starting from the world** (`hs.BoxSets`, `hs.BoxSetsDo`): BoxLaunchWnd also lists the server's box sets. Pick
     one (it opens on the set holding this window's account) and tick its characters, then Start launches the ticked
     ones, each in a window of its own, with the set's pacing, grid, background frame rate and relaunch. The ticks

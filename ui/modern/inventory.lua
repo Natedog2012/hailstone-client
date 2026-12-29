@@ -1,4 +1,4 @@
--- Inventory: replaces the game's InventoryWindow. The worn slots as a grid with the weapons apart, the character's
+-- Inventory: replaces the game's InventoryWindow. The worn slots around a paper-doll drop area, the character's
 -- numbers beside them (the game's own labels by EQType, in the colours the game gives them), the ten carried slots,
 -- coins, and the game's buttons, with Advanced Inventory (Hailstone: inventorymanager.lua, where the search of
 -- everything you have, Stack / Sort and the item marks are). The Stats page has every number the game gives (each attribute and resist as
@@ -10,7 +10,10 @@ local hud = dofile("lib/hud.lua")
 local items = dofile("lib/items.lua")
 local tools = dofile("lib/itemtools.lua")
 local band = dofile("lib/bandolier.lua")
+local crew = dofile("lib/crewinventory.lua")
 local icons = dofile("lib/menuicons.lua")
+local social = dofile("lib/social.lua")
+local dollart = dofile("lib/dollart.lua")
 local T = hud.T
 local C = T.color
 local WINDOW = "InventoryWindow"
@@ -24,17 +27,20 @@ local function drawSlot(slot, x, y, size, scale, placeholder)
   end
 end
 
--- Worn slots (hs.Item numbers), as rows of the grid.
-local WORN = {
-  { 1, 2, 3, 4, 5 },        -- ear, head, face, ear, neck
-  { 6, 7, 8, 17, 20 },      -- shoulders, arms, back, chest, waist
-  { 9, 10, 12, 15, 16 },    -- wrists, hands, fingers
-  { 18, 19, 0, 21, 22 },    -- legs, feet, charm, power source, ammo
+-- Equipment surrounds the paper doll, with weapons and ammo along the bottom.
+local DOLL_ROWS = {
+  {  1,     2,     3,  4 },
+  { 17, false, false,  5 },
+  {  7, false, false,  8 },
+  { 20, false, false,  6 },
+  {  9, false, false, 10 },
+  { 18,    12,     0, 19 },
+  { false, 15,    16, 21 },
+  { 13,    14,    11, 22 },
 }
-local WEAPONS = { 13, 14, 11 } -- primary, secondary, range
 local SHORT = { -- names to show in an empty slot (hs.SlotName's are long)
-  [0] = "Charm", [1] = "Ear", [2] = "Head", [3] = "Face", [4] = "Ear", [5] = "Neck", [6] = "Shoulder", [7] = "Arms",
-  [8] = "Back", [9] = "Wrist", [10] = "Wrist", [11] = "Range", [12] = "Hands", [13] = "Primary", [14] = "Offhand",
+  [0] = "Charm", [1] = "Ear", [2] = "Head", [3] = "Face", [4] = "Ear", [5] = "Neck", [6] = "Shldr", [7] = "Arms",
+  [8] = "Back", [9] = "Wrist", [10] = "Wrist", [11] = "Range", [12] = "Hands", [13] = "Main", [14] = "Off",
   [15] = "Ring", [16] = "Ring", [17] = "Chest", [18] = "Legs", [19] = "Feet", [20] = "Waist", [21] = "Power",
   [22] = "Ammo",
 }
@@ -45,7 +51,12 @@ local LEFT_W = 5 * SLOT + 4 * GAP
 local STATS_W = 260
 local W = LEFT_W + 18 + STATS_W
 local HEADER_H, TABS_H = 46, 28
-local BODY_H = 4 * (SLOT + GAP) + 10 + SLOT + 14
+local DOLL_SLOT, DOLL_GAP = 46, 5
+local DOLL_MAX_SLOT = 64
+local DOLL_STEP = DOLL_SLOT + DOLL_GAP
+local DOLL_W = #DOLL_ROWS[1] * DOLL_STEP - DOLL_GAP
+local DOLL_H = #DOLL_ROWS * DOLL_STEP - DOLL_GAP
+local BODY_H = DOLL_H + 14
 local FOOT_H = SLOT + 12 + 34 + 2 * 32 + 2
 local H = HEADER_H + TABS_H + BODY_H + FOOT_H
 -- The window is resizable, no smaller than W x its height (OPTS.size): the pages get the width and the extra height
@@ -61,6 +72,23 @@ local GAME_PAGE = { character = 0, stats = 1, bandolier = 0, currency = 4 }
 local showMissing = false
 
 local function label(t) local text, r, g, b = API.character.Label(t) return text or "", r and { r, g, b, 1 } or nil end
+
+-- The paper doll's art (lib/dollart.lua): the packaged pictures, read by their content names. The class is the
+-- character's class label looked up among the sixteen (lib/social.lua), asked again only when that label changes.
+local HAS_DOLL_ART = API.Supports and API.Supports("assets", "InterfaceImageByHash") == true
+local dollLabel, dollClass = nil, nil
+local function classId()
+  local text = API.character.Label(3)
+  if text ~= dollLabel then
+    local entry = social.Class(text)
+    dollLabel, dollClass = text, entry and entry.bit + 1 or nil
+  end
+  return dollClass
+end
+local function art(name)
+  if not HAS_DOLL_ART then return nil end
+  return API.assets.InterfaceImageByHash(name)
+end
 
 -- A label type the stock client has none of (hs.Label gives "Unknown\tLabel<n>" for it) is filled in only by a
 -- server's own client (the NMS plugin's mitigation 6668 and avoidance 6667), so its row is drawn only when that
@@ -90,37 +118,138 @@ local function pool(x, y, w, s, name, cur, max, color)
   return th + 12 * s
 end
 
-local function characterPage(x, y, s)
-  local sz, gap = SLOT * s, GAP * s
-  -- the doll: the worn grid and the weapons stand for the game's paper doll (IW_CharacterView). An item or coin held
-  -- on the cursor and dropped between the slots goes to the window (CInventoryWnd::HandleLButtonUp: the item is
-  -- equipped or put away, eqstr 5290 when it stays; coin goes back to the purse). The slots, drawn after it, keep
-  -- their own drops.
-  if API.inventory.Item(API.inventory.CursorSlot) or API.cursor.Coin() then
-    local dx1, dy1 = x + LEFT_W * s, y + 4 * (sz + gap) + 10 * s + sz
-    if T.Hit("##doll", x - 4 * s, y - 4 * s, dx1 + 4 * s, dy1 + 4 * s) then
+local compareSlot = 13
+
+local function compareRows(x, y, s, w, h)
+  ui.SetCursorScreenPos(x, y)
+  ui.BeginChild("##slot-comparison", w, h, false)
+  ui.Text(API.inventory.SlotName(compareSlot) or "Equipment")
+  local _, lh = ui.CalcTextSize("Ag")
+  local iconSz = math.floor(lh + 2 * s)
+  local linkCol = C.chatLink or C.accent
+  local rowIdx = 0
+  local function row(name, item, ready, isSelf)
+    rowIdx = rowIdx + 1
+    ui.TableNextRow()
+    ui.TableNextColumn()
+    ui.Text(name)
+    ui.TableNextColumn()
+    local itemName = item and item.name
+    if not itemName or itemName == "" then
+      ui.TextColored(C.faint[1], C.faint[2], C.faint[3], 1, ready and "Empty slot" or "Inventory unavailable")
+      return
+    end
+    local icon = item.icon
+    if icon and icon > 0 then
+      local tex, u0, v0, u1, v1 = API.assets.ItemIcon(icon)
+      if tex then
+        local ix, iy = ui.GetCursorScreenPos()
+        T.Icon(ix, iy, iconSz, s, tex, u0, v0, u1, v1, nil, { radius = 3 })
+        ui.Dummy(iconSz, iconSz)
+        ui.SameLine(0, 5 * s)
+      end
+    end
+    local canOpen = isSelf or (item.id and item.id > 0 and API.inventory.InspectItem ~= nil)
+    if canOpen then
+      local lx, ly = ui.GetCursorScreenPos()
+      local tw, th = ui.CalcTextSize(itemName)
+      local avail = ui.GetContentRegionAvail()
+      local hitW = math.min(tw, math.max(20 * s, avail))
+      local clicked = ui.InvisibleButton("##cmpitem" .. rowIdx, hitW, th)
+      local hov = ui.IsItemHovered()
+      local col = hov and C.accent or linkCol
+      ui.SetCursorScreenPos(lx, ly)
+      ui.TextColored(col[1], col[2], col[3], 1, itemName)
+      if hov then
+        ui.DrawLine(lx, ly + th, lx + hitW, ly + th, col[1], col[2], col[3], 0.9, 1)
+        local tip = "Click to inspect"
+        if item.augs and item.augs ~= "" then tip = tip .. "\nAugments: " .. item.augs:gsub(";", ", ") end
+        ui.SetTooltip(tip)
+      end
+      if clicked then
+        if isSelf then API.inventory.ClickSlot(compareSlot, nil, "rightheld")
+        else API.inventory.InspectItem(item.id, itemName) end
+      end
+    else
+      ui.Text(itemName)
+    end
+  end
+  -- One row per character, as the equipped Visual tab's comparison table in EZInventory.
+  local peers = crew.Peers()
+  if ui.BeginTable("##slot-comparison-rows", 2, ui.TableFlags.RowBg | ui.TableFlags.BordersInnerV, 0, 0) then
+    ui.TableSetupColumn("Character", ui.TableColumnFlags.WidthFixed, 100 * s)
+    ui.TableSetupColumn("Item", ui.TableColumnFlags.WidthStretch)
+    ui.TableHeadersRow()
+    local item = API.inventory.Item(compareSlot)
+    row("My Character", item, true, true)
+    for _, peer in ipairs(peers) do
+      local worn = peer.snapshot and peer.snapshot.worn[compareSlot]
+      local wornItem = worn and (worn.item or { id = worn[3], icon = worn[4], name = worn[9] }) or nil
+      row(peer.name, wornItem, peer.snapshot ~= nil, false)
+    end
+    ui.EndTable()
+  end
+  if #peers == 0 then ui.Text("No connected characters") end
+  ui.EndChild()
+end
+
+local function characterPage(x, y, s, compare, w, h)
+  -- Scale paper-doll slots cleanly with resized window height/width while keeping STATS_W for the right pane.
+  local gap = DOLL_GAP * s
+  local maxLeftW = math.max(LEFT_W * s, math.min(w * 0.46, w - (STATS_W + 18) * s))
+  local fitH = (h - 10 * s - (#DOLL_ROWS - 1) * gap) / #DOLL_ROWS
+  local fitW = (maxLeftW - 8 * s - (#DOLL_ROWS[1] - 1) * gap) / #DOLL_ROWS[1]
+  local slotSz = math.max(DOLL_SLOT * s, math.min(fitH, fitW, DOLL_MAX_SLOT * s))
+  local step = slotSz + gap
+  local dollW = #DOLL_ROWS[1] * step - gap
+  local dollH = #DOLL_ROWS * step - gap
+  local leftW = math.max(LEFT_W * s, dollW + 8 * s)
+  local dollX = x + (leftW - dollW) / 2
+  -- Hailstone's own art behind the slots: the plate over the whole grid and the class banner in the middle of it
+  -- (the middle two columns of rows 2 to 5).
+  local id = classId()
+  local plate, pw, ph = art(dollart.PLATE)
+  local emblem, ew, eh
+  if id then emblem, ew, eh = art(dollart.EMBLEMS[id]) end
+  if plate or emblem then
+    dollart.Draw(dollX, y, dollW, dollH, dollX + step, y + step, dollX + 3 * step - gap, y + 5 * step - gap, s,
+      (ui.Clock or ui.GetTime)(), T.ClassColor(id), plate, pw, ph, emblem, ew, eh)
+  end
+  -- A drop between slots goes through IW_CharacterView, which equips or stows a held item
+  -- or returns a held coin to the purse. Slots drawn after the drop area keep their own drops.
+  if not compare and (API.inventory.Item(API.inventory.CursorSlot) or API.cursor.Coin()) then
+    local x0, y0 = dollX - 2 * s, y - 2 * s
+    local x1, y1 = dollX + dollW + 2 * s, y + dollH + 2 * s
+    if T.Hit("##doll", x0, y0, x1, y1) then
       API.windows.ClickChild(WINDOW, "IW_CharacterView", "left")
     end
     if ui.IsItemHovered() then
-      ui.DrawRect(x - 4 * s, y - 4 * s, dx1 + 4 * s, dy1 + 4 * s, C.accent[1], C.accent[2], C.accent[3], 0.6, 6 * s, 1.5 * s)
+      ui.DrawRect(x0, y0, x1, y1, C.accent[1], C.accent[2], C.accent[3], 0.6, 6 * s, 1.5 * s)
     end
   end
-  -- worn grid
-  for r, row in ipairs(WORN) do
+  for r, row in ipairs(DOLL_ROWS) do
     for c, slot in ipairs(row) do
-      drawSlot(slot, x + (c - 1) * (sz + gap), y + (r - 1) * (sz + gap), sz, s, SHORT[slot])
+      if slot then
+        local slotX = dollX + (c - 1) * step
+        local slotY = y + (r - 1) * step
+        if compare then
+          items.Slot("##compare-slot" .. slot, slotX, slotY, slotSz, s, API.inventory.Item(slot),
+            SHORT[slot], API.inventory.SlotName(slot), function(button)
+              if button == "left" then compareSlot = slot
+              elseif button == "rightheld" then API.inventory.ClickSlot(slot, nil, "rightheld") end
+            end, { selected = compareSlot == slot })
+        else
+          items.InvSlot(slot, nil, slotX, slotY, slotSz, s, SHORT[slot])
+        end
+      end
     end
   end
-  -- weapons, centred under the grid
-  local wy = y + 4 * (sz + gap) + 10 * s
-  local wx = x + (LEFT_W * s - (3 * sz + 2 * gap)) / 2
-  ui.DrawLine(x, wy - 6 * s, x + LEFT_W * s, wy - 6 * s, C.ink[1], C.ink[2], C.ink[3], 0.06, 1)
-  for k, slot in ipairs(WEAPONS) do drawSlot(slot, wx + (k - 1) * (sz + gap), wy, sz, s, SHORT[slot]) end
 
   -- the numbers
-  local sx = x + (LEFT_W + 18) * s
-  local sw = (bodyW - LEFT_W - 18) * s
-  ui.DrawRectFilled(sx - 9 * s, y - 2 * s, sx - 8 * s, y + bodyH * s - 14 * s, C.ink[1], C.ink[2], C.ink[3], 0.06)
+  local sx = x + leftW + 18 * s
+  local sw = math.max(STATS_W * s, w - leftW - 18 * s)
+  if compare then return compareRows(sx, y, s, sw, h) end
+  ui.DrawRectFilled(sx - 9 * s, y - 2 * s, sx - 8 * s, y + h - 14 * s, C.ink[1], C.ink[2], C.ink[3], 0.06)
   local yy = y
   yy = yy + pool(sx, yy, sw, s, "Health", 17, 18, C.hp)
   local _, _, manaRaw = API.character.Gauge(2)
@@ -154,8 +283,7 @@ end
 -- onto the cursor as items, the quantity dialog up to a stack), Reclaim puts every item of the selected currency
 -- carried (worn, packs and bags, the cursor) back into the count (both OP_AltCurrencyReclaim).
 local CURRENCY_LIST = "AltCurr_PointList"
-local function currencyPage(x, y, s)
-  local h = bodyH
+local function currencyPage(x, y, s, w, h)
   local _, crystals = API.windows.ChildState(WINDOW, "IW_CrystalBalances")
   if crystals then
     local radiant = API.windows.Text(WINDOW, "IW_GoodPoints")
@@ -165,16 +293,16 @@ local function currencyPage(x, y, s)
       { "IW_CreateEbon", "Ebon: " .. T.Thousands(tonumber(ebon) or 0), "Create Ebon Crystal items" },
       { "IW_ReclaimCrystals", "Reclaim All", "Reclaim all carried Radiant and Ebon Crystals" },
     }
-    local w = (bodyW * s - 12 * s) / #actions
+    local cw = (w - 12 * s) / #actions
     for i, action in ipairs(actions) do
-      local left = x + (i - 1) * (w + 6 * s)
+      local left = x + (i - 1) * (cw + 6 * s)
       local enabled = API.windows.ChildState(WINDOW, action[1])
-      if T.Button("##" .. action[1], left, y, left + w, y + 26 * s, s, action[2],
+      if T.Button("##" .. action[1], left, y, left + cw, y + 26 * s, s, action[2],
           { enabled = enabled == true, tooltip = action[3] }) then
         API.windows.ClickChild(WINDOW, action[1], "left")
       end
     end
-    y, h = y + 34 * s, h - 34
+    y, h = y + 34 * s, h - 34 * s
   end
   local _, gameMissing = API.windows.ChildState(WINDOW, "AltCurr_DisplayMissingButton")
   if (gameMissing == true) ~= showMissing then API.windows.ClickChild(WINDOW, "AltCurr_DisplayMissingButton", "left") end
@@ -184,7 +312,7 @@ local function currencyPage(x, y, s)
   for _, c in ipairs(list) do if (c.count or 0) > 0 then held = held + 1 end end
   T.Text(x, y, string.format("%d held", held), C.muted, T.font.small)
   local tw = T.TextSize("Show all", T.font.small)
-  if T.Button("##missing", x + bodyW * s - tw - 30 * s, y - 3 * s, x + bodyW * s, y + 21 * s, s, "Show all",
+  if T.Button("##missing", x + w - tw - 30 * s, y - 3 * s, x + w, y + 21 * s, s, "Show all",
       { primary = showMissing, tooltip = "Also the currencies you have none of" }) then
     showMissing = not showMissing
   end
@@ -194,7 +322,7 @@ local function currencyPage(x, y, s)
   end
   local _, _, sel = API.windows.ListInfo(WINDOW, CURRENCY_LIST)
   ui.SetCursorScreenPos(x, y + 30 * s)
-  ui.BeginChild("##currencies", bodyW * s, math.max(1, h - 30 - 54) * s, false)
+  ui.BeginChild("##currencies", w, math.max(1, h - 84 * s), false)
   local cw = ui.GetContentRegionAvail()
   local cols = 2
   local cardW = (cw - (cols - 1) * 8 * s) / cols
@@ -221,14 +349,14 @@ local function currencyPage(x, y, s)
   end
   ui.EndChild()
   -- Claim and Reclaim, enabled as the game's buttons are; clear of the line over the search field (ty0 - 8)
-  local by = y + (h - 46) * s
+  local by = y + h - 46 * s
   local bw = 120 * s
   local actions = {
     { "AltCurr_CreateItemButton", "Claim", "Take the selected currency out onto the cursor as items" },
     { "AltCurr_ReclaimButton", "Reclaim", "Put every item of the selected currency you carry back into its count" },
   }
   for k, a in ipairs(actions) do
-    local bx1 = x + bodyW * s - (#actions - k) * (bw + 6 * s)
+    local bx1 = x + w - (#actions - k) * (bw + 6 * s)
     local enabled = API.windows.ChildState(WINDOW, a[1])
     if T.Button("##" .. a[1], bx1 - bw, by, bx1, by + 26 * s, s, a[2], { enabled = enabled == true, tooltip = a[3] }) then
       API.windows.ClickChild(WINDOW, a[1], "left")
@@ -240,9 +368,9 @@ end
 -- ---------------------------------------------------------------- bandolier page
 -- The sets on the left, the selected set's weapons and the game's buttons on the right; clear of the line over the
 -- search field (ty0 - 8).
-local function bandolierPage(x, y, s)
+local function bandolierPage(x, y, s, w, h)
   ui.SetCursorScreenPos(x, y)
-  ui.BeginChild("##bandolier", bodyW * s, (bodyH - 16) * s, false)
+  ui.BeginChild("##bandolier", w, h, false)
   local cw, ch = ui.GetContentRegionAvail()
   local listW = math.floor(cw * 0.4)
   band.List(listW, ch)
@@ -320,9 +448,9 @@ local function statTable(x, y, w, rows, s)
   return y
 end
 
-local function statsPage(x, y, s)
+local function statsPage(x, y, s, w, h)
   ui.SetCursorScreenPos(x, y)
-  ui.BeginChild("##stats", bodyW * s, bodyH * s, false)
+  ui.BeginChild("##stats", w, h, false)
   local cx, cy = ui.GetCursorScreenPos()
   local cw = ui.GetContentRegionAvail()
   -- the right column (attributes, resists and the item bonuses' two columns of "current / cap") gets the larger share
@@ -415,7 +543,7 @@ local function statsPage(x, y, s)
 end
 
 local PAGES = { { "character", "Character" }, { "stats", "Stats" }, { "bandolier", "Bandolier" },
-  { "currency", "Alt. Currency" } }
+  { "currency", "Alt. Currency" }, { "compare", "Compare" } }
 -- In two rows of three. Advanced Inventory is Hailstone's (InventoryManagerWnd).
 local BUTTONS = {
   { "IW_Skills", "Skills" }, { "IW_AltAdvBtn", "Alt. Advancement" },
@@ -471,6 +599,7 @@ local OPTS = {
   keepTitle = true,
 }
 local function body(x, y, w, h, s)
+  local vitalityShown = hasVitality()
   -- On a smaller display keep the action rows on the parent and scroll everything above them as a unit.
   local per = w < 480 * s and 2 or BUTTONS_PER_ROW
   local rows = math.ceil(#BUTTONS / per)
@@ -523,7 +652,10 @@ local function body(x, y, w, h, s)
   -- pages
   local ty = y + HEADER_H * s
   local tx = x
+  local canCompare = crew.Provider() ~= nil
+  if page == "compare" and not canCompare then page = "character" end
   for k, p in ipairs(PAGES) do
+    if p[1] == "compare" and not canCompare then break end
     local tw = T.TextSize(p[2], T.font.small)
     local up = (page == p[1])
     local clicked = T.Hit("##page" .. k, tx - 4 * s, ty, tx + tw + 4 * s, ty + 22 * s)
@@ -540,13 +672,16 @@ local function body(x, y, w, h, s)
   if API.windows.TabPage(WINDOW, "IW_Subwindows") ~= gamePage then API.windows.SetTabPage(WINDOW, "IW_Subwindows", gamePage) end
   local by = ty + TABS_H * s + 4 * s
   tools.ModeBanner("##inv", math.max(tx, x + 260 * s), x + w, ty, s) -- after the tabs
-  if page == "stats" then statsPage(x, by, s)
-  elseif page == "bandolier" then bandolierPage(x, by, s)
-  elseif page == "currency" then currencyPage(x, by, s)
-  else characterPage(x, by, s) end
+  -- The footer stays at the bottom of the window and the page takes the room above it, so a resized window grows the
+  -- page (the Compare table's item column, the Stats columns and the Bandolier and currency lists with it).
+  local fy = y + (HEADER_H + TABS_H + bodyH) * s
+  local pageH = fy - 8 * s - by
+  if page == "stats" then statsPage(x, by, s, w, pageH)
+  elseif page == "bandolier" then bandolierPage(x, by, s, w, pageH)
+  elseif page == "currency" then currencyPage(x, by, s, w, pageH)
+  else characterPage(x, by, s, page == "compare", w, pageH) end
 
   -- the carried slots
-  local fy = y + (HEADER_H + TABS_H + bodyH) * s
   ui.DrawLine(x, fy - 8 * s, x + w, fy - 8 * s, C.ink[1], C.ink[2], C.ink[3], 0.06, 1)
   local sz = SLOT * s
   -- the spacing they have at the window's own width, from the left: a wider window does not spread them
@@ -593,7 +728,7 @@ local function body(x, y, w, h, s)
   end
 
   local btnY = cy + 34 * s
-  if hasVitality() then
+  if vitalityShown then
     local half = (w - 16 * s) / 2
     vitality(x, btnY, half, s, 147, "XP vitality", C.xp)
     if (tonumber((API.character.Label(2))) or 0) >= 51 then

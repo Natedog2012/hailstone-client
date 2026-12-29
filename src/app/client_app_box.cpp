@@ -156,6 +156,8 @@ void ClientApp::update_box_launch() {
     if (screen_ == Screen::Loading || screen_ == Screen::InGame) box_entering_ = false;
     update_box_pick(now);
     update_box_self_status(now);
+    for (const auto& [process, code] : crew_windows_.poll())
+        log::info("crew: display window closed ({})", code);
 
     // on the login screen: which of the picked set's accounts have a window running (the copy leaves them alone),
     // read on the reader thread (core/file_writer.h) every few seconds
@@ -201,6 +203,21 @@ void ClientApp::update_box_launch() {
             return box_launch_watch_.live(box_dir_, account);
         });
         update_box_display();
+        // A display window started from the Crew window's New window (--box-attach <name>): attach once the box is in
+        // the world and its stream link is known.
+        if (!box_attach_pending_.empty() && !plays_own_character() && !showing_box() && box_copies_) {
+            if (const auto found = find_box_window(box_view_, box_attach_pending_)) {
+                const BoxViewRow& w = box_view_[*found];
+                if (w.box && (w.state == BoxWindowState::InWorld || w.state == BoxWindowState::Camping)) {
+                    if (const auto b = std::ranges::find(box_display_boxes_, w.entry.username, &BoxCopies::Box::account);
+                        b != box_display_boxes_.end() && !box_display_refusals_.contains(w.entry.username)) {
+                        log::info("crew: attaching to {}", w.character.empty() ? w.entry.username : w.character);
+                        show_box(b->epoch);
+                        box_attach_pending_.clear();
+                    }
+                }
+            }
+        }
         // the panel's view
         ui::BoxLaunchView v;
         v.set = !box_launcher_.empty() ? box_launcher_.set().name : set ? set->name : std::string();

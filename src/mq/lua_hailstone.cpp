@@ -11,7 +11,8 @@
 //            zone_name(id), autoskill_list(), alt_abilities()
 //   actions: hailstone.right_click_item(slot [, class]), close_spell_book(), clear_spell_recovery(),
 //            set_window_pet(id), inspect_item(id [, augments]), set_max_camera_distance(d), hold_autoskill(on),
-//            use_ability(kind, name), train_aa(group)
+//            use_ability(kind, name), train_aa(group), combine_container([slot]), put_away_cursor(),
+//            clear_container(slot), load_combine_container(slot, items)
 //   always:  hailstone.chat(text [, color]), chat_group(title, lines), server_dir(), server_rule(section, key), character_dir(),
 //            max_camera_distance()
 // The core calls the script's functions on the script's own state, outside its coroutine, with its capabilities and
@@ -37,6 +38,7 @@
 #include "core/process_serial.h"
 #include "game/eq_names.h"
 #include "game/item_links.h"
+#include "game/tradeskill.h"
 #include "game/server_ext_chain.h"
 #include "game/spells.h"
 #include "game/zone_names.h"
@@ -2248,6 +2250,128 @@ int l_set_max_camera_distance(lua_State* L) {
     return 0;
 }
 
+std::optional<std::int16_t> parse_container_arg(lua_State* L, int idx) {
+    if (lua_isnoneornil(L, idx)) return std::int16_t{-1};
+    if (lua_isinteger(L, idx)) {
+        const lua_Integer v = lua_tointeger(L, idx);
+        if (v == -1) return std::int16_t{-1};
+        if (v >= 0 && v <= net::kSlotCursor) return static_cast<std::int16_t>(v);
+        return std::nullopt;
+    }
+    if (lua_type(L, idx) == LUA_TSTRING) {
+        std::size_t len = 0;
+        const char* text = lua_tolstring(L, idx, &len);
+        const game::CombineCommand cmd = game::parse_combine_command(std::string_view(text, len));
+        if (cmd.target == game::CombineCommand::Target::World) return std::int16_t{-1};
+        if (cmd.target == game::CombineCommand::Target::Bag) return cmd.bag_slot;
+    }
+    return std::nullopt;
+}
+
+// hailstone.combine_container([slot]): combines a bag (23..32 / "pack1".."pack10") or the open world container
+// (-1 / "enviro" / nil) via OP_TradeSkillCombine (actions; also honors [commands] /combine).
+int l_combine_container(lua_State* L) {
+    net::GameConnection* c = acting(L, "hailstone.combine_container");
+    const auto slot = parse_container_arg(L, 1);
+    if (!slot) return luaL_argerror(L, 1, "expected pack slot 0..33, 'pack1'..'pack10', 'enviro', or -1");
+    bool ok = false;
+    if (c && c->allow_server_command("/combine")) {
+        if (*slot < 0) {
+            c->combine_world_container();
+            ok = c->combine_pending();
+        } else {
+            ok = c->combine_container(*slot);
+        }
+    }
+    lua_pushboolean(L, ok);
+    return 1;
+}
+
+// hailstone.put_away_cursor(): stows the cursor item into pack stacks or free pack/bag slots (never equips)
+// (actions; also honors [commands] /autoinventory).
+int l_put_away_cursor(lua_State* L) {
+    net::GameConnection* c = acting(L, "hailstone.put_away_cursor");
+    lua_pushboolean(L, c && c->allow_server_command("/autoinventory") && c->put_away_cursor());
+    return 1;
+}
+
+// hailstone.clear_container(slot): moves all items out of container `slot` (23..32, "pack1".."pack10", or "enviro"/-1)
+// into other carried pack slots/stacks (actions; also honors [commands] /itemnotify). Returns ok [, error].
+int l_clear_container(lua_State* L) {
+    net::GameConnection* c = acting(L, "hailstone.clear_container");
+    const auto slot = parse_container_arg(L, 1);
+    if (!slot) return luaL_argerror(L, 1, "expected pack slot 0..33, 'pack1'..'pack10', 'enviro', or -1");
+    if (!c) {
+        lua_pushboolean(L, 0);
+        lua_pushstring(L, "No active connection.");
+        return 2;
+    }
+    auto& res = plugin::lua_keep<net::GameConnection::CombineLoadResult>(L);
+    plugin::cxx_guard(L, [&] { res = c->clear_combine_container(*slot); });
+    lua_pushboolean(L, res.ok);
+    if (res.ok) return 1;
+    lua_pushlstring(L, res.error.data(), res.error.size());
+    return 2;
+}
+
+// hailstone.load_combine_container(slot, items): atomically verifies and places ingredients {{name=..., qty=...} | {id=..., qty=...}}
+// into container `slot` (23..32, "pack1".."pack10", or "enviro"/-1) in one step (actions; also honors [commands] /itemnotify).
+// Returns ok [, error].
+int l_load_combine_container(lua_State* L) {
+    net::GameConnection* c = acting(L, "hailstone.load_combine_container");
+    const auto slot = parse_container_arg(L, 1);
+    if (!slot) return luaL_argerror(L, 1, "expected pack slot 0..33, 'pack1'..'pack10', 'enviro', or -1");
+    luaL_checktype(L, 2, LUA_TTABLE);
+    if (!c) {
+        lua_pushboolean(L, 0);
+        lua_pushstring(L, "No active connection.");
+        return 2;
+    }
+    if (!c->allow_server_command("/itemnotify")) {
+        lua_pushboolean(L, 0);
+        lua_pushstring(L, "Blocked by server command policy.");
+        return 2;
+    }
+    struct LoadWork {
+        std::vector<net::GameConnection::CombineLoadItem> items;
+        net::GameConnection::CombineLoadResult res;
+    };
+    auto& work = plugin::lua_keep<LoadWork>(L);
+    work.items.clear();
+    const lua_Unsigned n = lua_rawlen(L, 2);
+    plugin::cxx_guard(L, [&] { work.items.reserve(static_cast<std::size_t>(n)); });
+    for (lua_Unsigned i = 1; i <= n; ++i) {
+        lua_rawgeti(L, 2, static_cast<lua_Integer>(i));
+        if (!lua_istable(L, -1)) {
+            lua_pop(L, 1);
+            return luaL_argerror(L, 2, "each ingredient must be a table");
+        }
+        net::GameConnection::CombineLoadItem item;
+        lua_getfield(L, -1, "id");
+        if (lua_isinteger(L, -1)) item.id = static_cast<std::uint32_t>(std::max<lua_Integer>(0, lua_tointeger(L, -1)));
+        lua_pop(L, 1);
+        lua_getfield(L, -1, "name");
+        if (lua_type(L, -1) == LUA_TSTRING) {
+            std::size_t len = 0;
+            const char* p = lua_tolstring(L, -1, &len);
+            plugin::cxx_guard(L, [&] { item.name.assign(p, len); });
+        }
+        lua_pop(L, 1);
+        lua_getfield(L, -1, "qty");
+        if (lua_isinteger(L, -1)) item.qty = static_cast<std::uint32_t>(std::max<lua_Integer>(0, lua_tointeger(L, -1)));
+        lua_pop(L, 2); // qty + entry table
+        plugin::cxx_guard(L, [&] { work.items.push_back(std::move(item)); });
+    }
+    plugin::cxx_guard(L, [&] {
+        work.res = c->load_combine_container(*slot, work.items);
+        work.items.clear();
+    });
+    lua_pushboolean(L, work.res.ok);
+    if (work.res.ok) return 1;
+    lua_pushlstring(L, work.res.error.data(), work.res.error.size());
+    return 2;
+}
+
 } // namespace
 
 void refresh_ucs_hook(Script& s, bool channel_changed) {
@@ -2376,7 +2500,11 @@ void register_hailstone(lua_State* L) {
              {"set_window_pet", l_set_window_pet},
              {"inspect_item", l_inspect_item},
              {"max_camera_distance", l_max_camera_distance},
-             {"set_max_camera_distance", l_set_max_camera_distance}}) {
+             {"set_max_camera_distance", l_set_max_camera_distance},
+             {"combine_container", l_combine_container},
+             {"put_away_cursor", l_put_away_cursor},
+             {"clear_container", l_clear_container},
+             {"load_combine_container", l_load_combine_container}}) {
         lua_pushcfunction(L, fn);
         lua_setfield(L, -2, n);
     }

@@ -57,7 +57,11 @@
 extern "C" {
 #endif
 
-#define HAILSTONE_PLUGIN_ABI 4
+/* ABI history: 1 through 4 are upstream's, and keep their field offsets. The headless branch used 5 through 11 for
+ * its own table, with different offsets after the merge; ABI 12 keeps upstream's ABI 4 table and appends the headless
+ * loot, inventory, task, spell-icon and warp calls after get_service. Plugins built for the old headless ABIs 5-11
+ * must rebuild against this SDK. */
+#define HAILSTONE_PLUGIN_ABI 12
 
 #if defined(_WIN32)
 #define HAILSTONE_EXPORT __declspec(dllexport)
@@ -1013,6 +1017,69 @@ typedef struct HailstoneSettingsV1 {
     int (*reset)(void* host, const char* name);
 } HailstoneSettingsV1;
 
+/* One equipped or carried item, including items inside general inventory bags. */
+#define HAILSTONE_SDK_HAS_INVENTORY_ROWS 1
+typedef struct HailstoneInventoryRow {
+    int16_t slot, sub; /* RoF2 possessions indices; sub = -1 for a top-level item */
+    uint32_t item_id, icon, count;
+    int32_t ac, hp, mana;
+    char name[64];
+} HailstoneInventoryRow;
+
+/* inventory_rows_v2 flags (HailstoneInventoryRowV2.flags). */
+#define HAILSTONE_INV_F_MAGIC 1u
+#define HAILSTONE_INV_F_LORE 2u
+#define HAILSTONE_INV_F_NO_TRADE 4u
+#define HAILSTONE_INV_F_TEMPORARY 8u
+#define HAILSTONE_INV_F_ATTUNED 16u
+#define HAILSTONE_INV_F_STACKABLE 32u
+#define HAILSTONE_INV_F_SELLABLE 64u
+#define HAILSTONE_INV_F_TRADESKILL 128u
+#define HAILSTONE_INV_F_AUGMENT 256u
+#define HAILSTONE_INV_F_NO_DESTROY 512u
+#define HAILSTONE_INV_F_COLLECTIBLE 1024u
+/* One equipped or carried item with the detail a cross-character inventory view filters and sorts by
+ * (inventory_rows_v2). stats is "key=value" pairs joined by ';' (the hs.ItemStats keys, nonzero only);
+ * augs is the socketed augments' names joined by ';'. Added in ABI 6 after inventory_rows: test
+ * HAILSTONE_HOST_HAS(host, inventory_rows_v2) first. */
+#define HAILSTONE_SDK_HAS_INVENTORY_ROWS_V2 1
+typedef struct HailstoneInventoryRowV2 {
+    int16_t slot, sub; /* as HailstoneInventoryRow */
+    uint32_t item_id, icon, count, max_stack;
+    int32_t ac, hp, mana;
+    uint32_t value, tribute; /* copper; favour */
+    int32_t weight;          /* tenths, as the wire */
+    int32_t req_level, rec_level;
+    uint32_t bag_slots, flags;
+    char category[24]; /* the hs.Item category ("" none) */
+    char name[64];
+    char augs[128];
+    char stats[256];
+} HailstoneInventoryRowV2;
+
+/* One active task (task_rows). members/leader are the shared task's (type 1), 0/"" otherwise. */
+#define HAILSTONE_SDK_HAS_TASK_ROWS 1
+typedef struct HailstoneTaskRow {
+    uint32_t id, type; /* type: 0 task, 1 shared task, 2 quest */
+    uint32_t duration, left; /* seconds; left 0 when untimed or out of time */
+    uint32_t members;
+    char title[64];
+    char leader[32];
+} HailstoneTaskRow;
+/* One objective of a task_rows task. flags: 1 hidden, 2 done, 4 optional. */
+#define HAILSTONE_TASK_OBJ_HIDDEN 1u
+#define HAILSTONE_TASK_OBJ_DONE 2u
+#define HAILSTONE_TASK_OBJ_OPTIONAL 4u
+typedef struct HailstoneTaskObjective {
+    uint32_t task_index; /* the task's index in task_rows' order */
+    uint32_t id, group;
+    uint32_t flags;
+    int32_t count, goal;
+    char text[160];
+    char status[32]; /* "Done", "n/m", or "" while hidden */
+    char zone[96];   /* the zone names, or "ALL" */
+} HailstoneTaskObjective;
+
 /* The client's functions a plugin calls (the host table): one per plugin, handed over by hailstone_plugin_set_host. */
 /* WARNING! ALWAYS APPEND: ORDER MATTERS IN PluginHostApi (see size below) */
 /* WARNING!  ALWAYS APPEND: ORDER MATTERS IN PluginHostApi (see size below) */
@@ -1522,7 +1589,123 @@ typedef struct PluginHostApi {
      * and version, or NULL if unsupported. Borrowed until unload. No capability is needed to
      * discover a table. Each call through it still checks the caller's current permissions. */
     const void* (*get_service)(void* host, const char* name, uint32_t version);
+
+    /* ---- ABI 12: the headless branch's calls, appended after upstream's ABI 4 table so every upstream offset stays
+     * put. Test HAILSTONE_HOST_HAS before using any of these. ---- */
+    /* READ. The open loot session (a corpse's items and coin) as records, as get_raid_data_bulk lays its list out.
+     * Added in ABI 6: test HAILSTONE_HOST_HAS(host, get_loot_data_bulk) first. */
+    int32_t (*get_loot_data_bulk)(void* host, unsigned char* out, int32_t out_size);
+    /* ACTIONS. Ask the server to open corpse `corpse_id` for looting (the loot window's own request). Nonzero:
+     * the request went out. The session's items arrive after; read them with get_loot_data_bulk. */
+    int (*loot_corpse)(void* host, uint32_t corpse_id);
+    /* ACTIONS. Take corpse slot `slot` of the open session: auto_loot into the inventory, else onto the cursor.
+     * The client's own questions apply (a no-drop item, a stack's quantity), as the loot window's. */
+    int (*loot_item)(void* host, int32_t slot, int auto_loot);
+    /* ACTIONS. Loot everything in the open session, as the loot window's Loot All. */
+    int (*loot_all)(void* host);
+    /* ACTIONS. Close the open loot session, as the loot window's Done. */
+    int (*end_loot)(void* host);
+    /* ACTIONS. Answer the confirmation question the client is asking now (a no-drop loot, a quantity, any
+     * stock ConfirmationDialog): nonzero when one was answered. Without a question it does nothing. */
+    int (*answer_confirmation)(void* host, int yes);
+    /* READ. The empty slots a newly looted item can go into: the empty general slots (23..32) and the empty
+     * slots inside the bags there, as ${Me.FreeInventory} counts them. An empty general slot counts one; a
+     * filled one counts its bag's empty slots, not the slot the bag occupies. An item's size against a bag's
+     * cap is not considered, so a tight bag may still refuse what this counts room for. -1 when the plugin
+     * lacks `read`, the client has no connection, or the call is off its thread. Added in ABI 6: test
+     * HAILSTONE_HOST_HAS(host, free_inventory_slots) first. */
+    int (*free_inventory_slots)(void* host);
+    /* READ. Whether `loot_corpse` would open the corpse now: in a zone, alive, no loot session open, and
+     * the corpse within the client's reach (its AvatarHeight * 1.6 + 14, at z scale 1.2, so a giant's
+     * reach is much longer than a normal corpse's). 1 yes, 0 no, -1 off the client's thread. Added in ABI 6: test
+     * HAILSTONE_HOST_HAS(host, can_loot_corpse) first. */
+    int (*can_loot_corpse)(void* host, uint32_t corpse_id);
+    /* ACTIONS. `loot_item` with the loot window's modifier keys held: `shift` takes the whole stack at
+     * once, with no quantity question (a shift-click), and `ctrl` takes one. 0 without an open session,
+     * as loot_item. Added in ABI 6: test HAILSTONE_HOST_HAS(host, loot_item_modifiers) first. */
+    int (*loot_item_modifiers)(void* host, int32_t slot, int auto_loot, int shift, int ctrl);
+    /* READ. A zone's long name ("South Qeynos") by id, the name the windows show: as zone_name, -1 for an
+     * unknown id. Added in ABI 6: test HAILSTONE_HOST_HAS(host, zone_long_name) first. */
+    int (*zone_long_name)(void* host, uint32_t zone_id, char* out, size_t out_size);
+    /* ACTIONS. answer_confirmation for the loot window's no-drop question alone: answers only when
+     * that is the question being asked now, so a caller mid-loot can never accept an unrelated
+     * question (an invite, an offer) by mistake. Nonzero when it answered; 0 when the current
+     * question is another one (the loot question may be queued behind it: ask again later) or
+     * there is none. Added in ABI 6: test HAILSTONE_HOST_HAS(host, answer_loot_confirmation). */
+    int (*answer_loot_confirmation)(void* host, int yes);
+    /* READ. Copy equipped items, carried items and their bag contents. Returns the total row
+     * count, even if capacity was smaller; pass NULL and 0 to size the buffer. Returns -1
+     * before entering a zone or without read permission. Test HAILSTONE_HOST_HAS first.
+     * Added in ABI 6. */
+    int (*inventory_rows)(void* host, HailstoneInventoryRow* out, uint32_t capacity);
+    /* READ. As inventory_rows, with HailstoneInventoryRowV2 detail. Returns -1 as inventory_rows does.
+     * Added in ABI 6 after inventory_rows: test HAILSTONE_HOST_HAS(host, inventory_rows_v2) first. */
+    int (*inventory_rows_v2)(void* host, HailstoneInventoryRowV2* out, uint32_t capacity);
+    /* READ. The active tasks and their objectives, for a cross-character quest view. Returns the
+     * task total, or -1 before entering a zone or without read permission; pass NULL/0 to size.
+     * *objectives_total (when non-NULL) receives the objective total, *revision the task revision
+     * both were read at. Added in ABI 6 after inventory_rows_v2: test
+     * HAILSTONE_HOST_HAS(host, task_rows) first. */
+    int (*task_rows)(void* host, HailstoneTaskRow* tasks, uint32_t tasks_capacity,
+                     HailstoneTaskObjective* objectives, uint32_t objectives_capacity,
+                     uint32_t* objectives_total, uint32_t* revision);
+    /* READ + UI. Look up a spell icon (A_SpellIcons index, Spell.SpellIcon) as an ImGui texture and UV rect for
+     * ImGui::Image during OnUpdateImGui. Set out->size = sizeof(*out) first; returns 1 when found, 0 otherwise
+     * (headless, unknown icon, or missing READ/UI). Added in ABI 6 after task_rows: test HAILSTONE_HOST_HAS first. */
+    int (*spell_icon)(void* host, uint32_t icon, HailstoneNameplateImage* out);
+    /* MOVE. Move the local player at once within the current zone to (x, y, z), the zone's world coordinates as
+     * HailstoneSpawn x/y/z (x is MacroQuest's Y, y its X), with heading 0..512 (negative keeps the player's
+     * heading). The client's own same-zone teleport (DoTeleportB) moves the movement body and the reported
+     * position together, as a server summon does. Returns 1 when moved, 0 without a zone, while casting
+     * (stand 102), without MOVE or off the client's thread. Added in ABI 11 after spell_icon: test
+     * HAILSTONE_HOST_HAS(host, teleport) first. */
+    int (*teleport)(void* host, float x, float y, float z, float heading);
+    /* MOVE. Ask the server to zone the player to zone_id (instance 0), as walking into a zone line does: an
+     * OP_ClientUpdate with the current position, then OP_ZoneChange reason 0. The server decides: stock EQEmu
+     * accepts only a zone reachable by a zone point from the current zone (nearest the player), and refuses the
+     * current zone. Returns 1 when the request went out, 0 when refused or a zone change is already pending.
+     * Added in ABI 11 after teleport: test HAILSTONE_HOST_HAS(host, zone_change) first. */
+    int (*zone_change)(void* host, uint32_t zone_id);
+    /* READ. The current zone's safe point (the NewZone safe coordinates) in the same world coordinates as
+     * HailstoneSpawn x/y/z. Returns 1 when written, 0 outside a zone, without READ or off the client's
+     * thread. Added in ABI 11 after zone_change: test HAILSTONE_HOST_HAS(host, zone_safe_point) first. */
+    int (*zone_safe_point)(void* host, float* x, float* y, float* z);
+    /* READ. A zone's id by its short name (any case), 0 when unknown, without READ or off the client's thread.
+     * Added in ABI 11 after zone_safe_point: test HAILSTONE_HOST_HAS(host, zone_id_by_short_name) first. */
+    uint32_t (*zone_id_by_short_name)(void* host, const char* short_name);
 } PluginHostApi;
+/* get_loot_data_bulk: an HS_BulkLootHeader, then one record per item slot of the open session. A reader starts
+ * the records at the header's size and steps by its recordSize; count < total means out_size cut the list. */
+#define HS_BULK_LOOT_HEADER_SIZE 120
+#define HS_BULK_LOOT_RECORD_SIZE 24 /* the fixed part; the item's name follows, nameLength bytes, no NUL */
+#define HS_LOOT_FLAG_LORE 1u       /* the item has a lore group: the client refuses a second one */
+#define HS_LOOT_FLAG_NO_DROP 2u    /* taking it asks first (the client's no-drop question) */
+#define HS_LOOT_FLAG_NO_RENT 4u    /* a temporary item */
+#pragma pack(push, 1)
+typedef struct HS_BulkLootHeader {
+    uint32_t size;      /* sizeof(HS_BulkLootHeader) */
+    int32_t version;    /* 1 */
+    uint32_t corpseId;  /* the session's corpse spawn id; 0 with no session */
+    uint32_t corpseIncarnation; /* that spawn's incarnation now; 0 when it is gone (read it beside get_spawn) */
+    int32_t recordSize; /* HS_BULK_LOOT_RECORD_SIZE for now; a later client may grow it */
+    int32_t open;       /* the server accepted the request */
+    int32_t complete;   /* every item of the session has arrived */
+    int32_t count;      /* records that follow (what fit in out_size) */
+    int32_t total;      /* item slots the session holds */
+    int32_t pending;    /* loot requests awaiting the server's answer */
+    int32_t platinum, gold, silver, copper; /* the session's coin */
+    char corpseName[64]; /* NUL-terminated; "" with no session */
+} HS_BulkLootHeader;
+typedef struct HS_BulkLootRecord {
+    int32_t slot;       /* the corpse slot */
+    int32_t itemId;
+    int32_t iconId;
+    int32_t quantity;   /* the stack's count (1 when not stackable) */
+    uint32_t flags;     /* HS_LOOT_FLAG_* */
+    int32_t nameLength; /* bytes of the item's name that follow; 0 for none */
+    /* char name[nameLength] */
+} HS_BulkLootRecord;
+#pragma pack(pop)
 /* What hosted_addon_status answers. The values are stable. */
 #define HAILSTONE_HOSTED_NOT_MANAGED 0
 #define HAILSTONE_HOSTED_MAY_LOAD 1

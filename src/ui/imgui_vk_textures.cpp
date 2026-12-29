@@ -15,6 +15,7 @@
 #include "core/log.h"
 #include "render/gpu.h"
 #include "render/vk_context.h"
+#include "render/vk_util.h"
 #include "render/vulkan/ui_resources.h"
 #include "ui/scene_services.h"
 #include "ui/descriptor_pool_book.h"
@@ -272,6 +273,47 @@ VkDescriptorSet upload_texture(render::VkContext& vk, const assets::Image& image
     }
 }
 
+VkDescriptorSet create_picture_texture(render::VkContext& vk, std::uint32_t width, std::uint32_t height,
+                                       render::Texture& texture) {
+    if (width == 0 || height == 0) return VK_NULL_HANDLE;
+    const core::profile::GpuMemoryScope memory(core::profile::GpuMemory::Interface);
+    VkImageCreateInfo info{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+    info.imageType = VK_IMAGE_TYPE_2D;
+    info.format = VK_FORMAT_R8G8B8A8_UNORM;
+    info.extent = {width, height, 1};
+    info.mipLevels = 1;
+    info.arrayLayers = 1;
+    info.samples = VK_SAMPLE_COUNT_1_BIT;
+    info.tiling = VK_IMAGE_TILING_OPTIMAL;
+    info.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    VmaAllocationCreateInfo ai{};
+    ai.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
+    try {
+        render::vk_check(vmaCreateImage(vk.allocator(), &info, &ai, &texture.image, &texture.allocation, nullptr),
+                         "create animated picture image");
+        texture.view = render::create_image_view(vk.device(), texture.image, info.format, VK_IMAGE_ASPECT_COLOR_BIT, 1);
+        texture.width = width;
+        texture.height = height;
+        VkDescriptorSet set = add_imgui_texture(texture.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        if (!set) {
+            texture.destroy(vk.device(), vk.allocator());
+            texture = render::Texture{};
+        }
+        return set;
+    } catch (...) {
+        texture.destroy(vk.device(), vk.allocator());
+        texture = render::Texture{};
+        throw;
+    }
+}
+
+void update_picture_texture(render::VkContext& vk, const render::Texture& texture, std::span<const std::byte> rgba) {
+    render::UploadBatch batch(vk);
+    batch.update_texture(texture, rgba);
+    batch.submit();
+}
+
 } // namespace
 
 const SceneServices& scene_services() {
@@ -287,6 +329,8 @@ const SceneServices& scene_services() {
             texture.destroy(vk.device(), vk.allocator());
         },
         .retire = retire_texture,
+        .create_picture = create_picture_texture,
+        .update_picture = update_picture_texture,
         .add_texture = add_imgui_texture,
         .remove_texture = remove_imgui_texture,
         .create_web_image = render::create_web_image,

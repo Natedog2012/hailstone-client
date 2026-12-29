@@ -1335,6 +1335,24 @@ int l_create_texture(lua_State* L) {
     return 1;
 }
 
+// mq._texture_animation(name, cell): the UI texture cell for mq.FindTextureAnimation / ImGui.DrawTextureAnimation.
+// Returns texture id and UV rect, or nothing when the name/cell has no live texture.
+int l_texture_animation(lua_State* L) {
+    const char* name = luaL_checkstring(L, 1);
+    const int cell = static_cast<int>(luaL_optinteger(L, 2, -1));
+    const auto& fn = Script::of(L).host->env.texture_animation;
+    if (!fn) return 0;
+    std::optional<TextureCell> c;
+    plugin::cxx_guard(L, [&] { c = fn(name, cell); });
+    if (!c || !c->id) return 0;
+    lua_pushlightuserdata(L, c->id);
+    lua_pushnumber(L, c->u0);
+    lua_pushnumber(L, c->v0);
+    lua_pushnumber(L, c->u1);
+    lua_pushnumber(L, c->v1);
+    return 5;
+}
+
 // Whether "A.lua" and a new "a.lua" are one file (the usual volumes of Windows and macOS).
 #if defined(_WIN32) || defined(__APPLE__)
 inline constexpr bool kNamesIgnoreCase = true;
@@ -2001,6 +2019,9 @@ end
 
 function printf(fmt, ...) print(string.format(fmt, ...)) end
 
+)lua";
+
+constexpr const char* kPreludeImGui = R"lua(
 -- MQ's ImGui table: the client's ui functions with MQ's argument and return orders.
 ImGui = setmetatable({}, {__index = ui})
 function ImGui.Begin(name, open, flags)
@@ -2046,13 +2067,32 @@ function ImGui.SetNextWindowPos(x, y, cond)
     return ui.SetNextWindowPos(x, y, cond)
 end
 function ImVec2(x, y) return {x = x or 0, y = y or 0} end
-function ImVec4(x, y, z, w) return {x = x or 0, y = y or 0, z = z or 0, w = w or 0} end
+-- MQ's ImVec4 carries ToImU32(): ImGui::ColorConvertFloat4ToU32, each channel saturated to 0..1 then *255+0.5.
+local function float_to_int8_sat(v)
+    v = math.max(0, math.min(1, tonumber(v) or 0))
+    return math.floor(v * 255 + 0.5)
+end
+local vec4_mt = { __index = { ToImU32 = function(self)
+    return (float_to_int8_sat(self.w) << 24) | (float_to_int8_sat(self.z) << 16) |
+        (float_to_int8_sat(self.y) << 8) | float_to_int8_sat(self.x)
+end } }
+function ImVec4(x, y, z, w) return setmetatable({x = x or 0, y = y or 0, z = z or 0, w = w or 0}, vec4_mt) end
+function IM_COL32(r, g, b, a)
+    r = math.floor(tonumber(r) or 0) & 0xFF
+    g = math.floor(tonumber(g) or 0) & 0xFF
+    b = math.floor(tonumber(b) or 0) & 0xFF
+    a = math.floor(a == nil and 255 or (tonumber(a) or 0)) & 0xFF
+    return (a << 24) | (b << 16) | (g << 8) | r
+end
 ImGuiWindowFlags = ui.WindowFlags
+ImGuiChildFlags = ui.ChildFlags
 ImGuiCond = ui.Cond
 ImGuiCol = ui.Col
 ImGuiStyleVar = ui.StyleVar
 ImGuiTableFlags = ui.TableFlags
 ImGuiTableColumnFlags = ui.TableColumnFlags
+ImGuiTableRowFlags = ui.TableRowFlags
+ImGuiTableBgTarget = ui.TableBgTarget
 ImGuiInputTextFlags = ui.InputTextFlags
 ImGuiComboFlags = ui.ComboFlags
 ImGuiSelectableFlags = ui.SelectableFlags
@@ -2060,7 +2100,12 @@ ImGuiMouseButton = ui.Mouse
 ImGuiHoveredFlags = ui.HoveredFlags
 ImGuiTreeNodeFlags = ui.TreeNodeFlags
 ImGuiSortDirection = ui.SortDirection
+ImGuiTabBarFlags = ui.TabBarFlags
+ImGuiTabItemFlags = ui.TabItemFlags
 
+)lua";
+
+constexpr const char* kPreludeImGuiCalls = R"lua(
 -- MQ's ImGui calls whose arguments or results differ from the client's ui functions (MacroQuest's lua_ImGuiCore.cpp
 -- and lua_ImGuiWidgets.cpp, the emulator build): vectors as {x, y} / {x, y, z, w} tables or numbers, results as MQ
 -- gives them.
@@ -2156,6 +2201,138 @@ function ImGui.TableGetSortSpecs()
     return setmetatable({SpecsCount = #specs, _specs = specs, _dirty = dirty}, sort_specs_meta)
 end
 
+)lua";
+
+constexpr const char* kPreludeAnim = R"lua(
+function ImGui.BeginChild(id, w, h, border, flags)
+    if type(w) == 'table' then return ui.BeginChild(id, w.x or w[1] or 0, w.y or w[2] or 0, h, border) end
+    return ui.BeginChild(id, w or 0, h or 0, border, flags)
+end
+function ImGui.Dummy(w, h)
+    if type(w) == 'table' then return ui.Dummy(w.x or w[1] or 0, w.y or w[2] or 0) end
+    return ui.Dummy(w or 0, h or 0)
+end
+function ImGui.InvisibleButton(id, w, h, flags)
+    if type(w) == 'table' then return ui.InvisibleButton(id, w.x or w[1] or 1, w.y or w[2] or 1, h or 0) end
+    return ui.InvisibleButton(id, w or 1, h or 1, flags or 0)
+end
+function ImGui.BeginTable(id, cols, flags, w, h)
+    if type(w) == 'table' then return ui.BeginTable(id, cols, flags or 0, w.x or w[1] or 0, w.y or w[2] or 0) end
+    return ui.BeginTable(id, cols, flags or 0, w or 0, h or 0)
+end
+function ImGui.PushStyleVar(idx, x, y)
+    if type(x) == 'table' then return ui.PushStyleVar(idx, x.x or x[1] or 0, x.y or x[2] or 0) end
+    return ui.PushStyleVar(idx, x, y)
+end
+function ImGui.SetCursorPos(x, y)
+    if type(x) == 'table' then return ui.SetCursorPos(x.x or x[1] or 0, x.y or x[2] or 0) end
+    return ui.SetCursorPos(x, y)
+end
+function ImGui.SetCursorScreenPos(x, y)
+    if type(x) == 'table' then return ui.SetCursorScreenPos(x.x or x[1] or 0, x.y or x[2] or 0) end
+    return ui.SetCursorScreenPos(x, y)
+end
+function ImGui.GetStyleColorVec4(idx)
+    local r, g, b, a = ui.GetStyleColor(idx)
+    if r == nil then return nil end
+    return ImVec4(r, g, b, a)
+end
+function ImGui.GetColorU32(a, b, c, d)
+    if type(a) == 'table' then
+        return ui.GetColorU32(a.x or a[1] or 1, a.y or a[2] or 1, a.z or a[3] or 1, a.w or a[4] or 1)
+    end
+    if c ~= nil then return ui.GetColorU32(a, b, c, d == nil and 1 or d) end
+    return ui.GetColorU32(a, b)
+end
+function ImGui.TableSetBgColor(target, col, colIdx)
+    if type(col) == 'table' then col = ImGui.GetColorU32(col) end
+    return ui.TableSetBgColor(target, col, colIdx)
+end
+function ImGui.GetMainViewport()
+    local x, y, w, h, wx, wy, ww, wh = ui.GetMainViewport()
+    if x == nil then return nil end
+    return {Pos = ImVec2(x, y), Size = ImVec2(w, h), WorkPos = ImVec2(wx, wy), WorkSize = ImVec2(ww, wh)}
+end
+local function col_u32_to_rgba(c)
+    local u = math.floor(tonumber(c) or 0) & 0xFFFFFFFF
+    local sa = ui.GetStyleAlpha()
+    local inv = (sa and sa > 0) and (1.0 / sa) or 1.0
+    local a = math.min(1.0, (((u >> 24) & 0xFF) / 255.0) * inv)
+    return (u & 0xFF) / 255.0, ((u >> 8) & 0xFF) / 255.0, ((u >> 16) & 0xFF) / 255.0, a
+end
+local function unpack_color(a, b, c, d)
+    if type(a) == 'table' then
+        return a.x or a[1] or 1, a.y or a[2] or 1, a.z or a[3] or 1, a.w or a[4] or 1
+    end
+    if b == nil and type(a) == 'number' then return col_u32_to_rgba(a) end
+    return a or 1, b or 1, c or 1, d == nil and 1 or d
+end
+local draw_list_mt = {
+    AddRect = function(_, p1, p2, col, rounding, _, thickness)
+        local r, g, b, a = unpack_color(col)
+        ui.DrawRect(p1.x or p1[1] or 0, p1.y or p1[2] or 0, p2.x or p2[1] or 0, p2.y or p2[2] or 0,
+                    r, g, b, a, rounding or 0, thickness or 1)
+    end,
+    AddRectFilled = function(_, p1, p2, col, rounding)
+        local r, g, b, a = unpack_color(col)
+        ui.DrawRectFilled(p1.x or p1[1] or 0, p1.y or p1[2] or 0, p2.x or p2[1] or 0, p2.y or p2[2] or 0,
+                          r, g, b, a, rounding or 0)
+    end,
+    AddLine = function(_, p1, p2, col, thickness)
+        local r, g, b, a = unpack_color(col)
+        ui.DrawLine(p1.x or p1[1] or 0, p1.y or p1[2] or 0, p2.x or p2[1] or 0, p2.y or p2[2] or 0,
+                    r, g, b, a, thickness or 1)
+    end,
+    AddCircle = function(_, center, radius, col, _, thickness)
+        local r, g, b, a = unpack_color(col)
+        ui.DrawCircle(center.x or center[1] or 0, center.y or center[2] or 0, radius or 1,
+                      r, g, b, a, thickness or 1)
+    end,
+    AddCircleFilled = function(_, center, radius, col)
+        local r, g, b, a = unpack_color(col)
+        ui.DrawCircleFilled(center.x or center[1] or 0, center.y or center[2] or 0, radius or 1, r, g, b, a)
+    end,
+    AddText = function(_, a1, a2, a3, a4, a5)
+        if type(a1) == 'table' then
+            local r, g, b, al = unpack_color(a2)
+            ui.DrawText(a1.x or a1[1] or 0, a1.y or a1[2] or 0, r, g, b, al, tostring(a3 or ''))
+        else
+            local p = a3 or {}
+            local r, g, b, al = unpack_color(a4)
+            ui.DrawText(p.x or p[1] or 0, p.y or p[2] or 0, r, g, b, al, tostring(a5 or ''), a2)
+        end
+    end,
+}
+draw_list_mt.__index = draw_list_mt
+local draw_list_singleton = setmetatable({}, draw_list_mt)
+function ImGui.GetWindowDrawList() return draw_list_singleton end
+function mq.FindTextureAnimation(name)
+    if type(name) ~= 'string' or name == '' then return nil end
+    return {
+        _name = name,
+        _cell = -1,
+        SetTextureCell = function(self, idx)
+            self._cell = idx ~= nil and math.floor(tonumber(idx) or -1) or -1
+        end,
+        GetTextureCell = function(self) return self._cell end,
+    }
+end
+function ImGui.DrawTextureAnimation(anim, w, h)
+    if type(w) == 'table' then h = w.y or w[2]; w = w.x or w[1] end
+    w = w or 40
+    h = h or 40
+    if type(anim) ~= 'table' or not anim._name then
+        ui.Dummy(w, h)
+        return
+    end
+    local tex, u0, v0, u1, v1 = mq._texture_animation(anim._name, anim._cell)
+    if tex then
+        ui.Image(tex, w, h, u0, v0, u1, v1)
+    else
+        ui.Dummy(w, h)
+    end
+end
+
 -- MQ's bit32 (its lua_Bit32.cpp): unsigned 32-bit results; bor, band and bxor take any number of values.
 bit32 = {}
 local function u32(v) return math.tointeger(v) & 0xFFFFFFFF end
@@ -2165,6 +2342,7 @@ function bit32.band(a, ...)
     for i = 1, select('#', ...) do r = r & u32((select(i, ...))) end
     return r
 end
+function bit32.btest(a, ...) return bit32.band(a, ...) ~= 0 end
 function bit32.bor(a, ...)
     local r = u32(a)
     for i = 1, select('#', ...) do r = r | u32((select(i, ...))) end
@@ -2416,6 +2594,7 @@ bool ScriptHost::Impl::open_state(Script& sc, std::string& why) {
              {"exit", l_exit}, {"event", l_event}, {"unevent", l_unevent}, {"flushevents", l_flushevents},
              {"_next_event", l_next_event}, {"bind", l_bind}, {"unbind", l_unbind},
              {"getAllSpawns", l_get_all_spawns}, {"_write_config", l_write_config}, {"_dry", l_dry},
+             {"_texture_animation", l_texture_animation},
              {"addon", l_addon}, {"_in_actor", l_in_actor}, {"CreateTexture", l_create_texture}}) {
         lua_pushcfunction(L, fn);
         lua_setfield(L, -2, n);
@@ -2466,7 +2645,8 @@ bool ScriptHost::Impl::open_state(Script& sc, std::string& why) {
     lua_setfield(L, -2, "traceback");
     lua_setglobal(L, "debug");
     register_hailstone(L);
-    if (luaL_loadbufferx(L, kPrelude, std::strlen(kPrelude), "=mq", "t") != LUA_OK) {
+    const std::string prelude = std::string(kPrelude) + kPreludeImGui + kPreludeImGuiCalls + kPreludeAnim;
+    if (luaL_loadbufferx(L, prelude.data(), prelude.size(), "=mq", "t") != LUA_OK) {
         std::string err = lua_tostring(L, -1);
         sc.close();
         why = "internal error: " + err;

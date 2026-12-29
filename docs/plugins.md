@@ -320,6 +320,7 @@ Stopping discards pending work. A later run starts with a fresh Lua state.
 | `mq.luaDir`, `mq.configDir` | |
 | `mq.ExtractLinks(text)`, `mq.ParseItemLink(link)`, `mq.StripTextLinks(text)`, `mq.LinkTypes` | the chat links in a line (an event's with `keepLinks`); see "Chat links" below |
 | `mq.CreateTexture(file)` | a picture for `ImGui.Image` / `ImageButton`: `{fileName, size = {x, y}, GetTextureID()}`, nil when it cannot be read. A file in the script's folders ("Databases and files"), else a relative name in the game folder |
+| `mq.FindTextureAnimation(name)` | MQ's `TextureAnimation` handle for `ImGui.DrawTextureAnimation`: `SetTextureCell(n)` selects a grid cell (for `A_DragItem`, the icon id minus 500); a stock UI animation or icon grid name |
 | `require('mq/icons')` | MacroQuest's icon names (`icons.FA_LOCK`): the icon's character as text. The `FA_` ones draw in any window: Font Awesome 4.7 is merged into the UI's own face, the default font, as MacroQuest merges it into its own; the `MD_` ones too (Google's Material Icons, shipped in `fonts/` under Apache-2.0) |
 | `debug.getinfo([thread,] level \| fn [, what])`, `debug.traceback(...)` | only where code is: the `S`, `l`, `n`, `u`, `t` and `r` fields, never `f` or `L`. Source names have `\` between folders on every system, as MQ's scripts split them |
 | `mq.addon(name)` | the version of the add-on of that name (a script or a plugin) that runs now, `""` for one put in by hand, or nil (docs/addons.md "Dependencies") |
@@ -1101,7 +1102,7 @@ constants and callback signatures a compiled plugin uses. Check older binaries w
 
 The loader tests build C plugins against frozen headers in `tests/plugins/sdk071` (ABI 3) and
 `tests/plugins/sdk4` (ABI 4 through `add_option_in_section`). Keep these fixtures unchanged when extending
-the SDK. The C++ probe checks the offsets of later calls.
+the SDK. The C++ probe checks the offsets of later calls, including the ABI 12 headless tail.
 
 The Lua hooks table takes Lua values and returns answers directly. For example, `is_spellcaster()` returns a
 boolean or nil, while the compiled hook writes a result and returns whether it answered. The Lua `nameplate`
@@ -1116,6 +1117,19 @@ ABI 4 is the compatibility baseline for 0.8. Keep it for additive changes. A cha
 published ABI needs a new ABI number, explicit review and a migration plan. Existing ABI 4 binaries must
 retain their original entry points and behavior. The ImGui build requirements below apply separately.
 The 0.8 baseline starts with the Hailstone export names. See the migration below for older add-ons.
+
+**ABI 12 (headless tail).** The headless branch's calls are appended after ABI 4's `get_service`, so every ABI 1-4
+field keeps its offset. ABI 12 adds: `get_loot_data_bulk`; the loot actions `loot_corpse`, `loot_item`,
+`loot_item_modifiers`, `loot_all`, `end_loot`, `answer_confirmation` and `answer_loot_confirmation`; the loot
+readers `free_inventory_slots`, `can_loot_corpse` and `zone_long_name`; `inventory_rows` and `inventory_rows_v2`
+(`HailstoneInventoryRow`, `HailstoneInventoryRowV2`, `HAILSTONE_INV_F_*`); `task_rows`
+(`HailstoneTaskRow`, `HailstoneTaskObjective`, `HAILSTONE_TASK_OBJ_*`); `spell_icon`; and the warp calls
+`teleport`, `zone_change`, `zone_safe_point` and `zone_id_by_short_name`. `get_loot_data_bulk` writes an
+`HS_BulkLootHeader` (`HS_BULK_LOOT_HEADER_SIZE` 120 bytes) followed by `HS_BulkLootRecord` rows
+(`HS_BULK_LOOT_RECORD_SIZE` 24 bytes plus each item's `nameLength` bytes), with `HS_LOOT_FLAG_*` on each row.
+The calls need `read` or `actions`/`move`/`ui` as their comments in `sdk/hailstone_plugin.h` say; test each with
+`HAILSTONE_HOST_HAS` first. Plugins built for the old headless ABIs 5-11 have different table offsets and the
+loader refuses them with a message to rebuild against this SDK.
 
 The [compatibility checks](ci.md) pin declarations and loader callbacks in `tools/data/public_api.json`.
 Add compatible entries to the snapshot in the same change. Keep existing `mq` and `hailstone` names,
@@ -1721,8 +1735,9 @@ Several plugins may extend the client at once: they are asked in load order and 
 
 **Compatibility.** The host table and the hook table carry their size and only grow at their end.
 
-- A plugin built for an older ABI loads in a newer client, not the reverse. This SDK reports ABI 4 (which moved the
-  client to Dear ImGui 1.93.0: no `OnUpdateImGui`, `imgui_context` or `web_view` for a plugin of ABI 3 or before). ABI 3
+- A plugin built for an older ABI loads in a newer client, not the reverse. This SDK reports ABI 12 (ABI 4 plus the
+  headless tail; the old headless ABIs 5-11 are refused because their offsets differed). ABI 4 moved the
+  client to Dear ImGui 1.93.0: no `OnUpdateImGui`, `imgui_context` or `web_view` for a plugin of ABI 3 or before. ABI 3
   added the web pages, `web_*`, "Web pages" below.
 - Calls can be added within an ABI. Test `HAILSTONE_HOST_HAS(host, open_bank)` for that entry and check each
   other optional slot by its own name. An older client may have a shorter table.

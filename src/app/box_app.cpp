@@ -20,6 +20,7 @@
 #include "app/box_remote_input.h"
 #include "app/box_stream_link.h"
 #include "app/box_view_input.h"
+#include "app/crew_actors.h"
 #include "app/guide_path.h"
 #include "app/box_console_stats.h"
 #include "app/box_ui_call.h"
@@ -78,7 +79,9 @@
 #include "platform/process.h"
 #include "plugin/policy.h"
 #include "ui/lua/lua_host.h"
+#include "plugin/ui_bridge.h"
 #include "ui/remote_frame.h"
+#include "ui/ui_packs.h"
 #include "ui/settings_revision.h"
 #include "ui/texture_ids.h"
 #include "ui/ui_textures.h"
@@ -116,7 +119,8 @@ const char* box_usage() {
            "  --no-enter         stop at character select\n"
            "  --game-dir D       the asset folder (default: EQ_GAME_DIR, else the client's saved one)\n"
            "  --classic-dir D    the classic folder beside it\n"
-           "  --box-child        started by a box set\n";
+           "  --box-child        started by a box set\n"
+           "  --console          open a console window for log output\n";
 }
 
 BoxOptions parse_box_args(std::span<const std::string_view> args) {
@@ -140,6 +144,7 @@ BoxOptions parse_box_args(std::span<const std::string_view> args) {
         else if (is_arg(a, "--classic-dir")) value(o.classic_dir);
         else if (is_arg(a, "--no-enter")) o.no_enter = true;
         else if (is_arg(a, "--box-child")) o.box_child = true;
+        else if (is_arg(a, "--console")) o.console = true;
         // A box window's own: nothing to show, so the box takes them and does nothing with them, and BoxLauncher
         // can start either with the same arguments.
         else if (is_arg(a, "--minimized")) {}
@@ -820,6 +825,56 @@ void BoxLogin::start_automation() {
         if (!cell || !ui::texture_id_live(cell->id)) return std::nullopt;
         return plugin::UiIconImage{reinterpret_cast<std::uintptr_t>(cell->id), cell->u0, cell->v0, cell->u1, cell->v1};
     };
+    // Plugin teleport (host->teleport): the same-zone DoTeleportB the box's zone lines use.
+    aenv.teleport = [this](float x, float y, float z, float heading) -> bool {
+        if (!conn_ || !conn_->in_zone() || conn_->zone_change_pending() || !body_.ready()) return false;
+        if (heading < 0.0f) heading = game::yaw_to_heading(body_.step().yaw);
+        game::TeleportBArgs a;
+        a.zone = static_cast<std::int32_t>(conn_->current_zone_dword());
+        a.x = x;
+        a.y = y;
+        a.z = z;
+        a.heading = heading;
+        return body_.step_for_automation().teleport_b(*conn_, body_.collision(), a, "plugin teleport");
+    };
+    // Spell icons for plugin OnUpdateImGui (host->spell_icon), named for the display to load (ui/texture_names.h).
+    aenv.spell_icon = [this](std::uint32_t icon, std::uint64_t& tex, float& u0, float& v0, float& u1,
+                             float& v1) -> bool {
+        if (!textures_) return false;
+        const auto cell = textures_->spell_icon(static_cast<std::int32_t>(icon));
+        if (!cell || !ui::texture_id_live(cell->id)) return false;
+        tex = reinterpret_cast<std::uintptr_t>(cell->id);
+        u0 = cell->u0;
+        v0 = cell->v0;
+        u1 = cell->u1;
+        v1 = cell->v1;
+        return true;
+    };
+    aenv.texture_animation = [this](std::string_view name, int cell_idx, void*& tex, float& u0, float& v0,
+                                     float& u1, float& v1) {
+        if (!textures_) return false;
+        std::optional<ui::UiTextures::Cell> cell;
+        if (cell_idx >= 0) {
+            if (iequals(name, "A_DragItem"))
+                cell = textures_->item_icon(static_cast<std::uint32_t>(cell_idx + 500));
+            else if (iequals(name, "A_SpellIcons"))
+                cell = textures_->spell_icon(cell_idx);
+            else if (iequals(name, "A_SpellGems"))
+                cell = textures_->gem_icon(cell_idx);
+            else
+                cell = textures_->grid_cell(name, cell_idx);
+        } else {
+            if (const auto img = textures_->animation_image(name)) cell = img->cell;
+            else cell = textures_->animation(name);
+        }
+        if (!cell || !ui::texture_id_live(cell->id)) return false;
+        tex = cell->id;
+        u0 = cell->u0;
+        v0 = cell->v0;
+        u1 = cell->u1;
+        v1 = cell->v1;
+        return true;
+    };
     aenv.script_texture = [this](const std::filesystem::path& file,
                                  std::string_view game_relative) -> std::optional<mq::ScriptTexture> {
         if (!textures_) return std::nullopt;
@@ -881,6 +936,13 @@ void BoxLogin::start_automation() {
     // It takes no arguments and needs no permission, as the window's.
     automation_->hooks().add_command(plugin::Hooks::kClient, "/foreground",
                                      [this](std::string_view) { request_foreground(); });
+    // /hsbox from a plugin in this box (Sentinel's peer UI): the attached display runs it (attach, detach, camp, close).
+    automation_->hooks().add_command(plugin::Hooks::kClient, "/hsbox",
+                                     [this](std::string_view args) { hsbox_command(args); });
+    // /crew from a plugin in this box (Sentinel's peer UI): the attached display runs it (Crew window, attach,
+    // release, relay).
+    automation_->hooks().add_command(plugin::Hooks::kClient, "/crew",
+                                     [this](std::string_view args) { crew_command(args); });
     // MacroQuest's commands that act for the player (/removebuff, /memspell, /itemnotify, /nomodkey ...), the window's
     // own (app/player_commands.h). A box holds no keys of its own: only /shiftkey and /ctrlkey force them.
     player_commands_ = std::make_unique<PlayerCommands>(PlayerCommandEnv{
@@ -1049,6 +1111,9 @@ void BoxLogin::set_ui(std::optional<BoxUi> ui) {
     lua_ui_.reset(); // its settings saved
     ui_setup_ = std::move(ui);
     layout_for_.clear();
+    plugin_ui_pack_.clear();
+    plugin_ui_sources_.clear();
+    plugin_ui_rescan_ = {};
     if (!ui_setup_) {
         ui::clear_ui_fonts();
         return;
@@ -1092,7 +1157,54 @@ void BoxLogin::set_ui(std::optional<BoxUi> ui) {
     textures_->set_all_art(u.game_art);
     ui_api_->reload_game_files(); // (as the window's on a new pack)
     ui_api_->reset_bags();
+    sync_plugin_windows();
     log::info("box: user interface {} for the display", u.pack_id);
+}
+
+void BoxLogin::sync_plugin_windows() {
+    if (!lua_ui_ || !ui_setup_) return;
+    plugin::UiBridge* bridge = automation_ ? &automation_->plugin_ui() : nullptr;
+    ui_host_.plugin_ui = bridge;
+    const BoxUi& u = *ui_setup_;
+    const auto now = std::chrono::steady_clock::now();
+    if (plugin_ui_resolving_.valid() &&
+        plugin_ui_resolving_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+        auto resolved = plugin_ui_resolving_.get();
+        const bool current = plugin_ui_resolving_pack_ == u.pack_id &&
+                             (bridge ? bridge->folders() == plugin_ui_resolving_sources_
+                                     : plugin_ui_resolving_sources_.empty());
+        if (current) {
+            std::vector<ui::lua::LuaUi::Folder> folders;
+            folders.reserve(resolved.size());
+            for (auto& [name, path] : resolved) folders.push_back({std::move(name), std::move(path)});
+            lua_ui_->set_folders(std::move(folders));
+        }
+    }
+    const bool same_sources = bridge ? bridge->folders() == plugin_ui_sources_ : plugin_ui_sources_.empty();
+    if (plugin_ui_pack_ == u.pack_id && same_sources && now < plugin_ui_rescan_) return;
+    if (plugin_ui_resolving_.valid()) return;
+    plugin_ui_pack_ = u.pack_id;
+    plugin_ui_sources_ = bridge ? bridge->folders() : decltype(plugin_ui_sources_){};
+    plugin_ui_rescan_ = now + std::chrono::seconds(1);
+    if (!bridge || plugin_ui_sources_.empty()) {
+        lua_ui_->set_folders({});
+        return;
+    }
+    ui::UiPack pack;
+    pack.id = u.pack_id;
+    pack.dir = u.pack_dir;
+    pack.base_dirs = u.base_dirs;
+    pack.base_ids = u.base_ids;
+    plugin_ui_resolving_pack_ = u.pack_id;
+    plugin_ui_resolving_sources_ = plugin_ui_sources_;
+    plugin_ui_resolving_ = core::file_writer().read([sources = plugin_ui_sources_, pack = std::move(pack)] {
+        std::vector<std::pair<std::string, std::filesystem::path>> folders;
+        for (const auto& [name, folder] : sources) {
+            auto path = ui::plugin_ui_folder(folder, pack);
+            if (!path.empty()) folders.emplace_back(name, std::move(path));
+        }
+        return folders;
+    });
 }
 
 void BoxLogin::load_ui_layout() {
@@ -1163,6 +1275,7 @@ void BoxLogin::frame_ui() {
     last_ui_frame_ = now;
     const int keyboard_request = GImGui->WantCaptureKeyboardNextFrame; // (NewFrame applies it, then clears it)
     ImGui::NewFrame();
+    sync_plugin_windows();
     ui_api_->begin_frame(true);
     lua_ui_->frame(true);
     // The scripts' and plugins' own ImGui windows (mq.imgui, OnUpdateImGui: E3's), as the window draws them after its
@@ -1820,6 +1933,30 @@ void BoxLogin::request_foreground() {
     streamer_->request_attach();
 }
 
+void BoxLogin::hsbox_command(std::string_view args) {
+    // A box has no window of its own to attach or detach: the attached display runs /hsbox for the user reading it.
+    if (!streamer_ || !streamer_->attached()) return;
+    std::string line = "/hsbox";
+    if (!args.empty()) {
+        line += ' ';
+        line.append(args);
+    }
+    if (!send_display_request({net::box::DisplayRequestKind::RunLine, 0, std::move(line)}))
+        log::debug("box: /hsbox not sent to the display");
+}
+
+void BoxLogin::crew_command(std::string_view args) {
+    // A box has no Crew window of its own: the attached display runs it for the user reading it.
+    if (!streamer_ || !streamer_->attached()) return;
+    std::string line = "/crew";
+    if (!args.empty()) {
+        line += ' ';
+        line.append(args);
+    }
+    if (!send_display_request({net::box::DisplayRequestKind::RunLine, 0, std::move(line)}))
+        log::debug("box: /crew not sent to the display");
+}
+
 void BoxLogin::display_changed() {
     if (!streamer_) return;
     streamer_->set_watch(net::box::Watch::None);
@@ -1933,6 +2070,24 @@ void BoxLogin::update_ui_host() {
     h.game_state = h.in_game ? 5 : at_select ? 1 : 0;
     h.scripts = automation_ ? &automation_->scripts() : nullptr;
     h.registry = automation_ ? &automation_->registry() : nullptr;
+    if (!h.crew_supported && automation_) {
+        h.crew_supported = [this] { return automation_ && automation_->crew().supported(); };
+        h.crew_tasks_revision = [this] { return automation_ ? automation_->crew().tasks_revision() : 0u; };
+        h.crew_tasks = [this] {
+            if (!automation_ || !conn_) return std::vector<CrewTaskPeer>{};
+            return automation_->crew().tasks_for(conn_->character_name(), world_name_, setup_.profile_id);
+        };
+        h.crew_inventory_revision = [this] { return automation_ ? automation_->crew().inventory_revision() : 0u; };
+        h.crew_inventory = [this] {
+            if (!automation_ || !conn_) return std::vector<CrewInventoryPeer>{};
+            return automation_->crew().inventory_for(conn_->character_name(), world_name_, setup_.profile_id);
+        };
+        h.crew_trade_request = [this](std::string_view owner, int slot, int sub, std::uint32_t item_id,
+                                      std::string_view target, std::string_view item_name) {
+            return automation_ && automation_->crew().request_trade(owner, slot, sub, item_id, target, item_name,
+                                                                    world_name_, setup_.profile_id);
+        };
+    }
     h.character = body_.character();
     h.hot_buttons = &body_.actions().hot_buttons();
     h.actions = &body_.actions();
@@ -2398,6 +2553,7 @@ net::ConnectionOptions box_connection_options(const ServerProfile& profile, cons
     copts.profile_id = profile.id;
     copts.bank_snapshot_file = true;
     copts.server_files_dir = profile_dir(profile.id);
+    copts.check_server_files = profile.check_server_files;
     copts.server_files_asset_folder = [&game](std::string_view name) { return game.find_below_overlay(name); };
     copts.server_files_hash_cache = platform::cache_dir() / "asset_folder_hashes.txt";
     auto mb = [&](std::string_view key, std::uint64_t fallback) {

@@ -24,6 +24,7 @@
 #include "assets/texture.h"
 
 namespace hailstone { class GameDir; }
+namespace hailstone::assets { struct AnimatedImage; }
 namespace hailstone::render { class Renderer; class VkContext; }
 
 namespace hailstone::ui {
@@ -93,9 +94,10 @@ public:
     // Any image of the game folder by its relative path (any case; the atlas pages' pictures), whatever
     // set_all_art says; null when it is missing or cannot be decoded.
     const Texture* game_file(std::string_view relative);
-    // A picture file of the disk (PNG, JPEG, BMP, TGA, DDS: the pre-game screens' pictures, ui/screen_pictures.h);
-    // null when it cannot be read or decoded. A few stay loaded; older ones are let go (VkContext::retire).
-    const Texture* picture(const std::filesystem::path& file);
+    // A picture file of the disk (PNG, JPEG, BMP, TGA, DDS, WebP, GIF: the pre-game screens' pictures,
+    // ui/screen_pictures.h); null when it cannot be read or decoded. A few stay loaded; older ones are let go
+    // (VkContext::retire). Animated WebP/GIF pictures advance their displayed frame according to `time_seconds`.
+    const Texture* picture(const std::filesystem::path& file, double time_seconds = 0.0);
     // A caller-approved UI package raster, sharing the bounded art LRU. The
     // resolver owns scope checks; changed size/mtime refreshes a replaced file.
     const Texture* interface_file(const std::filesystem::path& file);
@@ -135,7 +137,9 @@ private:
     // Decodes and uploads; null (with a warning naming `what`) when it cannot.
     // `name`: what a box names it by (TextureNames; resolve's forms).
     std::unique_ptr<Entry> make(std::span<const std::byte> data, const std::string& name, const std::string& what);
+    std::unique_ptr<Entry> make_animated(assets::AnimatedImage anim, const std::string& name, const std::string& what);
     std::unique_ptr<Entry> upload(assets::Image rgba, const std::string& name, const std::string& what);
+    void advance_animation(Entry& e, double time_seconds);
     // A file's name for a box, from its key in files_ (load's, interface_file's, content_key's).
     static std::string file_name(std::string_view key);
     // Lets the entry's texture go once no frame may draw it (VkContext::retire); the Lua bindings stop drawing its

@@ -167,6 +167,7 @@ std::optional<ServerProfile> load_profile(std::string_view id, const std::filesy
     p.remember = ini.get_int("Server", "remember", 1) != 0;
     p.ui = ini.get_string("Server", "ui");
     p.index_id = ini.get_string("Server", "index");
+    p.check_server_files = ini.get_int("Server", "check_server_files", 1) != 0;
     p.addon_ucs.locked = ini.get_int("Server", "addon_ucs_locked", 0) != 0;
     // Only an absent limit is automatic. A malformed entry pins the stock allowance.
     if (const auto value = ini.get("Server", "addon_ucs_per_minute")) {
@@ -225,6 +226,8 @@ static bool write_profile(const ServerProfile& profile, const std::filesystem::p
     ini.set_int("Server", "addon_ucs_locked", profile.addon_ucs.locked ? 1 : 0);
     if (!profile.index_id.empty()) ini.set("Server", "index", profile.index_id);
     else ini.erase("Server", "index");
+    if (!profile.check_server_files) ini.set_int("Server", "check_server_files", 0);
+    else ini.erase("Server", "check_server_files");
     for (const std::string& section : ini.sections())
         if (section.starts_with(kAccountPrefix)) ini.erase_section(section);
     for (const SavedAccount& a : profile.accounts) {

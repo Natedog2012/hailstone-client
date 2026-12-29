@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstdint>
 #include <ctime>
 #include <fstream>
 #include <functional>
@@ -43,6 +44,7 @@
 #include "app/box_view_input.h"
 #include "app/box_windows.h"
 #include "core/sha256.h"
+#include "ui/texture_names.h"
 #include "game/client_options.h"
 #include "plugin/policy.h"
 #include "game/mechanics/controls.h"
@@ -2703,11 +2705,20 @@ TEST_CASE("box: the display draws the shown box's windows: its UI told, frames a
         const int vertices_before = list.VtxBuffer.Size;
         draw.draw(list, remote, nullptr);
         std::size_t indices = 0;
+        std::size_t picture_draws = 0;
+        std::size_t picture_indices = 0;
         for (const auto& g : remote.last()->groups)
-            for (const auto& d : g.draws) indices += d.index_count;
-        CHECK(draw.draws_left_out() == 0); // (no picture without game files: the font's alone)
+            for (const auto& d : g.draws) {
+                indices += d.index_count;
+                if (ui::TextureNames::named(reinterpret_cast<const void*>(static_cast<std::uintptr_t>(d.texture)))) {
+                    ++picture_draws;
+                    picture_indices += d.index_count;
+                }
+            }
+        // No game files here: named pictures (the paper doll's art) are left out, the font's draws alone are copied.
+        CHECK(draw.draws_left_out() == picture_draws);
         CHECK(list.VtxBuffer.Size > vertices_before);
-        CHECK(static_cast<std::size_t>(list.IdxBuffer.Size) >= indices);
+        CHECK(static_cast<std::size_t>(list.IdxBuffer.Size) >= indices - picture_indices);
         ImGui::Render();
         // The renderer's part, as ImGui's Vulkan backend plays it: a texture asked for is made; one let go of is
         // destroyed once unused for a few frames. A texture made again with no pixels is the crash a box's exit gave.

@@ -69,6 +69,8 @@ struct Host {
     std::function<std::optional<std::string>(std::string_view)> addon_version;
     // mq.CreateTexture's pictures (mq::ScriptEnv::texture).
     std::function<std::optional<mq::ScriptTexture>(const fs::path&, std::string_view)> texture;
+    // Named UI animation or icon-grid cell (mq::ScriptEnv::texture_animation).
+    std::function<std::optional<mq::TextureCell>(std::string_view, int)> texture_animation;
     std::vector<std::string> links; // os.execute's links (mq::ScriptEnv::open_link)
 
     // old_scripts: the world's folder is scripts/ from before scripts/lua/ (lua_dir is its lua/), for the run's fallback.
@@ -121,6 +123,9 @@ struct Host {
         };
         se.texture = [this](const fs::path& file, std::string_view game) {
             return texture ? texture(file, game) : std::optional<mq::ScriptTexture>();
+        };
+        se.texture_animation = [this](std::string_view name, int cell) {
+            return texture_animation ? texture_animation(name, cell) : std::optional<mq::TextureCell>();
         };
         se.open_link = [this](const std::string& url) { links.push_back(url); };
         se.send = [this](plugin::Stream stream, const net::AppPacket& p) { packets.emplace_back(stream, p); };
@@ -4693,6 +4698,13 @@ db:close()
 TEST_CASE("MQ Lua: MQ's ImGui tree, modal, item width, style colour and sort-spec calls") {
     ImGuiFrame frame;
     Host h;
+    h.texture_animation = [](std::string_view name, int cell) -> std::optional<mq::TextureCell> {
+        if (name != "A_DragItem" || cell != 42) return std::nullopt;
+        static int fake = 0;
+        mq::TextureCell c;
+        c.id = &fake; c.u0 = 0; c.v0 = 0; c.u1 = 1; c.v1 = 1;
+        return c;
+    };
     h.write("imx.lua", R"(
 local mq = require('mq')
 local done = false
@@ -4737,6 +4749,22 @@ mq.imgui.init('Imx', function()
         print('clean', ImGui.TableGetSortSpecs().SpecsDirty)
         ImGui.EndTable()
     end
+    -- MQ texture animations and the ImGui helpers EZInventory relies on.
+    local anim = mq.FindTextureAnimation('A_DragItem')
+    anim:SetTextureCell(42)
+    print('anim', anim:GetTextureCell(), type(mq._texture_animation('A_DragItem', 42)))
+    ImGui.DrawTextureAnimation(anim, 20, 20)
+    local dl = ImGui.GetWindowDrawList()
+    dl:AddText(nil, 12, ImVec2(1, 2), IM_COL32(255, 255, 255, 255), 'x')
+    ImGui.TableSetBgColor(ImGuiTableBgTarget.RowBg0, ImGui.GetColorU32(0.3, 0.1, 0.1, 0.3))
+    ImGui.Columns(2, 'cols', false)
+    ImGui.SetColumnWidth(0, 100)
+    ImGui.NextColumn()
+    ImGui.Columns(1)
+    local iv, changed = ImGui.InputInt('##n', 7)
+    print('ext', iv, changed, ImGui.GetIO().DeltaTime > 0, ImGui.GetFontSize() > 0,
+          ImGui.GetTextLineHeight() > 0, ImGui.GetMainViewport() ~= nil,
+          ImVec4(1, 0, 0, 1):ToImU32() == IM_COL32(255, 0, 0, 255))
     ImGui.End()
 end)
 mq.delay(100000)
@@ -4758,5 +4786,7 @@ mq.delay(100000)
     CHECK(h.printed_line("image false"));
     CHECK(h.printed_line("sort 1 true 7 true"));
     CHECK(h.printed_line("clean false"));
+    CHECK(h.printed_line("anim 42 userdata"));
+    CHECK(h.printed_line("ext 7 false true true true true true"));
     CHECK(h.scripts->running("imx"));
 }

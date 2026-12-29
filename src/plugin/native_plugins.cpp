@@ -46,10 +46,15 @@
 #include "core/sha256.h"
 #include "game/chat_text.h"
 #include "game/combat.h"
+#include "game/coords.h"
 #include "game/dbstr_types.h"
 #include "game/eq_names.h"
+#include "game/inventory.h"
 #include "game/item_links.h"
+#include "game/item_sort.h"
 #include "game/merchant.h"
+#include "game/task_window.h"
+#include "game/tasks.h"
 #include "game/server_ext_chain.h"
 #include "game/slash_commands.h"
 #include "game/spa_ids.h"
@@ -366,6 +371,7 @@ struct Loaded {
     int chain_id = 0;
     bool extend_denied = false; // said once that it lacks HAILSTONE_CAP_EXTEND
     bool read_denied = false;   // ... HAILSTONE_CAP_READ (the readers)
+    bool move_denied = false;   // ... HAILSTONE_CAP_MOVE (teleport / zone_change)
     bool web_denied = false;    // ... HAILSTONE_CAP_WEB (web_*)
     std::atomic<bool> thread_warned{false}; // said once that it called the host from another thread
     bool asks_ui_refresh = false; // it called request_ui_refresh: its OnUpdateImGui may skip routine refreshes
@@ -1392,6 +1398,17 @@ int h_nameplate_spell_icon(void* h, std::uint32_t icon, HailstoneNameplateImage*
     return frame ? frame->spell_icon(icon, out) : 0;
 }
 
+int h_spell_icon(void* h, std::uint32_t icon, HailstoneNameplateImage* out) {
+    auto& l = Loaded::of(h);
+    if (!l.can(kCapRead) || !l.can(kCapUi)) return 0;
+    if (!out || out->size < sizeof(*out) || icon > 65535 || !l.host->env.spell_icon) return 0;
+    std::uint64_t tex = 0;
+    float u0 = 0.0f, v0 = 0.0f, u1 = 0.0f, v1 = 0.0f;
+    if (!l.host->env.spell_icon(icon, tex, u0, v0, u1, v1) || !tex) return 0;
+    *out = {sizeof(*out), tex, u0, v0, u1, v1};
+    return 1;
+}
+
 // Resolve only after startup succeeds. The server may first identify itself during a packet callback.
 // Keep the claim on its owner so unloading it or taking away its permissions releases the name.
 constexpr auto kReplacementCaps = kCapRead | kCapExtend;
@@ -2101,6 +2118,58 @@ int h_get_follow_status(void* h, HailstoneFollowStatus* out) {
     if (actor != c->world().spawns.end()) status.target_incarnation = actor->second.incarnation;
     return give(out, status);
 }
+int h_teleport(void* h, float x, float y, float z, float heading) {
+    auto& l = Loaded::of(h);
+    if (!l.active) return 0;
+    if (!l.can(kCapMove)) {
+        if (!l.move_denied) l.denied("teleport", kCapMove);
+        l.move_denied = true;
+        return 0;
+    }
+    if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) || !std::isfinite(heading)) return 0;
+    auto* c = connection_of(l);
+    if (!c || !c->in_zone() || !l.host->env.teleport) return 0;
+    return l.host->env.teleport(x, y, z, heading) ? 1 : 0;
+}
+int h_zone_change(void* h, std::uint32_t zone_id) {
+    auto& l = Loaded::of(h);
+    if (!l.active) return 0;
+    if (!l.can(kCapMove)) {
+        if (!l.move_denied) l.denied("zone_change", kCapMove);
+        l.move_denied = true;
+        return 0;
+    }
+    if (zone_id == 0 || zone_id > 0xffffu) return 0;
+    auto* c = connection_of(l);
+    if (!c || !c->in_zone()) return 0;
+    const game::Spawn* me = c->world().player();
+    if (!me) return 0;
+    return c->request_zone_change(static_cast<std::uint16_t>(zone_id), 0, me->position) ? 1 : 0;
+}
+int h_zone_safe_point(void* h, float* x, float* y, float* z) {
+    const net::GameConnection* c = readable(Loaded::of(h), "zone_safe_point");
+    if (!c || !x || !y || !z || !c->in_zone()) return 0;
+    const auto& info = c->zone_info();
+    if (!info) return 0;
+    const glm::vec3 point = game::server_to_world({info->safe_x, info->safe_y, info->safe_z});
+    *x = point.x;
+    *y = point.y;
+    *z = point.z;
+    return 1;
+}
+std::uint32_t h_zone_id_by_short_name(void* h, const char* short_name) {
+    Loaded& l = Loaded::of(h);
+    if (!l.can(kCapRead)) {
+        if (!l.read_denied) l.denied("zone_id_by_short_name", kCapRead);
+        l.read_denied = true;
+        return 0;
+    }
+    if (!short_name) return 0;
+    std::size_t length = 0;
+    while (length < 64 && short_name[length]) ++length;
+    if (length == 0 || length == 64) return 0;
+    return game::zone_id_by_short_name(std::string_view(short_name, length));
+}
 std::uint32_t h_get_memorized_spell(void* h, std::uint32_t index) {
     const auto* c = readable(Loaded::of(h), "get_memorized_spell");
     if (!c || !c->in_zone() || index >= static_cast<std::uint32_t>(std::max(0,c->usable_gems())) ||
@@ -2319,6 +2388,187 @@ int h_get_item(void* h, const HailstoneItemSlot* slot, HailstoneItem* out) {
     net::ItemSlot s{slot->type, slot->slot, slot->sub, slot->aug, 0, 0};
     const net::Item* it = c->inventory().at(s);
     return it ? give(out, item_struct(*it)) : 0;
+}
+
+int h_inventory_rows(void* h, HailstoneInventoryRow* out, std::uint32_t capacity) {
+    const net::GameConnection* c = readable(Loaded::of(h), "inventory_rows");
+    if (!c || !c->in_zone()) return -1;
+    const auto& inventory = c->inventory();
+    std::uint32_t count = 0;
+    auto append = [&](const net::ItemSlot& slot, const net::Item& item) {
+        if (out && count < capacity) {
+            auto& row = out[count];
+            row = {};
+            row.slot = slot.slot;
+            row.sub = slot.sub;
+            row.item_id = item.id;
+            row.icon = item.icon;
+            row.count = item.stackable() ? item.stack_count : 1;
+            row.ac = item.ac;
+            row.hp = item.hp;
+            row.mana = item.mana;
+            std::copy_n(item.name.data(), std::min(item.name.size(), sizeof(row.name) - 1), row.name);
+        }
+        ++count;
+    };
+    for (int i = net::kSlotCharm; i <= net::kSlotGeneral10; ++i) {
+        net::ItemSlot slot{net::kInvPossessions, static_cast<std::int16_t>(i), -1, -1, 0, 0};
+        const auto* item = inventory.at(slot);
+        if (!item) continue;
+        append(slot, *item);
+        if (i < net::kSlotGeneral1 || !item->is_bag()) continue;
+        for (int sub = 0; sub < item->bag_slots; ++sub) {
+            slot.sub = static_cast<std::int16_t>(sub);
+            if (const auto* child = inventory.at(slot)) append(slot, *child);
+        }
+    }
+    return static_cast<int>(count);
+}
+
+int h_inventory_rows_v2(void* h, HailstoneInventoryRowV2* out, std::uint32_t capacity) {
+    const net::GameConnection* c = readable(Loaded::of(h), "inventory_rows_v2");
+    if (!c || !c->in_zone()) return -1;
+    const auto& inventory = c->inventory();
+    std::uint32_t count = 0;
+    auto append = [&](const net::ItemSlot& slot, const net::Item& item) {
+        if (out && count < capacity) {
+            auto& row = out[count];
+            row = {};
+            row.slot = slot.slot;
+            row.sub = slot.sub;
+            row.item_id = item.id;
+            row.icon = item.icon;
+            row.count = item.stackable() ? item.stack_count : 1;
+            row.max_stack = item.max_stack;
+            row.ac = item.ac;
+            row.hp = item.hp;
+            row.mana = item.mana;
+            row.value = item.value;
+            row.tribute = item.favor;
+            row.weight = item.weight;
+            row.req_level = static_cast<std::int32_t>(item.req_level);
+            row.rec_level = static_cast<std::int32_t>(item.rec_level);
+            row.bag_slots = item.bag_slots;
+            if (item.magic) row.flags |= HAILSTONE_INV_F_MAGIC;
+            if (item.is_lore()) row.flags |= HAILSTONE_INV_F_LORE;
+            if (item.no_trade()) row.flags |= HAILSTONE_INV_F_NO_TRADE;
+            if (item.no_rent == 0) row.flags |= HAILSTONE_INV_F_TEMPORARY;
+            if (item.attuned) row.flags |= HAILSTONE_INV_F_ATTUNED;
+            if (item.stackable()) row.flags |= HAILSTONE_INV_F_STACKABLE;
+            if (game::sell_refusal(item) == 0) row.flags |= HAILSTONE_INV_F_SELLABLE;
+            if (item.tradeskills) row.flags |= HAILSTONE_INV_F_TRADESKILL;
+            if (item.aug_type != 0 && item.item_type == 54) row.flags |= HAILSTONE_INV_F_AUGMENT;
+            if (item.no_destroy()) row.flags |= HAILSTONE_INV_F_NO_DESTROY;
+            if (item.collectible()) row.flags |= HAILSTONE_INV_F_COLLECTIBLE;
+            const auto cat = game::category_name(game::item_category(item));
+            std::copy_n(cat.data(), std::min(cat.size(), sizeof(row.category) - 1), row.category);
+            std::copy_n(item.name.data(), std::min(item.name.size(), sizeof(row.name) - 1), row.name);
+            // Socketed augments' names, for search (the aug slots of this very item).
+            std::string augs;
+            for (std::int16_t a = 0; a < 6; ++a) {
+                net::ItemSlot at = slot;
+                at.aug = a;
+                if (const net::Item* aug = inventory.at(at)) {
+                    if (!augs.empty()) augs += ';';
+                    augs += aug->name;
+                }
+            }
+            std::copy_n(augs.data(), std::min(augs.size(), sizeof(row.augs) - 1), row.augs);
+            // The nonzero stats a viewer filters and sorts by, hs.ItemStats keys.
+            std::string stats;
+            auto add = [&](const char* key, std::int64_t v) {
+                if (!v) return;
+                if (!stats.empty()) stats += ';';
+                stats += key;
+                stats += '=';
+                stats += std::to_string(v);
+            };
+            add("ac", item.ac); add("hp", item.hp); add("mana", item.mana);
+            add("endurance", item.endurance);
+            add("str", item.astr); add("sta", item.asta); add("agi", item.aagi); add("dex", item.adex);
+            add("wis", item.awis); add("int", item.aint); add("cha", item.acha);
+            add("mr", item.mr); add("fr", item.fr); add("cr", item.cr); add("pr", item.pr); add("dr", item.dr);
+            add("attack", item.attack); add("haste", item.haste);
+            add("damage", item.damage); add("delay", item.delay);
+            std::copy_n(stats.data(), std::min(stats.size(), sizeof(row.stats) - 1), row.stats);
+        }
+        ++count;
+    };
+    for (int i = net::kSlotCharm; i <= net::kSlotGeneral10; ++i) {
+        net::ItemSlot slot{net::kInvPossessions, static_cast<std::int16_t>(i), -1, -1, 0, 0};
+        const auto* item = inventory.at(slot);
+        if (!item) continue;
+        append(slot, *item);
+        if (i < net::kSlotGeneral1 || !item->is_bag()) continue;
+        for (int sub = 0; sub < item->bag_slots; ++sub) {
+            slot.sub = static_cast<std::int16_t>(sub);
+            if (const auto* child = inventory.at(slot)) append(slot, *child);
+        }
+    }
+    return static_cast<int>(count);
+}
+
+int h_task_rows(void* h, HailstoneTaskRow* tasks, std::uint32_t tasks_cap, HailstoneTaskObjective* objectives,
+                std::uint32_t objectives_cap, std::uint32_t* objectives_total, std::uint32_t* revision) {
+    const net::GameConnection* c = readable(Loaded::of(h), "task_rows");
+    if (!c || !c->in_zone()) return -1;
+    const auto& state = c->tasks();
+    if (revision) *revision = state.revision;
+    const auto now = net::GameConnection::now_ms();
+    std::uint32_t task_total = 0, objective_total = 0;
+    for (const auto type : {game::kTaskTypeTask, game::kTaskTypeShared, game::kTaskTypeQuest}) {
+        for (const auto& listed : game::collect_task_rows(state, type, now)) {
+            const game::Task* t = state.find(type, listed.index);
+            if (!t || !t->task_id) continue;
+            if (tasks && task_total < tasks_cap) {
+                auto& row = tasks[task_total];
+                row = {};
+                row.id = t->task_id;
+                row.type = t->type;
+                row.duration = t->duration;
+                row.left = t->duration ? static_cast<std::uint32_t>(std::max<std::int64_t>(0, game::task_seconds_left(*t, now))) : 0;
+                if (t->type == game::kTaskTypeShared) {
+                    row.members = static_cast<std::uint32_t>(state.shared_members.size());
+                    std::copy_n(state.shared_leader.data(),
+                                std::min(state.shared_leader.size(), sizeof(row.leader) - 1), row.leader);
+                }
+                std::copy_n(t->title.data(), std::min(t->title.size(), sizeof(row.title) - 1), row.title);
+            }
+            // The window's objective order (step, then slot), as hs.Tasks lists them.
+            for (std::uint32_t step = 0; step < 20; ++step) {
+                for (std::uint32_t slot = 0; slot < 20; ++slot) {
+                    const auto it = t->elements.find(slot);
+                    if (it == t->elements.end()) continue;
+                    const game::TaskElement& e = it->second;
+                    if (e.step != step || e.type == 0) continue;
+                    if (objectives && objective_total < objectives_cap) {
+                        auto& row = objectives[objective_total];
+                        row = {};
+                        row.task_index = task_total;
+                        row.id = e.activity_id;
+                        row.group = e.step;
+                        const bool hidden = e.hidden || e.type == -1;
+                        const bool done = !hidden && e.done();
+                        if (hidden) row.flags |= HAILSTONE_TASK_OBJ_HIDDEN;
+                        if (done) row.flags |= HAILSTONE_TASK_OBJ_DONE;
+                        if (e.optional) row.flags |= HAILSTONE_TASK_OBJ_OPTIONAL;
+                        row.count = hidden ? 0 : e.done_count;
+                        row.goal = e.goal_count;
+                        const std::string text = hidden ? std::string() : c->task_element_text(e);
+                        std::copy_n(text.data(), std::min(text.size(), sizeof(row.text) - 1), row.text);
+                        const std::string status = hidden ? "" : done ? "Done" : std::format("{}/{}", e.done_count, e.goal_count);
+                        std::copy_n(status.data(), std::min(status.size(), sizeof(row.status) - 1), row.status);
+                        const std::string zone = e.zones.empty() ? "ALL" : game::task_zone_names(e.zones, game::zone_long_name);
+                        std::copy_n(zone.data(), std::min(zone.size(), sizeof(row.zone) - 1), row.zone);
+                    }
+                    ++objective_total;
+                }
+            }
+            ++task_total;
+        }
+    }
+    if (objectives_total) *objectives_total = objective_total;
+    return static_cast<int>(task_total);
 }
 
 std::uint32_t h_cursor_origin(void* h) {
@@ -3138,6 +3388,55 @@ int32_t h_get_raid_data_bulk(void* h, unsigned char* data, int32_t datamax) {
     return written;
 }
 
+// The open loot session as records (docs/plugins.md "Loot records and actions"): the header states the
+// session even with no items, and with no session at all (corpseId 0) so a caller can poll it.
+int32_t h_get_loot_data_bulk(void* h, unsigned char* data, int32_t datamax) {
+    const net::GameConnection* c = readable(Loaded::of(h), "get_loot_data_bulk");
+    if (!c || !data || datamax < static_cast<int32_t>(sizeof(HS_BulkLootHeader))) return 0;
+    static_assert(sizeof(HS_BulkLootHeader) == HS_BULK_LOOT_HEADER_SIZE);
+    static_assert(sizeof(HS_BulkLootRecord) == HS_BULK_LOOT_RECORD_SIZE);
+    HS_BulkLootHeader header{};
+    header.size = static_cast<std::uint32_t>(sizeof header);
+    header.version = 1;
+    header.recordSize = static_cast<std::int32_t>(sizeof(HS_BulkLootRecord));
+    int32_t written = static_cast<int32_t>(sizeof header);
+    if (const auto& loot = c->loot_session()) {
+        header.corpseId = loot->corpse_id;
+        if (auto it = c->world().spawns.find(loot->corpse_id); it != c->world().spawns.end())
+            header.corpseIncarnation = static_cast<std::uint32_t>(it->second.incarnation);
+        header.open = loot->open ? 1 : 0;
+        header.complete = loot->complete ? 1 : 0;
+        header.pending = static_cast<std::int32_t>(loot->pending_requests);
+        header.platinum = static_cast<std::int32_t>(loot->money.platinum);
+        header.gold = static_cast<std::int32_t>(loot->money.gold);
+        header.silver = static_cast<std::int32_t>(loot->money.silver);
+        header.copper = static_cast<std::int32_t>(loot->money.copper);
+        copy_name(header.corpseName, loot->corpse_name);
+        header.total = static_cast<std::int32_t>(loot->items.size());
+        unsigned char* p = data + sizeof header;
+        for (const auto& [slot, item] : loot->items) {
+            const std::int32_t need = static_cast<std::int32_t>(sizeof(HS_BulkLootRecord) + item.name.size());
+            if (need > datamax - written) break; // whole records only, in slot order
+            HS_BulkLootRecord rec{};
+            rec.slot = slot;
+            rec.itemId = static_cast<std::int32_t>(item.id);
+            rec.iconId = static_cast<std::int32_t>(item.icon);
+            rec.quantity = static_cast<std::int32_t>(item.stack_count);
+            if (!item.lore.empty()) rec.flags |= HS_LOOT_FLAG_LORE;
+            if (c->loot_asks_no_drop(item)) rec.flags |= HS_LOOT_FLAG_NO_DROP;
+            if (item.no_rent == 0) rec.flags |= HS_LOOT_FLAG_NO_RENT;
+            rec.nameLength = static_cast<std::int32_t>(item.name.size());
+            std::memcpy(p, &rec, sizeof rec);
+            std::memcpy(p + sizeof rec, item.name.data(), item.name.size());
+            p += need;
+            written += need;
+            ++header.count;
+        }
+    }
+    std::memcpy(data, &header, sizeof header);
+    return written;
+}
+
 int h_get_xtarget(void* h, std::uint32_t index, HailstoneXTarget* out) {
     const net::GameConnection* c = readable(Loaded::of(h), "get_xtarget");
     if (!c) return 0;
@@ -3168,6 +3467,66 @@ net::GameConnection* acting(Loaded& l, const char* what) {
         return nullptr;
     }
     return connection_of(l);
+}
+
+int h_loot_corpse(void* h, std::uint32_t corpse_id) {
+    net::GameConnection* c = acting(Loaded::of(h), "loot_corpse");
+    if (!c || !corpse_id) return 0;
+    c->loot(corpse_id);
+    return 1;
+}
+
+int h_loot_item(void* h, std::int32_t slot, int auto_loot) {
+    net::GameConnection* c = acting(Loaded::of(h), "loot_item");
+    if (!c || !c->loot_session() || !c->loot_session()->open) return 0;
+    c->loot_item(static_cast<std::int16_t>(slot), auto_loot != 0);
+    return 1;
+}
+
+int h_loot_item_modifiers(void* h, std::int32_t slot, int auto_loot, int shift, int ctrl) {
+    net::GameConnection* c = acting(Loaded::of(h), "loot_item_modifiers");
+    if (!c || !c->loot_session() || !c->loot_session()->open) return 0;
+    c->loot_item(static_cast<std::int16_t>(slot), auto_loot != 0, shift != 0, ctrl != 0);
+    return 1;
+}
+
+int h_loot_all(void* h) {
+    net::GameConnection* c = acting(Loaded::of(h), "loot_all");
+    if (!c || !c->loot_session() || !c->loot_session()->open) return 0;
+    c->loot_all();
+    return 1;
+}
+
+int h_end_loot(void* h) {
+    net::GameConnection* c = acting(Loaded::of(h), "end_loot");
+    if (!c || !c->loot_session()) return 0;
+    c->end_loot();
+    return 1;
+}
+
+int h_answer_confirmation(void* h, int yes) {
+    net::GameConnection* c = acting(Loaded::of(h), "answer_confirmation");
+    if (!c || !c->confirmation()) return 0;
+    c->answer_confirmation(yes != 0);
+    return 1;
+}
+
+int h_answer_loot_confirmation(void* h, int yes) {
+    net::GameConnection* c = acting(Loaded::of(h), "answer_loot_confirmation");
+    if (!c || !c->confirmation() || c->confirmation()->id != net::kConfirmLootNoDrop) return 0;
+    c->answer_confirmation(yes != 0);
+    return 1;
+}
+
+int h_free_inventory_slots(void* h) {
+    const net::GameConnection* c = readable(Loaded::of(h), "free_inventory_slots");
+    return c ? game::free_inventory_slots(c->inventory()) : -1;
+}
+
+int h_can_loot_corpse(void* h, std::uint32_t corpse_id) {
+    const net::GameConnection* c = readable(Loaded::of(h), "can_loot_corpse");
+    if (!c || !corpse_id) return 0;
+    return c->can_loot(corpse_id) ? 1 : 0;
 }
 
 int h_right_click_item(void* h, const HailstoneItemSlot* slot, std::uint32_t class_id) {
@@ -3241,6 +3600,17 @@ int h_zone_name(void* h, std::uint32_t zone_id, char* out, std::size_t out_size)
         return -1;
     }
     std::string name = game::zone_short_name(zone_id);
+    return name.empty() ? -1 : copy_out(name, out, out_size);
+}
+
+int h_zone_long_name(void* h, std::uint32_t zone_id, char* out, std::size_t out_size) {
+    Loaded& l = Loaded::of(h);
+    if (!l.can(kCapRead)) {
+        if (!l.read_denied) l.denied("zone_long_name", kCapRead);
+        l.read_denied = true;
+        return -1;
+    }
+    std::string name = game::zone_long_name(zone_id);
     return name.empty() ? -1 : copy_out(name, out, out_size);
 }
 
@@ -4347,6 +4717,13 @@ bool NativePlugins::load_file(std::string_view name_in, std::string* why, Asker 
         platform::unload_library(p.lib);
         return refuse(name + " failed while reporting its SDK ABI");
     }
+    if (got >= 5 && got <= 11) {
+        // The headless branch's ABIs 5-11 put its own calls before upstream's trailing ABI 4 fields and before the
+        // final merged order; an old binary would call the wrong host functions after index 145.
+        platform::unload_library(p.lib);
+        return refuse(std::format("{} uses the old headless plugin ABI {}; rebuild it with the ABI {} SDK", name, got,
+                                  HAILSTONE_PLUGIN_ABI));
+    }
     if (got < 1 || got > HAILSTONE_PLUGIN_ABI) {
         platform::unload_library(p.lib);
         return refuse(std::format("{} was built for plugin ABI {}, this client has {}", name, got, HAILSTONE_PLUGIN_ABI));
@@ -4534,6 +4911,26 @@ bool NativePlugins::load_file(std::string_view name_in, std::string* why, Asker 
     p.table.ucs_channel = main_only<h_ucs_channel>;
     p.table.set_addon_ucs_per_minute = main_only<h_set_addon_ucs_per_minute>;
     p.table.get_service = main_only<h_get_service>;
+    // ABI 12: the headless branch's calls, appended after upstream's ABI 4 table so every upstream offset stays put.
+    p.table.get_loot_data_bulk = main_only<h_get_loot_data_bulk>;
+    p.table.loot_corpse = main_only<h_loot_corpse>;
+    p.table.loot_item = main_only<h_loot_item>;
+    p.table.loot_all = main_only<h_loot_all>;
+    p.table.end_loot = main_only<h_end_loot>;
+    p.table.answer_confirmation = main_only<h_answer_confirmation>;
+    p.table.free_inventory_slots = main_only_or<h_free_inventory_slots, -1>; // off the thread "unknown", not 0 ("no room")
+    p.table.can_loot_corpse = main_only_or<h_can_loot_corpse, -1>; // off the thread "unknown", not 0 ("too far")
+    p.table.loot_item_modifiers = main_only<h_loot_item_modifiers>;
+    p.table.zone_long_name = main_only<h_zone_long_name>;
+    p.table.answer_loot_confirmation = main_only<h_answer_loot_confirmation>;
+    p.table.inventory_rows = main_only_or<h_inventory_rows, -1>;
+    p.table.inventory_rows_v2 = main_only_or<h_inventory_rows_v2, -1>;
+    p.table.task_rows = main_only_or<h_task_rows, -1>;
+    p.table.spell_icon = main_only<h_spell_icon>;
+    p.table.teleport = main_only<h_teleport>;
+    p.table.zone_change = main_only<h_zone_change>;
+    p.table.zone_safe_point = main_only<h_zone_safe_point>;
+    p.table.zone_id_by_short_name = main_only<h_zone_id_by_short_name>;
     Hooks& hooks = *m.env.hooks;
     Loaded* lp = &p;
     // Each callback runs with the plugin's capabilities and counts as the plugin being busy (no unloading under it).

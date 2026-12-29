@@ -64,6 +64,9 @@ struct ServerProfile {
     // The server index's id for this server (core/server_index.h; "" added by hand): Find servers says it is added,
     // and offers its new address when the index's changes.
     std::string index_id;
+    // Ask the zone for Hailstone's client_files/ list at the first zone-in (net/server_files.h). Set false
+    // (check_server_files=0 in server.ini) to skip the request and timeout wait while keeping cached rules.
+    bool check_server_files = true;
     AddonUcsSettings addon_ucs;
 };
 

@@ -463,7 +463,14 @@ void GameConnection::refresh_worn_slot(int slot) {
     if (it == world_.spawns.end()) return;
     const Item* item = inventory_.at(ItemSlot::possessions(static_cast<std::int16_t>(slot)));
     game::WornLook look;
-    if (item) look = game::worn_look(*item, ms);
+    if (item) {
+        look = game::worn_look(*item, ms);
+        // An observer's own gear comes from apply_own_possessions after the spawn packet; keep the dyed tint from the
+        // character's profile instead of overwriting it with the item's base color.
+        if (observing_ && profile_ && static_cast<std::size_t>(ms) < profile_->equipment_tint.size() &&
+            (profile_->equipment_tint[static_cast<std::size_t>(ms)] & 0xffffffu) != 0)
+            look.tint = profile_->equipment_tint[static_cast<std::size_t>(ms)];
+    }
     game::apply_wear_change(it->second.appearance, static_cast<std::uint8_t>(ms), look.material, look.hero_forge,
                             look.tint, look.variation, look.elite_material, look.new_armor_type);
     refresh_instrument_state();
@@ -1217,6 +1224,17 @@ void GameConnection::apply_server_move(const MoveItem& m) {
 
 // ---------------------------------------------------------------- loot
 
+bool GameConnection::can_loot(std::uint32_t corpse_id) const {
+    if (state_ != ConnectionState::InZone || pstatus_.dead || loot_) return false;
+    auto it = world_.spawns.find(corpse_id);
+    if (it == world_.spawns.end() || !it->second.is_corpse) return false;
+    const game::Spawn* me = world_.player();
+    if (!me) return false;
+    glm::vec3 at = motion_known_ ? position_ : me->position;
+    return !(game::player_distance(&it->second.position, &at, 1.2f) >
+             it->second.heights.avatar_height * 1.6f + 14.0f);
+}
+
 bool GameConnection::loot(std::uint32_t corpse_id) {
     // CEverQuest::LootCorpse @0x536720 (__do_loot, a right click on a corpse): a corpse (type above 1), not while
     // dead, an item request is pending or another corpse is open; beyond its AvatarHeight * 1.6 + 14 (PlayerDistance
@@ -1656,6 +1674,21 @@ bool GameConnection::item_command(const std::string& command, const std::string&
     }
     if (command == "/destroy") { // this client's own command: the inventory's Destroy button
         destroy_held();
+        return true;
+    }
+    if (command == "/crewtrade") {
+        // Hailstone: /crewtrade <slot> <sub> <target> — trade the item in that possessions
+        // slot to the named player (start_crew_trade; Sentinel walks into reach first).
+        std::istringstream in(args);
+        long slot = -1, sub = -1;
+        std::string target;
+        if (!(in >> slot >> sub >> target) || slot < 0 || slot > kSlotCursor || sub < -1 || sub > 255) {
+            chat(ChatEvent::Kind::System, "[CrewTrade] failed: usage: /crewtrade <slot> <sub> <target>");
+            return true;
+        }
+        const auto why = start_crew_trade(
+            ItemSlot::possessions(static_cast<std::int16_t>(slot), static_cast<std::int16_t>(sub)), target);
+        if (!why.empty()) chat(ChatEvent::Kind::System, "[CrewTrade] failed: " + why);
         return true;
     }
     if (command == "/exchange") {

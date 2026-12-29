@@ -114,6 +114,25 @@ TEST_CASE("loot: FormatCoinAmountsText's English coin text") {
     CHECK(game::coin_amounts_text(0, 0, 0, 0).empty());
 }
 
+TEST_CASE("inventory: free_inventory_slots counts empty general slots and bag contents") {
+    game::Inventory inv;
+    CHECK(game::free_inventory_slots(inv) == 10);
+    net::Item bag;
+    bag.id = 1;
+    bag.item_class = 1;
+    bag.bag_slots = 3;
+    inv.put(net::ItemSlot::possessions(net::kSlotGeneral1), bag);
+    CHECK(game::free_inventory_slots(inv) == 9 + 3); // the bag takes its slot; its three empty slots count
+    net::Item carried;
+    carried.id = 2;
+    inv.put(net::ItemSlot::possessions(static_cast<std::int16_t>(net::kSlotGeneral1 + 4)), carried);
+    CHECK(game::free_inventory_slots(inv) == 8 + 3);
+    net::Item inside;
+    inside.id = 3;
+    inv.put(net::ItemSlot::possessions(net::kSlotGeneral1, 0), inside);
+    CHECK(game::free_inventory_slots(inv) == 8 + 2);
+}
+
 TEST_CASE("loot: /loot without a target, a corpse too far, and the request") {
     Rig rig(MockConfig::standard());
     auto& conn = rig.conn;
@@ -125,13 +144,16 @@ TEST_CASE("loot: /loot without a target, a corpse too far, and the request") {
 
     // Beyond AvatarHeight * 1.6 + 14 = 17.2: refused here.
     std::uint32_t corpse = add_corpse(conn, 30.0f);
+    CHECK_FALSE(conn.can_loot(corpse));
     conn.loot(corpse);
     CHECK(has_line(drain_chat(conn), "[12390]"));
     CHECK_FALSE(conn.loot_session());
 
     conn.world_for_test().spawns[corpse].position = conn.world_for_test().player()->position + glm::vec3(10, 0, 0);
+    CHECK(conn.can_loot(corpse));
     conn.loot(corpse);
     REQUIRE(conn.loot_session());
+    CHECK_FALSE(conn.can_loot(corpse)); // one session at a time
     REQUIRE(rig.until([&] { return MockEqServer::count(rig.server.zone_log, Op::LootRequest) == 1; }));
     // A second request while one corpse is open does nothing.
     conn.loot(corpse);

@@ -1,13 +1,25 @@
 // ClientApp: The in-game UI frame (draw_ui).
 
+#include <algorithm>
+#include <cmath>
 #include <cstdlib>
+#include <format>
+#include <utility>
+
+#include <glm/geometric.hpp>
 
 #include "app/client_app_internal.h"
 #include "app/character_select.h"
+#include "app/crew_actors.h"
+#include "app/hsbox_command.h"
 #include "app/lua_ui_windows.h"
+#include "core/ascii_case.h"
 #include "core/env.h"
+#include "core/path_utf8.h"
 #include "core/web_url.h"
+#include "game/eq_names.h"
 #include "platform/open_folder.h"
+#include "platform/paths.h"
 
 namespace hailstone::app::client_internal {
 
@@ -18,6 +30,38 @@ void append_action_messages(ActionsUi& actions, ui::ChatView& chat) {
         chat.add(color == 0xd ? ui::ChatChannel::Error : ui::ChatChannel::System, text, 0, color);
 }
 
+// The Crew window's peer table helpers: name keys, a percent cell and a buff's remaining time.
+std::string crew_lower(std::string_view s) {
+    std::string out(s);
+    for (char& ch : out) ch = ascii_lower(ch);
+    return out;
+}
+
+int crew_pct(std::int64_t cur, std::int64_t max) {
+    if (max <= 0) return -1;
+    return static_cast<int>(std::clamp<std::int64_t>(cur * 100 / max, 0, 100));
+}
+
+void crew_pct_text(int pct) {
+    if (pct < 0) {
+        ImGui::TextUnformatted("-");
+        return;
+    }
+    const ImVec4 color = pct > 50 ? ImVec4(0.35f, 0.85f, 0.35f, 1.0f)
+                         : pct > 25 ? ImVec4(0.95f, 0.80f, 0.25f, 1.0f)
+                                    : ImVec4(0.95f, 0.30f, 0.25f, 1.0f);
+    ImGui::TextColored(color, "%d%%", pct);
+}
+
+std::string crew_buff_left(std::int32_t tics) {
+    if (tics < 0) return "Permanent";
+    const std::int64_t secs = static_cast<std::int64_t>(tics) * 6;
+    if (secs >= 3600) return std::format("{}:{:02}:{:02}", secs / 3600, (secs % 3600) / 60, secs % 60);
+    return std::format("{}:{:02}", secs / 60, secs % 60);
+}
+
+bool crew_buff_expiring(std::int32_t tics) { return tics >= 0 && tics * 6 < 300; }
+
 } // namespace
 
 void ClientApp::update_screen_picture() {
@@ -25,18 +69,19 @@ void ClientApp::update_screen_picture() {
     const std::string id = screen_ == Screen::Login ? ui::selected_profile_id(login_view_) : server_profile_.id;
     const std::filesystem::path server_dir =
         id.empty() ? std::filesystem::path() : profile_assets_dir(id, login_view_.servers_dir) / ui::kPictureFolder;
-    bool pick = server_dir.string() != pictures_source_;
-    if (screen_ != picture_screen_) {
-        pick |= (screen_ == Screen::Login) || (screen_ == Screen::Loading && picture_screen_ == Screen::InGame);
-        picture_screen_ = screen_;
-    }
-    if (pick) {
-        pictures_source_ = server_dir.string();
-        pictures_ = ui::screen_pictures(platform::ui_packs_dir() / ui::kPictureFolder, server_dir, // files added since
-                                        platform::pictures_dir());
-        picture_.clear();
-        if (!pictures_.empty())
-            picture_ = pictures_[std::uniform_int_distribution<std::size_t>(0, pictures_.size() - 1)(picture_rng_)];
+    const std::string source = path_utf8(server_dir);
+    if (source != pictures_source_) {
+        pictures_source_ = source;
+        auto resolved = ui::screen_pictures(platform::ui_packs_dir() / ui::kPictureFolder, server_dir,
+                                            platform::pictures_dir());
+        if (resolved != pictures_ || picture_.empty()) {
+            pictures_ = std::move(resolved);
+            picture_ = ui::next_rotated_picture(pictures_, config_.get_string("ui.last_screen_picture"));
+            if (!picture_.empty()) {
+                config_.set("ui.last_screen_picture", path_utf8(picture_.filename()));
+                config_.save(config_path_);
+            }
+        }
     }
     loading_view_.picture = {};
     picture_behind_ = false;
@@ -46,7 +91,7 @@ void ClientApp::update_screen_picture() {
     // The loading overlay draws over the zone settling behind it; every other screen has the picture beneath it,
     // drawn last in draw_ui (draw_screen_picture_behind).
     if (screen_ == Screen::InGame || (screen_ == Screen::Loading && loading_view_.waiting)) {
-        if (const ui::UiTextures::Texture* t = ui_textures_->picture(picture_))
+        if (const ui::UiTextures::Texture* t = ui_textures_->picture(picture_, ImGui::GetTime()))
             loading_view_.picture = {t->id, t->width, t->height};
     } else {
         picture_behind_ = true;
@@ -67,7 +112,7 @@ void ClientApp::draw_screen_picture_behind() {
         alpha = login_cover_.picture_alpha(complete, login_cover_now());
         if (alpha <= 0.0f) return;
     }
-    if (const ui::UiTextures::Texture* t = ui_textures_->picture(picture_))
+    if (const ui::UiTextures::Texture* t = ui_textures_->picture(picture_, ImGui::GetTime()))
         ui::draw_screen_picture(ImGui::GetBackgroundDrawList(), {t->id, t->width, t->height}, alpha);
 }
 
@@ -507,7 +552,440 @@ void ClientApp::draw_ui(float fps, const AbilityView& ability) {
         break;
     }
     }
+    draw_crew_window();
     draw_screen_picture_behind();
+}
+
+void ClientApp::spawn_crew_window(std::string_view character, std::string_view account) {
+#if defined(_WIN32)
+    const std::filesystem::path exe = platform::install_dir() / "hailstone.exe";
+#else
+    const std::filesystem::path exe = platform::install_dir() / "hailstone";
+#endif
+    std::string server_id = box_server_id_;
+    if (server_id.empty()) server_id = server_profile_.id;
+    if (server_id.empty()) server_id = ui::selected_profile_id(login_view_);
+    if (server_id.empty()) {
+        log::warn("crew: cannot start a display window: no server profile");
+        return;
+    }
+    const std::string target = !character.empty() ? std::string(character) : std::string(account);
+    std::vector<std::string> args{path_utf8(exe), "--server", server_id};
+    if (!target.empty()) args.insert(args.end(), {"--box-attach", target});
+    if (!opts_.game_dir.empty()) args.insert(args.end(), {"--game-dir", opts_.game_dir});
+    if (!opts_.classic_dir.empty()) args.insert(args.end(), {"--classic-dir", opts_.classic_dir});
+    std::string error;
+    if (crew_windows_.start(args, error))
+        log::info("crew: started a display window attached to {}", target.empty() ? server_id : target);
+    else
+        log::warn("crew: could not start a display window for {}: {}", target, error);
+}
+
+void ClientApp::crew_command(std::string_view args) {
+    while (!args.empty() && (args.front() == ' ' || args.front() == '\t')) args.remove_prefix(1);
+    while (!args.empty() && (args.back() == ' ' || args.back() == '\t')) args.remove_suffix(1);
+    const auto say = [this](const std::string& text) {
+        if (conn_) conn_->ui_message("[Crew] " + text);
+        else log::info("crew: {}", text);
+    };
+    if (args.empty()) {
+        crew_window_open_ = !crew_window_open_;
+        return;
+    }
+    const auto space = args.find_first_of(" \t");
+    const std::string_view verb = args.substr(0, space);
+    std::string_view rest = space == std::string_view::npos ? std::string_view{} : args.substr(space + 1);
+    while (!rest.empty() && (rest.front() == ' ' || rest.front() == '\t')) rest.remove_prefix(1);
+    while (!rest.empty() && (rest.back() == ' ' || rest.back() == '\t')) rest.remove_suffix(1);
+    // "/crew relay <text>": a relayed tell another character received, shown in the current chat (Sentinel's
+    // TellRelay and TradeGiver).
+    if (iequals(verb, "relay")) {
+        if (conn_ && !rest.empty()) conn_->ui_tell_message(std::string(rest));
+        return;
+    }
+    if (iequals(verb, "launch")) {
+        if (rest.empty()) {
+            say("usage: /crew launch <name>");
+            return;
+        }
+        if (const auto idx = find_box_window(box_view_, rest)) {
+            const BoxViewRow& w = box_view_[*idx];
+            if (w.running) {
+                say((w.character.empty() ? w.entry.username : w.character) + " is already running.");
+                return;
+            }
+            if (w.launch) {
+                hsbox_actions_.emplace_back(ui::BoxLaunchAction::Relaunch, static_cast<int>(*idx));
+                return;
+            }
+        }
+        std::string sid;
+        if (const auto set = box_view_set(sid)) {
+            for (std::size_t k = 0; k < set->entries.size(); ++k) {
+                const BoxEntry& e = set->entries[k];
+                if (!iequals(e.character, rest) && !iequals(e.username, rest)) continue;
+                if (!sid.empty()) {
+                    box_server_id_ = sid;
+                    box_dir_ = box_status_dir(sid);
+                }
+                const std::size_t n = box_launcher_.add(*set, {k}, box_self_account());
+                box_poll_at_ = {};
+                if (n > 0) say("launching " + (e.character.empty() ? e.username : e.character) + ".");
+                else say((e.character.empty() ? e.username : e.character) + " is already running.");
+                return;
+            }
+        }
+        say("No crew member named " + std::string(rest) + ".");
+        return;
+    }
+    if (iequals(verb, "release")) {
+        if (showing_box()) {
+            hsbox_actions_.emplace_back(ui::BoxLaunchAction::Hide, -1);
+            say("releasing " + box_shown_character_ + ".");
+        } else {
+            log::info("crew: no box shown here; nothing to release");
+        }
+        return;
+    }
+    // "/crew <name>": attach this display login (or the window already showing a box) to that character's box.
+    const std::string_view name = args;
+    if (const auto idx = find_box_window(box_view_, name)) {
+        const BoxViewRow& w = box_view_[*idx];
+        const std::string who = !w.character.empty() ? w.character : w.entry.username;
+        if (!w.entry.headless) {
+            say(who + " plays in a window of its own.");
+            return;
+        }
+        if (!w.running) {
+            say(who + "'s box is not running.");
+            return;
+        }
+        if (const auto why = cannot_show_box(); why && plays_own_character()) {
+            say("Cannot attach: " + *why + ".");
+            return;
+        }
+        if (w.state != BoxWindowState::InWorld && w.state != BoxWindowState::Camping) {
+            say(who + " is not in the world: nothing to show.");
+            return;
+        }
+        if (const auto refusal = box_display_refusals_.find(w.entry.username);
+            refusal != box_display_refusals_.end()) {
+            say(who + ": " + refusal->second);
+            return;
+        }
+        const auto b = std::ranges::find(box_display_boxes_, w.entry.username, &BoxCopies::Box::account);
+        if (b == box_display_boxes_.end()) {
+            say(who + "'s box has no stream link yet: try again in a moment.");
+            return;
+        }
+        if (box_shown_ && *box_shown_ == b->epoch) {
+            say("Already showing " + who + ".");
+            return;
+        }
+        hsbox_actions_.emplace_back(ui::BoxLaunchAction::Focus, static_cast<int>(*idx));
+        say("Attaching to " + who + ".");
+        return;
+    }
+    say("No crew member or box named " + std::string(name) + ".");
+}
+
+void ClientApp::draw_crew_window() {
+    if (!crew_window_open_) return;
+    ImGui::SetNextWindowSize(ImVec2(760.0f, 380.0f), ImGuiCond_FirstUseEver);
+    if (!ImGui::Begin("Crew", &crew_window_open_)) {
+        ImGui::End();
+        return;
+    }
+    // Clicks are remembered and acted on after the window ends: attaching or detaching rebuilds conn_.
+    std::string focus_name;
+    bool release_clicked = false;
+    int spawn_entry = -1;
+    std::string spawn_name, spawn_account;
+
+    if (showing_box()) {
+        ImGui::Text("Showing %s (attached)", box_shown_character_.c_str());
+        ImGui::SameLine();
+        if (ImGui::Button("Release")) release_clicked = true;
+        ImGui::Separator();
+    }
+
+    // The peer table's rows from the native crew mesh (hs:crew): every connected client on this server publishes its
+    // status and buffs there (crew_actors.h). "" as the self name keeps this host's own (possibly shown) character in
+    // the list.
+    std::vector<CrewStatusPeer> status_peers;
+    std::vector<CrewBuffPeer> buff_peers;
+    if (automation_ && automation_->crew().supported()) {
+        const std::string& server = char_view_.server_name;
+        const std::string profile = files_profile();
+        status_peers = automation_->crew().status_for("", server, profile);
+        buff_peers = automation_->crew().buffs_for("", server, profile);
+    }
+
+    struct CrewRow {
+        std::string key;
+        std::string name;
+        int status_idx = -1;
+        int buffs_idx = -1;
+        int box_idx = -1; // box_view_ index: a box or window this window can attach to or focus
+    };
+    std::vector<CrewRow> rows;
+    auto row_for = [&](std::string_view name) -> CrewRow& {
+        const std::string key = crew_lower(name);
+        for (CrewRow& row : rows)
+            if (row.key == key) return row;
+        rows.push_back(CrewRow{key, std::string(name)});
+        return rows.back();
+    };
+    for (std::size_t i = 0; i < status_peers.size(); ++i)
+        if (!status_peers[i].name.empty()) row_for(status_peers[i].name).status_idx = static_cast<int>(i);
+    for (std::size_t i = 0; i < buff_peers.size(); ++i)
+        if (!buff_peers[i].name.empty()) row_for(buff_peers[i].name).buffs_idx = static_cast<int>(i);
+    for (std::size_t i = 0; i < box_view_.size(); ++i) {
+        const BoxViewRow& w = box_view_[i];
+        const std::string& name = !w.character.empty() ? w.character
+                                 : !w.entry.character.empty() ? w.entry.character : w.entry.username;
+        if (name.empty()) continue;
+        row_for(name).box_idx = static_cast<int>(i);
+    }
+    std::sort(rows.begin(), rows.end(), [](const CrewRow& a, const CrewRow& b) {
+        return a.name < b.name;
+    });
+
+    const CrewStatus* expanded_status = nullptr;
+    const CrewBuffPeer* expanded_buffs = nullptr;
+    std::string expanded_name;
+    const bool have_place = conn_ && conn_->in_zone() && conn_->world().player() != nullptr;
+    const glm::vec3 my_pos = have_place ? conn_->world().player()->position : glm::vec3{};
+
+    if (rows.empty()) {
+        ImGui::TextUnformatted("No crew peers or boxes yet.");
+        ImGui::TextUnformatted("Start a box set or log in another character; /crew launch <name> restarts a down member.");
+    } else {
+        ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(8.0f, 2.0f));
+        const bool table = ImGui::BeginTable("##CrewPeers", 8,
+                                             ImGuiTableFlags_RowBg | ImGuiTableFlags_Borders |
+                                                 ImGuiTableFlags_Resizable | ImGuiTableFlags_SizingStretchProp);
+        if (table) {
+            ImGui::TableSetupColumn("Name");
+            ImGui::TableSetupColumn("HP");
+            ImGui::TableSetupColumn("Mana");
+            ImGui::TableSetupColumn("End");
+            ImGui::TableSetupColumn("Dist");
+            ImGui::TableSetupColumn("Zone");
+            ImGui::TableSetupColumn("Buffs");
+            ImGui::TableSetupColumn("");
+            ImGui::TableHeadersRow();
+            for (const CrewRow& row : rows) {
+                const CrewStatus* st = row.status_idx >= 0
+                                           ? &status_peers[static_cast<std::size_t>(row.status_idx)].status
+                                           : nullptr;
+                const CrewBuffPeer* bp = row.buffs_idx >= 0
+                                             ? &buff_peers[static_cast<std::size_t>(row.buffs_idx)]
+                                             : nullptr;
+                const BoxViewRow* box = row.box_idx >= 0 ? &box_view_[static_cast<std::size_t>(row.box_idx)] : nullptr;
+                if (crew_expanded_key_ == row.key) {
+                    expanded_status = st;
+                    expanded_buffs = bp;
+                    expanded_name = row.name;
+                }
+                const bool is_current = conn_ && iequals(row.name, conn_->character_name());
+                const bool have_status = st != nullptr && st->valid;
+                const bool same_zone = have_status && have_place && st->zone_id == conn_->zone_id() &&
+                                       st->zone_instance == conn_->zone_instance();
+                bool shown = false;
+                if (box && box_shown_)
+                    for (const auto& b : box_display_boxes_)
+                        shown |= b.epoch == *box_shown_ && b.account == box->entry.username;
+                const bool headless = box && box->entry.headless;
+                ImGui::TableNextRow();
+                ImGui::TableNextColumn();
+                const std::string shown_name = have_status && st->invisible ? "(" + row.name + ")" : row.name;
+                const bool focusable = (box && box->running && !box->self && !is_current) || shown;
+                const ImU32 name_color = have_status && st->dead  ? IM_COL32(240, 90, 80, 255)
+                                         : have_status && !same_zone && !is_current ? IM_COL32(115, 133, 148, 255)
+                                                                                     : IM_COL32(217, 232, 240, 255);
+                const ImVec2 name_pos = ImGui::GetCursorScreenPos();
+                ImGui::GetWindowDrawList()->AddText(name_pos, name_color, shown_name.c_str());
+                const float name_w = std::max(1.0f, ImGui::CalcTextSize(shown_name.c_str()).x);
+                if (focusable) {
+                    if (ImGui::InvisibleButton(("##CrewFocus" + row.key).c_str(),
+                                               ImVec2(name_w, ImGui::GetTextLineHeight()))) {
+                        if (shown) release_clicked = true;
+                        else focus_name = row.name;
+                    }
+                    if (ImGui::IsItemHovered()) {
+                        const std::string cls = have_status ? game::class_short_name(st->class_id) : "";
+                        const std::string zone = have_status ? st->zone : "";
+                        const std::string what = shown ? "release from" : headless ? "attach to" : "focus";
+                        ImGui::SetTooltip("Click to %s %s%s%s%s%s", what.c_str(), row.name.c_str(),
+                                          cls.empty() ? "" : " | ", cls.c_str(), zone.empty() ? "" : " | ",
+                                          zone.c_str());
+                    }
+                } else {
+                    ImGui::Dummy(ImVec2(name_w, ImGui::GetTextLineHeight()));
+                }
+                ImGui::TableNextColumn();
+                if (!have_status) ImGui::TextUnformatted("--");
+                else if (st->dead) ImGui::TextColored(ImVec4(0.95f, 0.30f, 0.25f, 1.0f), "DEAD");
+                else crew_pct_text(crew_pct(st->hp, st->max_hp));
+                ImGui::TableNextColumn();
+                if (!have_status) ImGui::TextUnformatted("--");
+                else crew_pct_text(crew_pct(st->mana, st->max_mana));
+                ImGui::TableNextColumn();
+                if (!have_status) ImGui::TextUnformatted("--");
+                else crew_pct_text(crew_pct(st->endurance, st->max_endurance));
+                ImGui::TableNextColumn();
+                if (is_current || !same_zone) ImGui::TextDisabled("--");
+                else ImGui::Text("%.0f", static_cast<double>(glm::distance(my_pos, glm::vec3(st->x, st->y, st->z))));
+                ImGui::TableNextColumn();
+                if (have_status) ImGui::TextUnformatted(st->zone.c_str());
+                else if (box != nullptr)
+                    ImGui::TextUnformatted(box->entry.username.c_str());
+                else ImGui::TextUnformatted("--");
+                ImGui::TableNextColumn();
+                if (bp == nullptr) {
+                    ImGui::TextDisabled("--");
+                } else {
+                    std::size_t detrimental = 0;
+                    for (const CrewBuff& b : bp->buffs) detrimental += b.detrimental ? 1u : 0u;
+                    const bool expanded = crew_expanded_key_ == row.key;
+                    if (ImGui::SmallButton(std::format("{} {}##CrewBuffs{}", expanded ? "-" : "+", bp->buffs.size(),
+                                                       row.key)
+                                               .c_str()))
+                        crew_expanded_key_ = expanded ? std::string() : row.key;
+                    if (ImGui::IsItemHovered()) {
+                        std::string tip;
+                        for (const CrewBuff& b : bp->buffs)
+                            tip += std::format("{}{} - {}\n", b.detrimental ? "! " : "", b.name, crew_buff_left(b.tics));
+                        if (tip.empty()) tip = "No buffs";
+                        else tip.pop_back();
+                        ImGui::SetTooltip("%s", tip.c_str());
+                    }
+                    if (detrimental > 0) {
+                        ImGui::SameLine();
+                        ImGui::TextColored(ImVec4(0.95f, 0.30f, 0.25f, 1.0f), "(%zu detr.)", detrimental);
+                    }
+                }
+                ImGui::TableNextColumn();
+                if (box != nullptr && !box->self && box->running) {
+                    const std::string suffix = "##Crew" + std::to_string(row.box_idx);
+                    const bool in_world = box->state == BoxWindowState::InWorld ||
+                                          box->state == BoxWindowState::Camping;
+                    if (shown) {
+                        if (ImGui::SmallButton(("Release" + suffix).c_str())) release_clicked = true;
+                        if (ImGui::IsItemHovered())
+                            ImGui::SetTooltip("Stop showing this box here (it plays on)");
+                    } else if (headless) {
+                        const auto stream = std::ranges::find(box_display_boxes_, box->entry.username,
+                                                              &BoxCopies::Box::account);
+                        const bool refusal = box_display_refusals_.contains(box->entry.username);
+                        const bool can_attach = in_world && stream != box_display_boxes_.end() && !refusal &&
+                                                !plays_own_character();
+                        ImGui::BeginDisabled(!can_attach);
+                        if (ImGui::SmallButton(("Attach" + suffix).c_str()))
+                            hsbox_actions_.emplace_back(ui::BoxLaunchAction::Focus, row.box_idx);
+                        ImGui::EndDisabled();
+                        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+                            if (plays_own_character())
+                                ImGui::SetTooltip("Needs a display login: this window plays a character of its own.\n"
+                                                  "Use New window to open one attached to this box.");
+                            else if (!in_world) ImGui::SetTooltip("Not in the world: nothing to show");
+                            else if (refusal) ImGui::SetTooltip("%s", box_display_refusals_.at(box->entry.username).c_str());
+                            else if (stream == box_display_boxes_.end())
+                                ImGui::SetTooltip("The box's stream link is not ready yet");
+                            else ImGui::SetTooltip("Show this box in this window (view and control it here)");
+                        }
+                        ImGui::SameLine();
+                        if (ImGui::SmallButton(("New window" + suffix).c_str())) {
+                            spawn_entry = row.box_idx;
+                            spawn_name = row.name;
+                            spawn_account = box->entry.username;
+                        }
+                        if (ImGui::IsItemHovered())
+                            ImGui::SetTooltip("Open a new display window attached to this box; this window keeps playing");
+                    } else {
+                        if (ImGui::SmallButton(("Focus" + suffix).c_str()))
+                            hsbox_actions_.emplace_back(ui::BoxLaunchAction::Focus, row.box_idx);
+                        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Bring this window to the front");
+                    }
+                }
+            }
+            ImGui::EndTable();
+        }
+        ImGui::PopStyleVar();
+
+        // The expanded character's buff matrix under the peer table, with the rest of its status the peer row has no
+        // room for. Detrimentals read red, a buff under five minutes reads yellow.
+        if (!expanded_name.empty() && expanded_buffs != nullptr) {
+            ImGui::Separator();
+            ImGui::Text("%s: Buffs", expanded_name.c_str());
+            if (expanded_status != nullptr && expanded_status->valid) {
+                const CrewStatus& st = *expanded_status;
+                if (st.casting_spell != 0) ImGui::Text("Casting %s", st.casting_name.c_str());
+                if (!st.target_name.empty()) ImGui::Text("Target: %s", st.target_name.c_str());
+                if (st.nav_stuck) ImGui::TextColored(ImVec4(0.95f, 0.30f, 0.25f, 1.0f), "Navigation stuck");
+                else if (st.nav_active)
+                    ImGui::Text("Walking to %s", st.nav_goal.empty() ? "its goal" : st.nav_goal.c_str());
+                if (st.pet_id != 0)
+                    ImGui::Text("Pet: %s%s", st.pet_name.c_str(),
+                                st.pet_hp_pct >= 0 ? std::format(" ({}% hp)", st.pet_hp_pct).c_str() : "");
+                if (st.sitting) ImGui::TextUnformatted("Sitting");
+                if (st.in_combat) ImGui::TextUnformatted("In combat");
+            }
+            auto buff_table = [](const char* id, const std::vector<CrewBuff>& buffs) {
+                if (buffs.empty()) return;
+                if (!ImGui::BeginTable(id, 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV)) return;
+                ImGui::TableSetupColumn("Buff");
+                ImGui::TableSetupColumn("Left");
+                ImGui::TableSetupColumn("Caster");
+                ImGui::TableSetupColumn("Hits");
+                ImGui::TableHeadersRow();
+                for (const CrewBuff& b : buffs) {
+                    ImGui::TableNextRow();
+                    ImGui::TableNextColumn();
+                    const bool song = b.slot >= game::kLongBuffSlots &&
+                                      b.slot < game::kLongBuffSlots + game::kShortBuffSlots;
+                    const bool discipline = b.slot >= game::kLongBuffSlots + game::kShortBuffSlots;
+                    if (b.detrimental) ImGui::TextColored(ImVec4(0.95f, 0.30f, 0.25f, 1.0f), "%s", b.name.c_str());
+                    else ImGui::TextUnformatted(b.name.c_str());
+                    if (song) {
+                        ImGui::SameLine();
+                        ImGui::TextDisabled("(song)");
+                    } else if (discipline) {
+                        ImGui::SameLine();
+                        ImGui::TextDisabled("(disc.)");
+                    }
+                    ImGui::TableNextColumn();
+                    if (crew_buff_expiring(b.tics))
+                        ImGui::TextColored(ImVec4(0.95f, 0.80f, 0.25f, 1.0f), "%s", crew_buff_left(b.tics).c_str());
+                    else ImGui::TextUnformatted(crew_buff_left(b.tics).c_str());
+                    ImGui::TableNextColumn();
+                    ImGui::TextUnformatted(b.caster.c_str());
+                    ImGui::TableNextColumn();
+                    if (b.hits > 0) ImGui::Text("%u", b.hits);
+                    else ImGui::TextUnformatted("-");
+                }
+                ImGui::EndTable();
+            };
+            if (expanded_buffs->buffs.empty() && expanded_buffs->pet_buffs.empty())
+                ImGui::TextUnformatted("No buffs");
+            buff_table("##CrewBuffRows", expanded_buffs->buffs);
+            if (!expanded_buffs->pet_buffs.empty()) {
+                ImGui::TextUnformatted("Pet buffs");
+                buff_table("##CrewPetBuffRows", expanded_buffs->pet_buffs);
+            }
+        }
+        ImGui::Separator();
+        ImGui::TextUnformatted("A down member comes back with /crew launch <name>.");
+    }
+    ImGui::End();
+
+    if (release_clicked) {
+        if (showing_box()) hsbox_actions_.emplace_back(ui::BoxLaunchAction::Hide, -1);
+    } else if (!focus_name.empty()) {
+        crew_command(focus_name);
+    }
+    if (spawn_entry >= 0) spawn_crew_window(spawn_name, spawn_account);
 }
 
 } // namespace hailstone::app::client_internal

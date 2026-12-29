@@ -1,17 +1,23 @@
-// assets/jpeg_read.h and ui/screen_pictures.h: the pictures behind the pre-game and loading screens.
+// assets/jpeg_read.h, assets/animated_image.h and ui/screen_pictures.h: the pictures behind the pre-game and loading
+// screens.
 
 #include <doctest/doctest.h>
 
+#include <array>
 #include <chrono>
 #include <cstdint>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
-#include <string>
 #include <iterator>
-#include <cstring>
+#include <string>
+#include <utility>
 #include <vector>
 
+#include "assets/animated_image.h"
 #include "assets/jpeg_read.h"
+#include "assets/png_read.h"
+#include "core/config.h"
 #include "ui/screen_pictures.h"
 
 namespace {
@@ -57,6 +63,29 @@ const std::uint8_t kJpeg[] = {
     0xe3, 0xe4, 0xe5, 0xe6, 0xe7, 0xe8, 0xe9, 0xea, 0xf2, 0xf3, 0xf4, 0xf5, 0xf6, 0xf7, 0xf8, 0xf9,
     0xfa, 0xff, 0xda, 0x00, 0x0c, 0x03, 0x01, 0x00, 0x02, 0x11, 0x03, 0x11, 0x00, 0x3f, 0x00, 0xf9,
     0x3e, 0x8a, 0x28, 0xaf, 0xe5, 0x73, 0xfd, 0x48, 0x3f, 0xff, 0xd9,
+};
+
+const std::uint8_t kGif2Frames[] = {
+    0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x04, 0x00, 0x04, 0x00, 0x81, 0x00, 0x00, 0xc8, 0x28, 0x0a,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x21, 0xff, 0x0b, 0x4e, 0x45, 0x54, 0x53,
+    0x43, 0x41, 0x50, 0x45, 0x32, 0x2e, 0x30, 0x03, 0x01, 0x00, 0x00, 0x00, 0x21, 0xf9, 0x04, 0x00,
+    0x06, 0x00, 0x00, 0x00, 0x2c, 0x00, 0x00, 0x00, 0x00, 0x04, 0x00, 0x04, 0x00, 0x00, 0x08, 0x09,
+    0x00, 0x01, 0x08, 0x1c, 0x48, 0xb0, 0x20, 0x80, 0x80, 0x00, 0x21, 0xf9, 0x04, 0x01, 0x0c, 0x00,
+    0x01, 0x00, 0x2c, 0x00, 0x00, 0x00, 0x00, 0x04, 0x00, 0x04, 0x00, 0x81, 0x14, 0x78, 0xdc, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x08, 0x09, 0x00, 0x01, 0x08, 0x1c, 0x48, 0xb0,
+    0x20, 0x80, 0x80, 0x00, 0x3b,
+};
+
+const std::uint8_t kWebp2Frames[] = {
+    0x52, 0x49, 0x46, 0x46, 0x88, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50, 0x56, 0x50, 0x38, 0x58,
+    0x0a, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00, 0x03, 0x00, 0x00, 0x41, 0x4e,
+    0x49, 0x4d, 0x06, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0x41, 0x4e, 0x4d, 0x46,
+    0x2a, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00, 0x03, 0x00, 0x00,
+    0x3c, 0x00, 0x00, 0x02, 0x56, 0x50, 0x38, 0x4c, 0x11, 0x00, 0x00, 0x00, 0x2f, 0x03, 0xc0, 0x00,
+    0x00, 0x07, 0x50, 0x94, 0x22, 0x57, 0xa1, 0xff, 0x81, 0x88, 0xe8, 0x7f, 0x00, 0x00, 0x41, 0x4e,
+    0x4d, 0x46, 0x2a, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00, 0x03,
+    0x00, 0x00, 0x78, 0x00, 0x00, 0x00, 0x56, 0x50, 0x38, 0x4c, 0x11, 0x00, 0x00, 0x00, 0x2f, 0x03,
+    0xc0, 0x00, 0x00, 0x07, 0x50, 0xbc, 0x52, 0x94, 0xbb, 0xff, 0x81, 0x88, 0xe8, 0x7f, 0x00, 0x00,
 };
 
 struct TempDir {
@@ -148,31 +177,140 @@ TEST_CASE("Screen pictures: the shipped ones show only when neither the server n
     const auto shipped = t.path / "pictures";
     const auto client = t.path / "ui" / kPictureFolder;
     const auto server = t.path / "servers" / "x" / "assets" / kPictureFolder;
-    touch(shipped / "hailstone.jpg");
+    touch(shipped / "hailstone_01.webp");
     auto list = screen_pictures(client, server, shipped);
     REQUIRE(list.size() == 1);
-    CHECK(list[0].filename() == "hailstone.jpg");
-    touch(client / "mine.png");
+    CHECK(list[0].filename() == "hailstone_01.webp");
+    touch(client / "mine.gif");
     list = screen_pictures(client, server, shipped);
     REQUIRE(list.size() == 1);
-    CHECK(list[0].filename() == "mine.png");
-    touch(server / "splash.jpeg");
+    CHECK(list[0].filename() == "mine.gif");
+    touch(server / "splash.WEBP");
     list = screen_pictures(client, server, shipped);
     REQUIRE(list.size() == 1);
-    CHECK(list[0].filename() == "splash.jpeg");
+    CHECK(list[0].filename() == "splash.WEBP");
 }
 
-TEST_CASE("Screen pictures: the shipped picture decodes") {
-    const auto file =
-        std::filesystem::path(HAILSTONE_TEST_DATA_DIR).parent_path().parent_path() / "pictures" / "hailstone.jpg";
+TEST_CASE("Screen pictures: list_pictures includes WebP and GIF and next_rotated_picture cycles cleanly") {
+    using namespace hailstone::ui;
+    TempDir t;
+    const auto dir = t.path / "pictures";
+    touch(dir / "hailstone_03.webp");
+    touch(dir / "hailstone_01.WEBP");
+    touch(dir / "hailstone_02.gif");
+    touch(dir / "notes.txt");
+    const auto list = list_pictures(dir);
+    REQUIRE(list.size() == 3);
+    CHECK(list[0].filename() == "hailstone_01.WEBP");
+    CHECK(list[1].filename() == "hailstone_02.gif");
+    CHECK(list[2].filename() == "hailstone_03.webp");
+
+    CHECK(next_rotated_picture({}, "hailstone_01.webp").empty());
+    CHECK(next_rotated_picture({list[0]}, "hailstone_01.webp") == list[0]);
+    CHECK(next_rotated_picture(list, "") == list[0]);
+    CHECK(next_rotated_picture(list, "missing.webp") == list[0]);
+    CHECK(next_rotated_picture(list, "hailstone_01.webp") == list[1]);
+    CHECK(next_rotated_picture(list, "HAILSTONE_02.GIF") == list[2]);
+    CHECK(next_rotated_picture(list, "hailstone_03.webp") == list[0]);
+    CHECK(hailstone::Config::is_shared_key("ui.last_screen_picture"));
+}
+
+TEST_CASE("Animated images: frame timing wraps and respects finite loop counts") {
+    using namespace hailstone::assets;
+    AnimatedImage empty;
+    CHECK(empty.total_duration_ms() == 0);
+    CHECK(empty.frame_at(500) == 0);
+
+    AnimatedImage single;
+    single.frames.push_back({{}, 100});
+    CHECK(single.frame_at(999) == 0);
+
+    AnimatedImage inf;
+    inf.loop_count = 0;
+    inf.frames = {{{}, 60}, {{}, 120}, {{}, 20}};
+    CHECK(inf.total_duration_ms() == 200);
+    CHECK(inf.frame_at(0) == 0);
+    CHECK(inf.frame_at(59) == 0);
+    CHECK(inf.frame_at(60) == 1);
+    CHECK(inf.frame_at(179) == 1);
+    CHECK(inf.frame_at(180) == 2);
+    CHECK(inf.frame_at(200) == 0);
+    CHECK(inf.frame_at(265) == 1);
+
+    AnimatedImage once = inf;
+    once.loop_count = 2;
+    CHECK(once.frame_at(265) == 1);
+    CHECK(once.frame_at(400) == 2);
+    CHECK(once.frame_at(99999) == 2);
+}
+
+TEST_CASE("Animated images: GIF decoder handles multi-frame animations and rejects bad inputs") {
+    using namespace hailstone::assets;
+    const auto bytes = std::as_bytes(std::span(kGif2Frames));
+    REQUIRE(is_gif(bytes));
+    REQUIRE(is_animated_format(bytes));
+    std::string error;
+    const auto img = decode_gif(bytes, &error);
+    REQUIRE_MESSAGE(img, error);
+    CHECK(img->width == 4);
+    CHECK(img->height == 4);
+    CHECK(img->loop_count == 0);
+    REQUIRE(img->frames.size() == 2);
+    CHECK(img->frames[0].delay_ms == 60);
+    CHECK(img->frames[1].delay_ms == 120);
+    REQUIRE(img->frames[0].rgba.size() == 4u * 4u * 4u);
+    REQUIRE(img->frames[1].rgba.size() == 4u * 4u * 4u);
+    CHECK(std::to_integer<int>(img->frames[0].rgba[0]) == 200);
+    CHECK(std::to_integer<int>(img->frames[0].rgba[1]) == 40);
+    CHECK(std::to_integer<int>(img->frames[0].rgba[2]) == 10);
+    CHECK(std::to_integer<int>(img->frames[1].rgba[0]) == 20);
+    CHECK(std::to_integer<int>(img->frames[1].rgba[1]) == 120);
+    CHECK(std::to_integer<int>(img->frames[1].rgba[2]) == 220);
+
+    CHECK_FALSE(is_gif(std::as_bytes(std::span(kWebp2Frames))));
+    CHECK_FALSE(decode_gif(bytes.first(10), &error));
+
+    std::vector<std::byte> huge(bytes.begin(), bytes.end());
+    huge[6] = std::byte{0xff};
+    huge[7] = std::byte{0x7f}; // 32767 width
+    CHECK_FALSE(decode_gif(huge, &error));
+}
+
+TEST_CASE("Animated images: WebP decoder handles synthetic and shipped pictures") {
+    using namespace hailstone::assets;
+    const auto synth_bytes = std::as_bytes(std::span(kWebp2Frames));
+    REQUIRE(is_webp(synth_bytes));
+    REQUIRE(is_animated_format(synth_bytes));
+    std::string error;
+    const auto synth = decode_webp(synth_bytes, &error);
+    REQUIRE_MESSAGE(synth, error);
+    CHECK(synth->width == 4);
+    CHECK(synth->height == 4);
+    CHECK(synth->loop_count == 2);
+    REQUIRE(synth->frames.size() == 2);
+    CHECK(synth->frames[0].delay_ms == 60);
+    CHECK(synth->frames[1].delay_ms == 120);
+    CHECK(std::to_integer<int>(synth->frames[0].rgba[0]) == 200);
+    CHECK(std::to_integer<int>(synth->frames[1].rgba[2]) == 220);
+
+    CHECK_FALSE(is_webp(std::as_bytes(std::span(kGif2Frames))));
+    CHECK_FALSE(decode_webp(synth_bytes.first(20), &error));
+
+    // The picture Hailstone ships: one scene, cycling for as long as the screen is up.
+    const auto dir = std::filesystem::path(HAILSTONE_TEST_DATA_DIR).parent_path().parent_path() / "pictures";
+    const auto file = dir / "hailstone_village.webp";
     std::ifstream in(file, std::ios::binary);
-    REQUIRE(in);
+    REQUIRE_MESSAGE(in, "hailstone_village.webp");
     std::vector<char> raw((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-    std::vector<std::byte> data(raw.size());
-    std::memcpy(data.data(), raw.data(), raw.size());
+    const auto span = std::as_bytes(std::span(raw));
+    REQUIRE(is_webp(span));
     std::string why;
-    auto img = hailstone::assets::decode_jpeg(data, &why);
-    REQUIRE_MESSAGE(img, why);
-    CHECK(img->width == 1024);
-    CHECK(img->height == 559);
+    const auto anim = decode_webp(span, &why); // also proves it is inside the decoder's size limits
+    REQUIRE_MESSAGE(anim, why);
+    CHECK(anim->width == 1600);
+    CHECK(anim->height == 900);
+    CHECK(anim->loop_count == 0);
+    CHECK(anim->frames.size() == 36);
+    CHECK(anim->total_duration_ms() == 2988);
+    CHECK(anim->frames.front().rgba.size() == 1600u * 900u * 4u);
 }

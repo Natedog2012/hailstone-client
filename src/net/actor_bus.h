@@ -114,6 +114,9 @@ public:
     const Identity& self() const { return self_; }
     // The client's account, server and character (empty: unknown yet); the others learn a change.
     void set_client(std::string account, std::string server, std::string character);
+    bool networked() const { return network_ != nullptr; }
+    // Live peers known on the network right now (excluding this client).
+    std::vector<Identity> peers() const;
 
     // A mailbox, its name unique in any case; false when one has it already. Its messages come to `receive` from
     // process(), never from inside post().

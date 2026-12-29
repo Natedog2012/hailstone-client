@@ -10,7 +10,6 @@
 1 src/app/client_app_info.cpp
 3 src/app/client_app_login.cpp
 10 src/app/client_app_options.cpp
-2 src/app/client_app_ui.cpp
 2 src/app/client_app_update.cpp
 1 src/app/client_app_zone.cpp
 5 src/app/lua_ui.cpp
@@ -55,6 +54,5 @@
 5 src/ui/dev_screens.cpp
 1 src/ui/font_faces.cpp
 4 src/ui/lua/lua_host.cpp
-1 src/ui/screen_pictures.cpp
 1 src/ui/ui_packs.cpp
 1 src/ui/ui_textures.cpp

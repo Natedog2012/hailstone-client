@@ -620,6 +620,147 @@ void GameConnection::trade_cancel() {
     close_trade(false);
 }
 
+// ---------------------------------------------------------------- crew trades (/crewtrade)
+
+namespace {
+
+// How many of an item the possessions hold (general slots and their bags; the
+// cursor and the trade slots are not possessions).
+int possessions_count(const game::Inventory& inv, std::uint32_t item_id) {
+    int total = 0;
+    for (int slot = kSlotCharm; slot <= kSlotGeneral10; ++slot) {
+        const Item* top = inv.at(ItemSlot::possessions(static_cast<std::int16_t>(slot)));
+        if (!top) continue;
+        if (top->id == item_id) total += static_cast<int>(top->stack_count);
+        if (!top->is_bag()) continue;
+        for (int sub = 0; sub < top->bag_slots; ++sub) {
+            const Item* in = inv.at(ItemSlot::possessions(static_cast<std::int16_t>(slot),
+                                                           static_cast<std::int16_t>(sub)));
+            if (in && in->id == item_id) total += static_cast<int>(in->stack_count);
+        }
+    }
+    return total;
+}
+
+} // namespace
+
+std::string GameConnection::start_crew_trade(const ItemSlot& slot, std::string_view target_name) {
+    if (state_ != ConnectionState::InZone || pstatus_.dead) return "not in a zone";
+    if (crew_trade_) return "a crew trade is already running";
+    if (item_job_) return "busy with your items";
+    if (trade_) return "a trade is already open";
+    if (inventory_.cursor()) return "your cursor is not empty";
+    if (slot.type != kInvPossessions) return "only a carried or worn item can be crew-traded";
+    const Item* item = inventory_.at(slot);
+    if (!item) return "nothing in that slot";
+    if (item_kept(*item)) return item->name + " is marked Keep";
+    if (!game::is_droppable(*item)) return item->name + " cannot be traded";
+    if (item->is_bag()) {
+        for (int sub = 0; sub < item->bag_slots; ++sub) {
+            if (inventory_.at(ItemSlot::possessions(slot.slot, static_cast<std::int16_t>(sub))))
+                return "a bag with anything in it cannot be crew-traded";
+        }
+    }
+    const game::Spawn* me = world_.player();
+    const game::Spawn* target = nullptr;
+    for (const auto& [id, sp] : world_.spawns) {
+        if (id == world_.player_id || sp.is_npc || sp.is_corpse) continue;
+        const std::string name = game::display_name(sp.name);
+        if (name.size() == target_name.size() &&
+            std::equal(name.begin(), name.end(), target_name.begin(), [](char a, char b) {
+                return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b));
+            })) {
+            target = &sp;
+            break;
+        }
+    }
+    if (!target) return "no player named " + std::string(target_name) + " in this zone";
+    if (!me) return "no player";
+    const glm::vec3 at = motion_known_ ? position_ : me->position;
+    if (glm::distance(at, target->position) > target->heights.avatar_height + kInteractRange)
+        return "too far from " + std::string(target_name) + " to trade";
+    CrewTrade job;
+    job.slot = slot;
+    job.item_id = item->id;
+    job.item_name = item->name;
+    job.target_name = std::string(target_name);
+    job.target_id = target->id;
+    job.held_before = possessions_count(inventory_, item->id);
+    job.deadline = now_ms() + 20000;
+    crew_trade_ = job;
+    click_slot(slot, true); // the whole stack, no quantity question
+    if (!inventory_.cursor()) {
+        crew_trade_.reset();
+        return "could not pick up " + job.item_name;
+    }
+    give_to(job.target_id);
+    return {};
+}
+
+void GameConnection::crew_trade_finish(const std::string& result, std::int64_t now) {
+    (void)now;
+    if (crew_trade_) {
+        // A failed trade can leave the item on the cursor: put it back where it came from (or anywhere it fits)
+        // before reporting.
+        if (const Item* held = inventory_.cursor(); held && held->id == crew_trade_->item_id) {
+            click_slot(crew_trade_->slot, true);
+            if (inventory_.cursor()) {
+                bool equipped = false;
+                auto_inventory(&equipped);
+            }
+        }
+    }
+    crew_trade_.reset();
+    crew_trade_result_ = result;
+    chat(ChatEvent::Kind::System, "[CrewTrade] " + result);
+}
+
+void GameConnection::update_crew_trade(std::int64_t now) {
+    if (!crew_trade_) return;
+    CrewTrade& job = *crew_trade_;
+    if (job.phase == 0) {
+        if (!trade_) {
+            crew_trade_finish("failed: the trade with " + job.target_name + " did not open", now);
+            return;
+        }
+        if (trade_->open) {
+            trade_drop_cursor();
+            if (inventory_.cursor()) {
+                trade_cancel();
+                crew_trade_finish("failed: no room in the trade for " + job.item_name, now);
+                return;
+            }
+            trade_accept();
+            job.phase = 1;
+            job.deadline = now + 60000;
+            return;
+        }
+        if (now > job.deadline) {
+            trade_cancel();
+            crew_trade_finish("failed: " + job.target_name + " did not answer the trade", now);
+        }
+        return;
+    }
+    if (job.phase == 1) {
+        if (!trade_) {
+            const bool traded = possessions_count(inventory_, job.item_id) < job.held_before;
+            crew_trade_finish(traded ? "gave " + job.item_name + " to " + job.target_name
+                                     : "failed: the trade with " + job.target_name + " was cancelled", now);
+            return;
+        }
+        if (now > job.deadline) {
+            trade_cancel();
+            job.phase = 2;
+            job.deadline = now + 5000;
+        }
+        return;
+    }
+    // Cancelling: the session ending settles it.
+    if (!trade_ || now > job.deadline) {
+        crew_trade_finish("failed: the trade with " + job.target_name + " was cancelled", now);
+    }
+}
+
 void GameConnection::close_trade(bool completed) {
     discard_questions([](const Confirmation& c) { return c.id == kConfirmAugmentedGive; });
     // CompleteTrade / the cancel path: the trade window's own items go; the

@@ -1028,7 +1028,7 @@ TEST_CASE("native plugins: a plugin built against the 0.7.1 SDK loads and finds 
     CHECK(h.printed_line("[Sdk071] loaded"));
     h.run("/sdk071");
     // Whole 16-byte xtarget records (remainder 0): the call reached get_xtarget_data_bulk, not a later entry.
-    CHECK(h.printed_line("[Sdk071] abi 4 table 1 name Sdk071Plugin xtarget 0")); // the host table's ABI, not its own
+    CHECK(h.printed_line("[Sdk071] abi 12 table 1 name Sdk071Plugin xtarget 0")); // the host table's ABI, not its own
 }
 
 TEST_CASE("native plugins: the ImGui fallback is limited to the released ABI 4 layout") {

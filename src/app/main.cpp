@@ -88,6 +88,7 @@ struct Options : hailstone::app::viewer::Options {
     int port = 0;
     float auto_walk = 0.0f, camera_distance = 0.0f;
     std::string watch;
+    std::string box_attach; // --box-attach: display window that attaches to this box when ready
     bool auto_target = false;
     bool pick_test = false;
     int auto_cast = 0;
@@ -137,6 +138,7 @@ void usage() {
         "                     Log in box starts its other windows so, with --box-child (no updater\n"
         "                     or add-on downloads in those: the first window updates)\n"
         "  --no-enter         with --account, stop at character select (enter no character)\n"
+        "  --box-attach NAME  stay a display login and attach to that box character once its stream is ready\n"
         "  --auto-target      after zoning in, target and consider the nearest NPC (testing)\n"
         "  --pick-test        after zoning in, turn to the NPCs nearby and pick at the screen centre\n"
         "                     (logging which are hit and whether a wall is in the way), left click the\n"
@@ -703,6 +705,9 @@ Options parse_args(int argc, char** argv) {
                 o.box_child = true;
             } else if (arg("--no-enter")) {
                 o.no_enter = true;
+            } else if (arg("--box-attach")) {
+                need(1);
+                o.box_attach = argv[++i];
             } else if (arg("--port")) {
                 need(1);
                 const std::string_view text(argv[++i]);
@@ -1135,6 +1140,7 @@ int main(int argc, char** argv) {
             c.server = opts.server;
             c.account = opts.account;
             c.auto_character = opts.character;
+            c.box_attach = opts.box_attach;
             c.auto_walk_seconds = opts.auto_walk;
             c.camera_distance = opts.camera_distance;
             c.watch = opts.watch;

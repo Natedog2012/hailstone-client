@@ -19,6 +19,7 @@ int main(int argc, char** argv) {
     std::vector<std::string_view> args;
     for (int i = 1; i < argc; ++i) args.emplace_back(argv[i]);
     const app::BoxOptions options = app::parse_box_args(args);
+    if (options.console) platform::open_own_console();
     if (options.help) {
         std::fputs(app::box_usage(), stdout);
         return 0;

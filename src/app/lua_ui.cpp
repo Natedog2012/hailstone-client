@@ -1065,6 +1065,24 @@ int HasSlot(lua_State* L) {
     return 1;
 }
 
+// ok = hs.InspectItem(itemId [, name]) -- opens the item's display window via OP_ItemLinkClick (Shift: new window).
+int InspectItem(lua_State* L) {
+    auto& h = Impl::of(L).host;
+    if (!h.conn || !h.in_game) {
+        lua_pushboolean(L, false);
+        return 1;
+    }
+    const lua_Integer id = luaL_checkinteger(L, 1);
+    if (id <= 0 || id > 0xffffffffll) {
+        lua_pushboolean(L, false);
+        return 1;
+    }
+    const std::string name = lua_isstring(L, 2) ? lua_tostring(L, 2) : std::string();
+    h.conn->request_item_link(static_cast<std::uint32_t>(id), name, 0, ImGui::GetIO().KeyShift);
+    lua_pushboolean(L, true);
+    return 1;
+}
+
 // list = hs.AltCurrencies([showMissing])   -- { name, count, icon, maxStack } per alternate currency
 // (OP_AltCurrency; the name is dbstr type 0x12 of the currency id, as CInventoryWnd's Alt. Currency list reads it,
 // "Currency <n>" when the game folder has none); without showMissing only those held and shown. The order and filter are the InventoryWindow's AltCurr_PointList rows (hs.ListClick selects one there).
@@ -4187,6 +4205,7 @@ void register_spellbook_api(lua_State* L, UiHost& host); // app/lua_ui_spellbook
 void register_abilities_api(lua_State* L, UiHost& host); // app/lua_ui_abilities.cpp
 void register_ability_book_api(lua_State* L, UiHost& host); // app/lua_ui_abilitybook.cpp
 void register_inventory_manager_api(lua_State* L, UiHost& host); // app/lua_ui_inventory_manager.cpp
+void register_crew_api(lua_State* L, UiHost& host); // app/lua_ui_crew.cpp
 void register_item_transfer_api(lua_State* L, UiHost& host); // app/lua_ui_itemdisplay.cpp
 void register_reward_selection_api(lua_State* L, UiHost& host); // app/lua_ui_rewards.cpp
 void register_achievement_api(lua_State* L, UiHost& host); // app/lua_ui_achievements.cpp
@@ -4368,7 +4387,8 @@ std::optional<ui::lua::paint::Classes> hs_read_classes(std::string_view binding)
         "AbilityBookAutoskillRule", "AbilityBookFavorite", "AbilityBookUse", "AchievementClearCompare",
         "AchievementCompare", "AchievementLink", "AchievementOpen", "AchievementRefresh", "AchievementReward",
         "AddonPolicyAction", "AnswerPluginConsent", "BankSlotClick", "BoxLaunchDo", "BoxSetsDo", "BulkItems",
-        "CharacterCreateDo", "CharacterSelectDo", "ChatActivate", "ChatAddTextFilter", "ChatClear", "ChatCloseTab",
+        "CharacterCreateDo", "CharacterSelectDo", "ChatActivate", "CrewTradeRequest", "ChatAddTextFilter", "ChatClear",
+        "ChatCloseTab",
         "ChatCloseWindow", "ChatCombineTabs", "ChatCycleReply", "ChatHistory", "ChatJoinTab", "ChatLink",
         "ChatManagerAction", "ChatMenu", "ChatNewTab", "ChatNewWindow", "ChatRemoveTextFilter", "ChatReorderTab",
         "ChatSelectTab", "ChatSetAlwaysHere", "ChatSetBubbleSetting", "ChatSetDefault", "ChatSetFilter",
@@ -4396,7 +4416,8 @@ std::optional<ui::lua::paint::Classes> hs_read_classes(std::string_view binding)
     static constexpr std::string_view kLive[] = {
         "AbilityBook", "AbilityBookState", "AllItems", "AtlasIndex", "AtlasPageData", "AtlasTexture", "BankItem",
         "BankSeen", "BoxSets", "CharacterCreateHelp", "CharacterStats", "CompareBagSlotItem", "CompareItem",
-        "CompareSlotItem", "CompassMarkers", "CompassStrips", "CurrentSocial", "Disciplines", "DisplayItemData",
+        "CompareSlotItem", "CompassMarkers", "CompassStrips", "CrewInventory", "CrewInventoryRevision",
+        "CrewSupported", "CrewTasks", "CrewTasksRevision", "CurrentSocial", "Disciplines", "DisplayItemData",
         "DisplaySpellId", "DrawAtlas", "DrawMap", "DrawZoneMap", "ExtensionDrawSection", "ExtensionHasContent", "ExtensionIsRegistered",
         "ExtensionListActions", "ExtensionPoints", "FindCategories", "FindNpcs", "FindPathShown", "FreeSocial",
         "GetNetworkSilenceMs", "GetNetworkStats", "HotBarActionSpec", "IconSelectionIcon", "IconSelectionIcons",
@@ -4469,6 +4490,7 @@ void UiApi::register_functions(lua_State* L) {
     register_abilities_api(L, impl_->host);
     register_ability_book_api(L, impl_->host);
     register_inventory_manager_api(L, impl_->host);
+    register_crew_api(L, impl_->host);
     register_item_transfer_api(L, impl_->host);
     register_reward_selection_api(L, impl_->host);
     register_achievement_api(L, impl_->host);
@@ -4514,7 +4536,7 @@ void UiApi::register_functions(lua_State* L) {
         {"ClassColor", ClassColor}, {"ClassColorPick", ClassColorPick}, {"ClassColorReset", ClassColorReset},
         {"Item", Item}, {"CanReuseItemRecord", CanReuseItemRecord}, {"ItemIcon", ItemIcon}, {"Money", Money}, {"Label", Label}, {"Gauge", Gauge},
         {"GaugeValues", GaugeValues}, {"PulsingSong", PulsingSong},
-        {"ClickSlot", ClickSlot}, {"HasSlot", HasSlot}, {"AltCurrencies", AltCurrencies}, {"UiTexture", UiTexture}, {"UiImage", UiImage}, {"UiInterfaceImage", UiInterfaceImage}, {"UiInterfaceImageByHash", UiInterfaceImageByHash}, {"UiAnimation", UiAnimation},
+        {"ClickSlot", ClickSlot}, {"HasSlot", HasSlot}, {"InspectItem", InspectItem}, {"AltCurrencies", AltCurrencies}, {"UiTexture", UiTexture}, {"UiImage", UiImage}, {"UiInterfaceImage", UiInterfaceImage}, {"UiInterfaceImageByHash", UiInterfaceImageByHash}, {"UiAnimation", UiAnimation},
         {"ReplaceWindow", ReplaceWindow}, {"WindowPlaced", WindowPlaced}, {"ShowWindow", ShowWindow}, {"WindowButton", WindowButton},
         {"WindowText", WindowText}, {"ChildShown", ChildShown}, {"WindowList", WindowList}, {"ChildArt", ChildArtFn},
         {"GemTint", GemTint}, {"GemOverlay", GemOverlay}, {"GemInfo", GemInfo}, {"ButtonCoolDown", ButtonCoolDown}, {"CoolDownColor", CoolDownColor}, {"ItemPreview", ItemPreview}, {"ItemPreviewImage", ItemPreviewImage}, {"ItemPreviewControl", ItemPreviewControl}, {"BuffSlot", BuffSlot}, {"BuffOverlay", BuffOverlay}, {"ClickChild", ClickChild}, {"ClickChildAt", ClickChildAt},

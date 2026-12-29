@@ -321,6 +321,10 @@ int SetWindowFontScale(lua_State *L) { SetWindowFontScaleCompat(F(L, 1, 1)); ret
 
 // --- text ---
 int Text(lua_State *L) { ImGui::TextUnformatted(S(L, 1)); return 0; }
+int TextUnformatted(lua_State *L) { size_t len = 0; const char *s = luaL_checklstring(L, 1, &len); ImGui::TextUnformatted(s, s + len); return 0; }
+int GetFontSize(lua_State *L) { lua_pushnumber(L, ImGui::GetFontSize()); return 1; }
+int GetTextLineHeight(lua_State *L) { lua_pushnumber(L, ImGui::GetTextLineHeight()); return 1; }
+int GetTextLineHeightWithSpacing(lua_State *L) { lua_pushnumber(L, ImGui::GetTextLineHeightWithSpacing()); return 1; }
 int TextColored(lua_State *L) { ImGui::TextColored(Color(L, 1), "%s", S(L, 5)); return 0; }
 int TextDisabled(lua_State *L) { ImGui::TextDisabled("%s", S(L, 1)); return 0; }
 int TextWrapped(lua_State *L) { ImGui::TextWrapped("%s", S(L, 1)); return 0; }
@@ -923,6 +927,24 @@ int ProgressBar(lua_State *L) {
 int CollapsingHeader(lua_State *L) { return Ret(L, ImGui::CollapsingHeader(S(L, 1), I(L, 2))); }
 // open = ui.TreeNode(label [, flags])   -- flags ui.TreeNodeFlags (DefaultOpen, SpanFullWidth, ...)
 int TreeNode(lua_State *L) { return Ret(L, ImGui::TreeNodeEx(S(L, 1), I(L, 2, 0))); }
+int SetNextItemOpen(lua_State *L) {
+	int cond = I(L, 2, ImGuiCond_Always);
+	if (cond <= 0 || (cond & (cond - 1)) != 0 || cond > ImGuiCond_Appearing) cond = ImGuiCond_Always;
+	ImGui::SetNextItemOpen(B(L, 1), cond);
+	return 0;
+}
+int InputInt(lua_State *L) {
+	const char *label = S(L, 1);
+	int v = I(L, 2);
+	const int step = I(L, 3, 1);
+	const int stepFast = I(L, 4, 100);
+	const ImGuiInputTextFlags flags = I(L, 5, 0) & (ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll |
+		ImGuiInputTextFlags_ReadOnly);
+	const bool changed = ImGui::InputInt(label, &v, step, stepFast, flags);
+	lua_pushinteger(L, v);
+	lua_pushboolean(L, changed);
+	return 2;
+}
 int TreePop(lua_State *) {
 	if (ImGui::GetCurrentWindow()->DC.TreeDepth > (FloorWindow() ? g_floors.back().stacks.SizeOfTreeStack : 0)) {
 		ImGui::TreePop();
@@ -1007,6 +1029,63 @@ int GetContentRegionAvail(lua_State *L) {
 	lua_pushnumber(L, v.x);
 	lua_pushnumber(L, v.y);
 	return 2;
+}
+int GetContentRegionMax(lua_State *L) {
+	const ImGuiWindow *w = ImGui::GetCurrentWindowRead();
+	const ImVec2 v = w ? ImVec2(w->ContentRegionRect.Max.x - w->Pos.x, w->ContentRegionRect.Max.y - w->Pos.y) : ImVec2(0, 0);
+	lua_pushnumber(L, v.x);
+	lua_pushnumber(L, v.y);
+	return 2;
+}
+int GetWindowContentRegionWidth(lua_State *L) {
+	const ImGuiWindow *w = ImGui::GetCurrentWindowRead();
+	lua_pushnumber(L, w ? w->ContentRegionRect.GetWidth() : 0.0f);
+	return 1;
+}
+int GetWindowWidth(lua_State *L) { lua_pushnumber(L, ImGui::GetWindowWidth()); return 1; }
+int GetWindowHeight(lua_State *L) { lua_pushnumber(L, ImGui::GetWindowHeight()); return 1; }
+int GetMainViewport(lua_State *L) {
+	const ImGuiViewport *vp = ImGui::GetMainViewport();
+	if (!vp) return 0;
+	lua_pushnumber(L, vp->Pos.x); lua_pushnumber(L, vp->Pos.y);
+	lua_pushnumber(L, vp->Size.x); lua_pushnumber(L, vp->Size.y);
+	lua_pushnumber(L, vp->WorkPos.x); lua_pushnumber(L, vp->WorkPos.y);
+	lua_pushnumber(L, vp->WorkSize.x); lua_pushnumber(L, vp->WorkSize.y);
+	return 8;
+}
+int GetColorU32(lua_State *L) {
+	ImU32 col = 0;
+	if (lua_gettop(L) >= 4) {
+		col = ImGui::GetColorU32(Color(L, 1));
+	} else {
+		const int idx = I(L, 1);
+		if (idx >= 0 && idx < ImGuiCol_COUNT) col = ImGui::GetColorU32(idx, F(L, 2, 1.0f));
+	}
+	lua_pushinteger(L, static_cast<lua_Integer>(col));
+	return 1;
+}
+int Columns(lua_State *L) {
+	const int count = std::clamp(I(L, 1, 1), 1, 64);
+	const char *id = lua_isnoneornil(L, 2) ? nullptr : S(L, 2);
+	const bool border = B(L, 3, true);
+	ImGui::Columns(count, id, border);
+	return 0;
+}
+int NextColumn(lua_State *) { ImGui::NextColumn(); return 0; }
+int SetColumnWidth(lua_State *L) {
+	const int col = I(L, 1);
+	if (col >= 0) ImGui::SetColumnWidth(col, F(L, 2));
+	return 0;
+}
+int TableSetBgColor(lua_State *L) {
+	if (!GImGui->CurrentTable) return 0;
+	const int target = I(L, 1);
+	if (target < ImGuiTableBgTarget_RowBg0 || target > ImGuiTableBgTarget_CellBg) return 0;
+	const auto col = static_cast<ImU32>(luaL_checkinteger(L, 2));
+	const int colIdx = I(L, 3, -1);
+	if (colIdx >= GImGui->CurrentTable->ColumnsCount) return 0;
+	ImGui::TableSetBgColor(target, col, colIdx < -1 ? -1 : colIdx);
+	return 0;
 }
 int GetCursorPos(lua_State *L) {
 	ImVec2 v = ImGui::GetCursorPos();
@@ -1586,9 +1665,14 @@ int ReadOnlyWrite(lua_State *L) { return luaL_error(L, "ui.GetIO(): the table is
 int IoIndex(lua_State *L) {
 	std::size_t n = 0;
 	const char *key = lua_tolstring(L, 2, &n);
-	if (key && std::string_view(key, n) == "fps") {
+	if (key && (std::string_view(key, n) == "fps" || std::string_view(key, n) == "Framerate")) {
 		paint::note(paint::kVolatile, "GetIO().fps");
 		lua_pushnumber(L, ImGui::GetIO().Framerate);
+		return 1;
+	}
+	if (key && std::string_view(key, n) == "DeltaTime") {
+		paint::note(paint::kVolatile, "GetIO().DeltaTime");
+		lua_pushnumber(L, ImGui::GetIO().DeltaTime);
 		return 1;
 	}
 	lua_pushvalue(L, 2);
@@ -2115,26 +2199,27 @@ void register_ui_api(lua_State *L) {
 		{"SetNextWindowSize", SetNextWindowSize}, {"SetNextWindowPos", SetNextWindowPos},
 		{"SetNextWindowSizeConstraints", SetNextWindowSizeConstraints},
 		{"SetNextWindowBgAlpha", SetNextWindowBgAlpha}, {"SetNextWindowCollapsed", SetNextWindowCollapsed}, {"IsWindowCollapsed", IsWindowCollapsed}, {"SetWindowFontScale", SetWindowFontScale},
-		{"Text", Text}, {"TextColored", TextColored}, {"TextDisabled", TextDisabled}, {"TextWrapped", TextWrapped},
+		{"Text", Text}, {"TextUnformatted", TextUnformatted}, {"TextColored", TextColored}, {"TextDisabled", TextDisabled}, {"TextWrapped", TextWrapped},
+		{"GetFontSize", GetFontSize}, {"GetTextLineHeight", GetTextLineHeight}, {"GetTextLineHeightWithSpacing", GetTextLineHeightWithSpacing},
 		{"SeparatorText", SeparatorText}, {"LabelText", LabelText}, {"BulletText", BulletText},
 		{"CalcTextSize", CalcTextSize}, {"TextRows", TextRows},
 		{"Button", Button}, {"SmallButton", SmallButton}, {"InvisibleButton", InvisibleButton}, {"EdgeButton", EdgeButton},
 		{"Selectable", Selectable}, {"Checkbox", Checkbox}, {"SliderFloat", SliderFloat}, {"SliderInt", SliderInt},
 		{"ColorButton", ColorButton}, {"ColorPicker3", ColorPicker3}, {"ColorEdit3", ColorEdit3},
-		{"InputText", InputText}, {"InputTextWithHint", InputTextWithHint}, {"InputTextMultiline", InputTextMultiline}, {"CodeEditor", CodeEditor}, {"SetClipboardText", SetClipboardText}, {"GetClipboardText", GetClipboardText}, {"SetKeyboardFocusHere", SetKeyboardFocusHere}, {"SetNavCursorVisible", SetNavCursorVisible}, {"BeginCombo", BeginCombo}, {"EndCombo", EndCombo},
+		{"InputText", InputText}, {"InputTextWithHint", InputTextWithHint}, {"InputTextMultiline", InputTextMultiline}, {"InputInt", InputInt}, {"CodeEditor", CodeEditor}, {"SetClipboardText", SetClipboardText}, {"GetClipboardText", GetClipboardText}, {"SetKeyboardFocusHere", SetKeyboardFocusHere}, {"SetNavCursorVisible", SetNavCursorVisible}, {"BeginCombo", BeginCombo}, {"EndCombo", EndCombo},
 		{"SetItemDefaultFocus", SetItemDefaultFocus}, {"IsItemDeactivatedAfterEdit", IsItemDeactivatedAfterEdit}, {"ProgressBar", ProgressBar}, {"CollapsingHeader", CollapsingHeader},
-		{"TreeNode", TreeNode}, {"TreePop", TreePop}, {"PushItemWidth", PushItemWidth}, {"PopItemWidth", PopItemWidth},
+		{"TreeNode", TreeNode}, {"SetNextItemOpen", SetNextItemOpen}, {"TreePop", TreePop}, {"PushItemWidth", PushItemWidth}, {"PopItemWidth", PopItemWidth},
 		{"Image", Image}, {"ImageButton", ImageButton},
 		{"SameLine", SameLine}, {"PushTextWrapPos", PushTextWrapPos}, {"PopTextWrapPos", PopTextWrapPos}, {"NewLine", NewLine}, {"Separator", Separator}, {"Spacing", Spacing},
 		{"Dummy", Dummy}, {"Indent", Indent}, {"Unindent", Unindent}, {"BeginGroup", BeginGroup},
 		{"EndGroup", EndGroup}, {"PushID", PushID}, {"PopID", PopID}, {"SetNextItemWidth", SetNextItemWidth},
-		{"GetContentRegionAvail", GetContentRegionAvail}, {"GetCursorPos", GetCursorPos}, {"SetCursorPos", SetCursorPos}, {"SetCursorScreenPos", SetCursorScreenPos}, {"GetScrollY", GetScrollY}, {"SetScrollY", SetScrollY}, {"GetScrollMaxY", GetScrollMaxY}, {"GetMousePos", GetMousePos}, {"GetWindowPos", GetWindowPos}, {"Foreground", Foreground},
+		{"GetContentRegionAvail", GetContentRegionAvail}, {"GetContentRegionMax", GetContentRegionMax}, {"GetWindowContentRegionWidth", GetWindowContentRegionWidth}, {"GetWindowWidth", GetWindowWidth}, {"GetWindowHeight", GetWindowHeight}, {"GetMainViewport", GetMainViewport}, {"GetColorU32", GetColorU32}, {"GetCursorPos", GetCursorPos}, {"SetCursorPos", SetCursorPos}, {"SetCursorScreenPos", SetCursorScreenPos}, {"GetScrollY", GetScrollY}, {"SetScrollY", SetScrollY}, {"GetScrollMaxY", GetScrollMaxY}, {"GetMousePos", GetMousePos}, {"GetWindowPos", GetWindowPos}, {"Foreground", Foreground}, {"Columns", Columns}, {"NextColumn", NextColumn}, {"SetColumnWidth", SetColumnWidth},
 		{"GetWindowSize", GetWindowSize}, {"FindWindowRect", FindWindowRect}, {"PushClipRect", PushClipRect}, {"PopClipRect", PopClipRect},
 		{"SetScrollHereY", SetScrollHereY}, {"IsWindowFocused", IsWindowFocused},
 		{"IsWindowAppearing", IsWindowAppearing}, {"GetWindowId", GetWindowId}, {"WindowUp", WindowUp},
 		{"Invalidate", Invalidate}, {"StateRevision", StateRevision}, {"MemoFrame", MemoFrame}, {"FrameShared", FrameShared}, {"SetWindowFocus", SetWindowFocus}, {"IsItemFocused", IsItemFocused},
 		{"BeginTable", BeginTable}, {"EndTable", EndTable}, {"TableNextRow", TableNextRow},
-		{"TableNextColumn", TableNextColumn}, {"TableSetColumnIndex", TableSetColumnIndex}, {"TableGetHoveredColumn", TableGetHoveredColumn}, {"BeginDisabled", BeginDisabled}, {"EndDisabled", EndDisabled}, {"TableSetupColumn", TableSetupColumn}, {"TableHeadersRow", TableHeadersRow}, {"TableHeadersRowClicked", TableHeadersRowClicked},
+		{"TableNextColumn", TableNextColumn}, {"TableSetColumnIndex", TableSetColumnIndex}, {"TableSetBgColor", TableSetBgColor}, {"TableGetHoveredColumn", TableGetHoveredColumn}, {"BeginDisabled", BeginDisabled}, {"EndDisabled", EndDisabled}, {"TableSetupColumn", TableSetupColumn}, {"TableHeadersRow", TableHeadersRow}, {"TableHeadersRowClicked", TableHeadersRowClicked},
 		{"TableSetupScrollFreeze", TableSetupScrollFreeze}, {"TableGetSortSpecs", TableGetSortSpecs},
 		{"TableSortSpecs", TableSortSpecs}, {"TableSetSortSpecsDirty", TableSetSortSpecsDirty},
 		{"BeginTabBar", BeginTabBar}, {"EndTabBar", EndTabBar}, {"BeginTabItem", BeginTabItem}, {"EndTabItem", EndTabItem},
@@ -2204,6 +2289,10 @@ void register_ui_api(lua_State *L) {
 		{"SizingFixedSame", ImGuiTableFlags_SizingFixedSame}, {"SizingStretchSame", ImGuiTableFlags_SizingStretchSame},
 		{"NoHostExtendX", ImGuiTableFlags_NoHostExtendX}, {"NoHostExtendY", ImGuiTableFlags_NoHostExtendY},
 		{"SortMulti", ImGuiTableFlags_SortMulti}, {"SortTristate", ImGuiTableFlags_SortTristate}});
+	SetInts(L, "ChildFlags", {{"None", 0}, {"Borders", ImGuiChildFlags_Borders}});
+	SetInts(L, "TableRowFlags", {{"None", 0}, {"Headers", ImGuiTableRowFlags_Headers}});
+	SetInts(L, "TableBgTarget", {{"None", ImGuiTableBgTarget_None}, {"RowBg0", ImGuiTableBgTarget_RowBg0},
+		{"RowBg1", ImGuiTableBgTarget_RowBg1}, {"CellBg", ImGuiTableBgTarget_CellBg}});
 	SetInts(L, "TreeNodeFlags", {{"None", ImGuiTreeNodeFlags_None}, {"Selected", ImGuiTreeNodeFlags_Selected},
 		{"Framed", ImGuiTreeNodeFlags_Framed}, {"AllowOverlap", ImGuiTreeNodeFlags_AllowOverlap},
 		{"NoTreePushOnOpen", ImGuiTreeNodeFlags_NoTreePushOnOpen}, {"NoAutoOpenOnLog", ImGuiTreeNodeFlags_NoAutoOpenOnLog},

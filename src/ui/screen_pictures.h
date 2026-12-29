@@ -1,11 +1,12 @@
 #pragma once
 
 // The pictures behind the pre-game screens (login, server and character select without its scene) and the loading
-// screens: any PNG, JPEG, BMP, TGA or DDS file of a loadingbackgrounds folder. A server's own,
-// servers/<id>/assets/loadingbackgrounds, replaces the player's, ui/loadingbackgrounds, whenever it holds any; with
-// neither, the pictures Hailstone ships (pictures/ beside the binary) are shown.
+// screens: any PNG, JPEG, BMP, TGA, DDS, WebP or GIF file of a loadingbackgrounds folder (static or animated WebP/GIF).
+// A server's own, servers/<id>/assets/loadingbackgrounds, replaces the player's, ui/loadingbackgrounds, whenever it
+// holds any; with neither, the pictures Hailstone ships (pictures/ beside the binary) are shown.
 
 #include <filesystem>
+#include <string_view>
 #include <vector>
 
 struct ImDrawList;
@@ -22,6 +23,11 @@ std::vector<std::filesystem::path> list_pictures(const std::filesystem::path& di
 std::vector<std::filesystem::path> screen_pictures(const std::filesystem::path& client_dir,
                                                    const std::filesystem::path& server_dir,
                                                    const std::filesystem::path& shipped_dir = {});
+
+// The next picture in `pictures` after the one whose filename matches `last_shown` (case-insensitive), wrapping to the
+// first; returns the first when `last_shown` is empty or absent, or empty when `pictures` is empty.
+std::filesystem::path next_rotated_picture(const std::vector<std::filesystem::path>& pictures,
+                                           std::string_view last_shown);
 
 // A picture to draw: an ImTextureID and its size in pixels.
 struct ScreenPicture {

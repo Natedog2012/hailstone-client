@@ -273,6 +273,7 @@ character's name.
 | `ActiveDisc` | `spell` | the discipline running (the discipline buff slot); NULL when none |
 | `CombatState` | string | `COMBAT`, `RESTING` or `ACTIVE` |
 | `Sitting`, `Standing`, `Ducking`, `Feigning`, `Dead`, `Moving` | bool | |
+| `RezPending` | bool | a resurrection offer is waiting (its confirmation or the ready respawn window's resurrection row) |
 | `Stunned`, `Invis`, `Sneaking` | bool | |
 | `Hunger`, `Thirst` | int | |
 | `Platinum`, `Gold`, `Silver`, `Copper` | int | carried coin |
@@ -437,7 +438,7 @@ An item in a slot. Its plain value is the item's name.
 | `Stackable` | bool | |
 | `StackSize` | int | the largest stack |
 | `Charges` | int | -1 for unlimited |
-| `TimerReady` | int | seconds left on its click reuse (the later of its own timer and its recast type's), 0 when ready; NULL for an item without a click effect |
+| `TimerReady` | int | seconds left on its click reuse (the later of its own timer and its recast type's), 0 when ready; NULL for an item without a click effect (a carrier's own click, else its first clickable augment's, as EQEmu uses) |
 | `Weight` | float | |
 | `Value` | int | in copper |
 | `Type` | string | `Container`, `1H Slashing`, `Armor`, `Food`, `Scroll`, `Augmentation`, ... |
@@ -448,7 +449,7 @@ An item in a slot. Its plain value is the item's name.
 | `ItemSlot2` | int | its place in the bag (0-based); -1 when it is not in a bag |
 | `NoTrade` | bool | |
 | `Tradeskills` | bool | |
-| `Clicky`, `Proc`, `Worn`, `Focus`, `Scroll`, `Focus2` | `itemspell` | its click, proc, worn, focus, scroll and sixth (bard) effect blocks; `Mount`, `Illusion`, `Familiar` and `Blessing` are the click block, as in MQ's RoF2 build |
+| `Clicky`, `Proc`, `Worn`, `Focus`, `Scroll`, `Focus2` | `itemspell` | its click, proc, worn, focus, scroll and sixth (bard) effect blocks; `Mount`, `Illusion`, `Familiar` and `Blessing` are the click block, as in MQ's RoF2 build. The click block falls back to the item's first clickable augment when the item has no click of its own |
 | `CastTime` | `timestamp` | its click effect's cast time (milliseconds); NULL without a click effect |
 | `Spell` | `spell` | the spell of its first effect of click, scroll, proc, focus and worn, in that order (MQ's); NULL without one |
 | `EffectType` | string | `Spell Scroll`, `Click Worn`, `Click Inventory`, `Click Unknown`, `Worn` or `Combat` (the first it has) |
@@ -1039,6 +1040,10 @@ there are no entries. Missing the required permission still raises an error.
 | `set_window_pet(id)` | shows another of the player's pets in the pet window (only on this client; the server is not told) |
 | `inspect_item(id [, augments])` | opens an item's display as a click on its link would |
 | `set_max_camera_distance(d)` | |
+| `combine_container([slot])` | triggers `OP_TradeSkillCombine` on a pack slot (`23..32` or `'pack1'..'pack10'`) or the open world container (`'enviro'`, `-1`, or omitted); also checks `[commands]` `/combine` |
+| `put_away_cursor()` | stows the cursor item into matching pack stacks or free pack/bag slots (never equips into worn slots); also checks `[commands]` `/autoinventory` |
+| `clear_container(slot)` | moves all items out of container `slot` (`23..32`, `'pack1'..'pack10'`, or `'enviro'`/`-1`) into other carried pack slots/stacks; returns `ok [, error]`; also checks `[commands]` `/itemnotify` |
+| `load_combine_container(slot, items)` | atomically verifies and moves ingredients (`{{name=..., qty=...}}` or `{{id=..., qty=...}}`) from packs into container `slot` in one step; returns `ok [, error]`; also checks `[commands]` `/itemnotify` |
 
 ### Chat, packets and windows
 

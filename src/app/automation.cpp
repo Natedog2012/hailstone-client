@@ -16,6 +16,7 @@
 
 #include "app/addon_install.h"
 #include "app/autoexec.h"
+#include "app/crew_actors.h"
 #include "app/plugin_consent_delay.h"
 #include "core/file_writer.h"
 #include "core/log.h"
@@ -74,6 +75,7 @@ struct Automation::Impl {
     mq::MapFilterTargetPathState map_filter_target_path;
     std::unique_ptr<mq::Commands> commands;
     std::unique_ptr<net::actors::Bus> actors; // (before scripts: it outlives them)
+    std::unique_ptr<CrewActors> crew;
     std::unique_ptr<mq::ScriptHost> scripts;
     std::unique_ptr<plugin::NativePlugins> plugins;
     // The installed add-ons' dependencies (app/addon_dependency_gate.h): what waits for another to run.
@@ -435,6 +437,17 @@ Automation::Automation(AutomationEnv env) : impl_(std::make_unique<Impl>()) {
     m.actors = std::make_unique<net::actors::Bus>(net::actors::new_uuid(),
                                                   static_cast<std::uint32_t>(platform::process_id()),
                                                   std::move(actor_network));
+    CrewActors::Hooks crew_hooks;
+    crew_hooks.run_command = [&m](std::string_view line) {
+        std::string cmd(line);
+        return m.hooks.command(cmd);
+    };
+    crew_hooks.nav = [&m]() -> nav::NavControl* { return m.env.nav ? m.env.nav() : nullptr; };
+    crew_hooks.relay_chat = [&m](std::string_view text) {
+        if (net::GameConnection* c = m.conn()) c->ui_tell_message(std::string(text));
+        else m.print(std::string(text));
+    };
+    m.crew = std::make_unique<CrewActors>(*m.actors, std::move(crew_hooks));
 
     std::error_code ec;
     mq::ScriptEnv se;
@@ -458,6 +471,14 @@ Automation::Automation(AutomationEnv env) : impl_(std::make_unique<Impl>()) {
     se.ui = &m.plugin_ui;
     se.web = m.env.web;
     se.texture = m.env.script_texture;
+    if (m.env.texture_animation) {
+        se.texture_animation = [fn = m.env.texture_animation](std::string_view name, int cell)
+            -> std::optional<mq::TextureCell> {
+            mq::TextureCell out;
+            if (!fn(name, cell, out.id, out.u0, out.v0, out.u1, out.v1) || !out.id) return std::nullopt;
+            return out;
+        };
+    }
     se.open_link = m.env.open_link;
     se.connection = [&m] { return m.conn(); };
     se.hold_autoskill = [&m](const std::string& script, bool hold) {
@@ -504,6 +525,8 @@ Automation::Automation(AutomationEnv env) : impl_(std::make_unique<Impl>()) {
         }
     };
     ne.imgui_context = [this] { return plugin_imgui_context(); };
+    ne.teleport = m.env.teleport;
+    ne.spell_icon = m.env.spell_icon;
     ne.extensions = m.extensions.get();
     ne.ui = &m.plugin_ui;
     ne.nameplates = &m.nameplates;
@@ -576,6 +599,8 @@ void Automation::refresh_managed_addons() {
 }
 
 plugin::Hooks& Automation::hooks() { return impl_->hooks; }
+CrewActors& Automation::crew() { return *impl_->crew; }
+const CrewActors& Automation::crew() const { return *impl_->crew; }
 std::shared_ptr<game::ExtensionChain> Automation::extensions() { return impl_->extensions; }
 game::NameplateCanvasRegistry& Automation::nameplates() { return impl_->nameplates; }
 plugin::UiBridge& Automation::plugin_ui() { return impl_->plugin_ui; }
@@ -647,6 +672,8 @@ void Automation::frame() {
                          m.env.server_name ? m.env.server_name() : std::string(),
                          connection ? connection->character_name() : std::string());
     m.scripts->pulse();
+    m.crew->tick(connection, m.env.server_name ? m.env.server_name() : std::string(),
+                 m.env.server_profile ? m.env.server_profile() : std::string(), now);
     m.check_dependencies();
     m.run_cfgs();
 }

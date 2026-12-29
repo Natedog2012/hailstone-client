@@ -47,6 +47,7 @@ struct BoxSet {
     bool launcher = false;
     int background_fps = 0; // the windows' display.background_fps while launched from the set: 0 their own, -1 none
     bool relaunch = false;  // starts a window that crashed again (three times at most)
+    bool show_console = false; // opens a console window for each headless box (--console)
 };
 
 inline constexpr int kBoxMaxDelay = 600;

@@ -442,6 +442,9 @@ struct ConnectionOptions {
     // The saved server's folder (servers/<id>/): at the first zone-in the zone-in waits while the server's client
     // files are brought into it (net/server_files.h).
     std::filesystem::path server_files_dir;
+    // Ask the zone for its client_files/ list at the first zone-in. False skips the request and timeout wait
+    // (ServerProfile::check_server_files) while keeping server_files_dir for per-server settings.
+    bool check_server_files = true;
     // Transient logins cache only hailstone.cfg here, for access and command policy without the full download.
     std::filesystem::path server_access_dir;
     // How much those files may come to (hailstone.ini's assets.server_files_max_*_mb).
@@ -898,6 +901,11 @@ public:
     // MacroQuest's WriteChatColor gives it).
     void ui_message(std::string text, std::uint32_t rgb = 0, std::uint32_t color = 0) {
         chat(ChatEvent::Kind::System, std::move(text), rgb, color);
+    }
+    // A relayed tell: the Tells filter/window rather than System Messages. No peer is set: the relayed line is
+    // another character's history, so a reply must not be addressed as this character.
+    void ui_tell_message(std::string text, std::uint32_t rgb = 0, std::uint32_t color = 0) {
+        chat(ChatEvent::Kind::Tell, std::move(text), rgb, color);
     }
     // A line the client writes itself with MQ's colour codes in it (a MacroQuest command's reply: /popupecho's
     // "Popup::", a usage line): its codes are kept though no script or plugin wrote it, where ui_message takes the
@@ -2551,6 +2559,11 @@ public:
         std::size_t pending_requests = 0; // OP_LootItem requests awaiting an answer, including individual loots
     };
     bool loot(std::uint32_t corpse_id); // true if a loot session was started
+    // CEverQuest::LootCorpse's preconditions without opening anything: in a zone, alive, no loot
+    // session open, and the corpse within its reach (PlayerDistance at z scale 1.2, refused beyond
+    // AvatarHeight * 1.6 + 14: a giant's reach is much longer than a normal corpse's). True when
+    // loot() would go ahead now.
+    bool can_loot(std::uint32_t corpse_id) const;
     // CLootWnd::RequestLootSlot: a corpse slot onto the cursor (or auto looted); a no-drop item may ask first
     // (LootNoDrop, game/item_options.h); a stack on someone else's corpse asks how many (quantity_request(),
     // Shift / Ctrl as the quantity dialog takes them).
@@ -2559,6 +2572,9 @@ public:
     void loot_all();
     void end_loot();
     const std::optional<LootSession>& loot_session() const { return loot_; }
+    // Whether taking this item out of a corpse would ask first (LootNoDrop): the loot window's own question,
+    // asked of a plugin reading the session before it loots.
+    bool loot_asks_no_drop(const Item& item) const;
     // Item links: asks the server for the linked item (OP_ItemLinkClick); its
     // OP_ItemLinkResponse arrives through take_item_display().
     void request_item(const game::ItemLink& link);
@@ -2678,6 +2694,13 @@ public:
     void trade_accept();
     void trade_cancel();
     const std::optional<TradeSession>& trade() const { return trade_; }
+    // Hailstone: a crew trade (/crewtrade): trade the item at a possessions slot to the named player, who must be in
+    // this zone and within trade reach (the caller walks to them first; Sentinel does, for a headless character). The
+    // job picks the whole stack up, opens the trade, offers it and accepts, then reports a "[CrewTrade] ..." system
+    // line and keeps it in crew_trade_result(). Empty when it started, else why not.
+    std::string start_crew_trade(const ItemSlot& slot, std::string_view target_name);
+    bool crew_trade_active() const { return crew_trade_.has_value(); }
+    const std::string& crew_trade_result() const { return crew_trade_result_; }
 
     // ---- bank (game/bank.h; net/game_connection_bank.cpp) ----
     // A right click on a banker (RightClickedOnPlayer: class 40, no banker
@@ -3067,6 +3090,20 @@ public:
     bool combine_container(std::int16_t bag_slot);
     // An OP_TradeSkillCombine waits for the server's acknowledgement.
     bool combine_pending() const { return combine_offer_ != 0 || combine_pending_; }
+    // Hailstone: /combine command and script helpers for fast container-based combines.
+    bool combine_command(std::string_view args);
+    bool put_away_cursor(std::int16_t exclude_bag_slot = -1);
+    struct CombineLoadItem {
+        std::uint32_t id = 0;
+        std::string name;
+        std::uint32_t qty = 1;
+    };
+    struct CombineLoadResult {
+        bool ok = false;
+        std::string error;
+    };
+    CombineLoadResult clear_combine_container(std::int16_t bag_slot);
+    CombineLoadResult load_combine_container(std::int16_t bag_slot, const std::vector<CombineLoadItem>& items);
     // The tradeskill window (game/tradeskill.h): opened with a tradeskill bag or the world container (its
     // favourites are asked for at once), favourites and searches (OP_RecipesFavorite / OP_RecipesSearch), a
     // recipe's components (OP_RecipeDetails) and the auto combine (OP_RecipeAutoCombine).
@@ -3496,6 +3533,7 @@ public:
     void right_click_player(std::uint32_t spawn_id);
     // ConfirmationDialog questions (/surname) and their answer.
     const std::optional<Confirmation>& confirmation() const { return confirmation_; }
+    std::string confirmation_requester() const;
     void answer_confirmation(bool yes);
     // The bandolier (PcBase +0x6d7c): the sets, how many may be used, and its buttons.
     const std::vector<game::BandolierSet>& bandolier() const { return bandolier_; }
@@ -4054,6 +4092,10 @@ private:
     // CEverQuest_ProcessCursorQueue @0x5321a0, once a frame (net/game_connection_items.cpp).
     void process_cursor_queue();
     bool item_command(const std::string& command, const std::string& args);
+    // /rez: answer a resurrection offer and select the resurrection row of the respawn window. A headless
+    // character has neither ConfirmationDialogBox nor RespawnWnd to click; only a kConfirmRezz question or
+    // the reserved resurrection option is acted on.
+    bool rez_command();
     // Hailstone: MQ2Exchange's /exchange "<item name|id>" <slot> and /unequip <slot> (game/exchange.h), through the
     // inventory's own clicks (click_slot) so the original's checks hold.
     void exchange_command(const std::string& args);
@@ -4772,7 +4814,6 @@ private:
     void loot_all_now();              // CLootWnd::LootAll(1)
     void send_loot_item(std::int16_t corpse_slot, bool auto_loot, std::uint32_t quantity = 0); // OP_LootItem
     bool looting_own_corpse() const;  // the loot corpse's owner (+0xe4) is the player
-    bool loot_asks_no_drop(const Item& item) const;
     bool can_use_item_class(const Item& item) const; // CanUseItem(item, 0, 0)
     std::deque<Item> item_displays_;
     // An item for the display windows (take_item_display), the last 16 kept; none on a box's copy (the box shows it).
@@ -4927,6 +4968,19 @@ private:
         npc_checks_.recruiter = now_ms();
     }
     std::optional<TradeSession> trade_;
+    struct CrewTrade {
+        ItemSlot slot;
+        std::uint32_t item_id = 0;
+        std::string item_name, target_name;
+        std::uint32_t target_id = 0;
+        int held_before = 0; // the item's total count in possessions when the job started
+        int phase = 0;       // 0 waiting for the trade to open, 1 accepted, 2 cancelling
+        std::int64_t deadline = 0;
+    };
+    std::optional<CrewTrade> crew_trade_;
+    std::string crew_trade_result_;
+    void update_crew_trade(std::int64_t now);
+    void crew_trade_finish(const std::string& result, std::int64_t now);
     void send_trade_accept(const Confirmation* approval);
     std::optional<BankSession> bank_;
     game::BankSnapshot bank_seen_;     // Hailstone: the bank as last seen (bank.dat)
@@ -5109,8 +5163,6 @@ private:
     bool recipe_favorites_loaded_ = false;
     void open_tradeskill_world();
     void update_tradeskill_batch();
-    // The cursor item into game::put_away_slot's place; false when there is none.
-    bool put_away_cursor();
     game::TaskState tasks_;
     enum class ShroudMode { Normal, Spirit, MonsterMission, Unknown };
     ShroudMode shroud_mode_ = ShroudMode::Normal;

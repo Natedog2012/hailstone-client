@@ -80,6 +80,10 @@ bool attach_parent_console();
 // without a console window, and elsewhere, nothing is done.
 void use_own_console_for_output();
 
+// Windows: allocates a console window when this process has none (a GUI-subsystem hailstone_box started with
+// --console) and sends stdout and stderr to it. Does nothing if a console already exists or on other platforms.
+void open_own_console();
+
 // The title of the console this process writes to (a headless box's window: its character): SetConsoleTitleW on
 // Windows; elsewhere the terminal's title escape, written only when stdout is a terminal. Nothing without a console.
 void set_console_title(std::string_view title);

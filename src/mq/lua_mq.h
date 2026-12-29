@@ -48,7 +48,7 @@ namespace hailstone::mq {
 inline constexpr const char* kMqNames[] = {
     "TLO", "cmd", "cmdf", "delay", "event", "unevent", "doevents", "flushevents", "bind", "unbind", "parse", "gettime",
     "exit", "getAllSpawns", "getFilteredSpawns", "pickle", "imgui", "configDir", "luaDir", "addon", "CreateTexture",
-    "ExtractLinks", "ParseItemLink", "StripTextLinks", "LinkTypes", "web"};
+    "FindTextureAnimation", "ExtractLinks", "ParseItemLink", "StripTextLinks", "LinkTypes", "web"};
 inline constexpr const char* kMqImguiNames[] = {"init", "destroy", "exists"};
 inline constexpr const char* kMqWebNames[] = {"available", "open", "navigate", "nav", "close", "eval", "post", "text",
                                               "messages", "state", "tabs", "view"};
@@ -62,6 +62,12 @@ struct ManagedScript {
     std::filesystem::path entry;
     Sha256Digest hash{}, revision{};
     bool enabled = false, verified = false;
+};
+
+// Named UI animation or icon-grid texture cell for mq.FindTextureAnimation / ImGui.DrawTextureAnimation.
+struct TextureCell {
+    void* id = nullptr; // ImTextureID (validated via ui::texture_id_live)
+    float u0 = 0.0f, v0 = 0.0f, u1 = 1.0f, v1 = 1.0f;
 };
 
 struct ScriptEnv {
@@ -109,6 +115,10 @@ struct ScriptEnv {
     // the script wants the texture (the cache may have let it go). Empty: none.
     std::function<std::optional<ScriptTexture>(const std::filesystem::path& file, std::string_view game_relative)>
         texture;
+    // Named UI animation or icon-grid cell (mq.FindTextureAnimation / ImGui.DrawTextureAnimation).
+    // cell < 0 returns the animation's first frame (e.g. A_RecessedBox); cell >= 0 returns that grid cell
+    // (e.g. A_DragItem cell = icon - 500). Empty: none.
+    std::function<std::optional<TextureCell>(std::string_view name, int cell)> texture_animation;
     // os.execute's one use, a link (MQ scripts' os.execute('start "" "<url>"')): opened as the player's page (the
     // in-game browser, else the system's), and only on the player's click in the script's window; null: none.
     std::function<void(const std::string& url)> open_link;

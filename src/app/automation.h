@@ -43,6 +43,8 @@ namespace hailstone::core { class LoopWake; }
 
 namespace hailstone::app {
 
+class CrewActors;
+
 struct AutomationEnv {
     std::filesystem::path install_dir; // the folder of the binary (platform::install_dir())
     std::filesystem::path data_dir;    // the folder Hailstone writes to (platform::data_dir())
@@ -56,6 +58,13 @@ struct AutomationEnv {
     // that keeps a copy of ImGui (HSMono) has it from its load on, frame or not (E3 asks ImGui for colours from its
     // own thread before any frame).
     std::function<void*()> imgui_context;
+    // A plugin's same-zone teleport (NativeEnv::teleport): world x/y/z as HailstoneSpawn, heading 0..512 (negative
+    // keeps the current heading). Empty or false: refused.
+    std::function<bool(float x, float y, float z, float heading)> teleport;
+    // A_SpellIcons texture lookup for plugin OnUpdateImGui (NativeEnv::spell_icon): a live texture id and UV rect.
+    // Empty or false: none.
+    std::function<bool(std::uint32_t icon, std::uint64_t& texture, float& u0, float& v0, float& u1, float& v1)>
+        spell_icon;
     std::function<bool()> world_placement_input_allowed;
     std::function<std::string()> server_name;
     // The actors (require('actors'), docs/plugins.md "Actors"): whether scripts reach the other clients on this
@@ -89,6 +98,9 @@ struct AutomationEnv {
     std::function<void*(plugin::UiFontKind, std::int32_t)> ui_font; // the client's ImGui fonts (NativeEnv::ui_font)
     // mq.CreateTexture's pictures (mq::ScriptEnv::texture); null: none.
     std::function<std::optional<mq::ScriptTexture>(const std::filesystem::path&, std::string_view)> script_texture;
+    // Named UI animation or icon-grid cell (mq.FindTextureAnimation / ImGui.DrawTextureAnimation); null: none.
+    std::function<bool(std::string_view name, int cell, void*& texture, float& u0, float& v0, float& u1, float& v1)>
+        texture_animation;
     // A link a script opens on the player's click (mq::ScriptEnv::open_link): the player's page; null: none.
     std::function<void(const std::string& url)> open_link;
     // The in-game browser for the scripts (mq.web) and plugins (the host table's web_*); null: none.
@@ -125,6 +137,10 @@ public:
     Automation& operator=(const Automation&) = delete;
 
     plugin::Hooks& hooks();
+    // Native crew task, inventory, status/buffs and trade-request coordination over the actors mesh
+    // (app/crew_actors.h).
+    CrewActors& crew();
+    const CrewActors& crew() const;
     // The plugins' server extensions as one (game/server_ext_chain.h): a connection asks it
     // (net::ConnectionOptions::plugins).
     std::shared_ptr<game::ExtensionChain> extensions();

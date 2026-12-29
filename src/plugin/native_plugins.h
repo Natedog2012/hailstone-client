@@ -65,6 +65,13 @@ struct NativeEnv {
     std::function<void(const std::string& line)> run;                        // a command line (through the hooks)
     std::function<void(Stream stream, const net::AppPacket& p)> send;        // a packet to the server
     std::function<void*()> imgui_context;
+    // ABI 12 (headless tail): move the local player within the zone at once (teleport): world x/y/z as HailstoneSpawn,
+    // heading 0..512 (negative keeps the current heading). Empty or false: refused.
+    std::function<bool(float x, float y, float z, float heading)> teleport;
+    // ABI 12 (headless tail): spell icon (A_SpellIcons index) -> live ImGui texture id and UV rect for
+    // OnUpdateImGui; empty: none.
+    std::function<bool(std::uint32_t icon, std::uint64_t& texture, float& u0, float& v0, float& u1, float& v1)>
+        spell_icon;
     // ABI 2: the chain a plugin's server extension joins (game/server_ext_chain.h; each connection asks it), and the
     // connection its setters change (class masks, the pet list). Either may be null.
     game::ExtensionChain* extensions = nullptr;

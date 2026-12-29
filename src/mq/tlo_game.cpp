@@ -44,6 +44,7 @@
 #include "mq/tlo.h"
 #include "nav/nav_control.h"
 #include "net/game_connection.h"
+#include "net/item_click.h"
 
 namespace hailstone::mq {
 
@@ -899,6 +900,15 @@ void register_character() {
     me_member("Feigning", [](const Context&, const GameConnection& c, std::string_view) {
         return V::boolean(c.player_status().stand_state == 115);
     });
+    me_member("RezPending", [](const Context&, const GameConnection& c, std::string_view) {
+        if (const auto& offer = c.confirmation(); offer && offer->id == net::kConfirmRezz) return V::boolean(true);
+        const auto& window = c.respawn_window();
+        if (c.respawn_ready() && window && !window->options.empty()) {
+            const auto id = window->options.back().id;
+            if (c.respawn_option_is_resurrection(id) && c.respawn_option_available(id)) return V::boolean(true);
+        }
+        return V::boolean(false);
+    });
     me_member("Dead", [](const Context&, const GameConnection& c, std::string_view) { return V::boolean(c.player_status().dead); });
     me_member("Stunned", [](const Context&, const GameConnection& c, std::string_view) { return V::boolean(c.stunned()); });
     me_member("Invis", [](const Context&, const GameConnection& c, std::string_view) { return V::boolean(c.invisible()); });
@@ -915,6 +925,15 @@ void register_character() {
         return V::integer(std::int64_t(m.platinum) * 1000 + std::int64_t(m.gold) * 100 + std::int64_t(m.silver) * 10 + m.copper);
     });
     me_member("Grouped", [](const Context&, const GameConnection& c, std::string_view) { return V::boolean(c.group().active); });
+    me_member("RaidInviter", [](const Context&, const GameConnection& c, std::string_view) {
+        return V::string(c.raid().inviter);
+    });
+    me_member("Invited", [](const Context&, const GameConnection& c, std::string_view) {
+        return V::boolean(!c.group().inviter.empty());
+    });
+    me_member("Inviter", [](const Context&, const GameConnection& c, std::string_view) -> V {
+        return c.group().inviter.empty() ? V::nil() : V::string(c.group().inviter);
+    });
     me_member("GroupSize", [](const Context& ctx, const GameConnection&, std::string_view) {
         return V::integer(static_cast<std::int64_t>(group_members(ctx).size()));
     });
@@ -1166,8 +1185,9 @@ void register_item() {
         // MQ2ItemType's TimerReady: an int, the seconds left (GetItemTimer: GetItemRecastTimer less the fast time,
         // 0 once passed), NULL for an item without a click effect. MQ gives 0 for a click without a recast type
         // (TimerID -1); here the item's own timer still counts, as GetItemRecastTimer reads it.
-        if (!c.conn || !it.effects[net::kEffectClick].present()) return V::nil();
-        const auto ready_at = static_cast<std::int64_t>(c.conn->item_recast_timer(&it));
+        const auto& source = net::item_click_source(it);
+        if (!c.conn || !source.effects[net::kEffectClick].present()) return V::nil();
+        const auto ready_at = static_cast<std::int64_t>(c.conn->item_recast_timer(&source));
         const auto now = static_cast<std::int64_t>(std::time(nullptr));
         return V::integer(ready_at > now ? ready_at - now : 0);
     });
@@ -1447,6 +1467,9 @@ void register_misc_types() {
     add(g.hailstone, "NativeNameplateManager", [](const Context&, const Value&, std::string_view) {
         return V::boolean(true);
     });
+    // Headless-client flags plugins query: this is the GUI client, so neither is set.
+    add(g.hailstone, "Headless", [](const Context&, const Value&, std::string_view) { return V::boolean(false); });
+    add(g.hailstone, "ViewerConnected", [](const Context&, const Value&, std::string_view) { return V::boolean(false); });
 
     // Debuff (MQ2Debuffs' TLO, which E3 reads): i 0 the player, 1 the pet (debuff_counters). Its text is Count.
     Type& deb = const_cast<Type&>(*g.debuff);
@@ -1656,8 +1679,9 @@ std::optional<net::ItemSlot> find_carried(const Context& c, std::string_view ind
 
 // The seconds until an item's click effect may be used again (GetItemTimer); nullopt without a click effect.
 std::optional<std::int64_t> item_click_seconds(const Context& c, const net::Item& it) {
-    if (!c.conn || !it.effects[net::kEffectClick].present()) return std::nullopt;
-    const auto ready_at = static_cast<std::int64_t>(c.conn->item_recast_timer(&it));
+    const net::Item& click = net::item_click_source(it);
+    if (!c.conn || !click.effects[net::kEffectClick].present()) return std::nullopt;
+    const auto ready_at = static_cast<std::int64_t>(c.conn->item_recast_timer(&click));
     const auto now = static_cast<std::int64_t>(std::time(nullptr));
     return ready_at > now ? ready_at - now : 0;
 }
@@ -1951,7 +1975,7 @@ void register_e3_members() {
     im("NoTrade", [](const Context&, const Value&, const net::Item& it, std::string_view) { return V::boolean(it.no_trade()); });
     im("Tradeskills", [](const Context&, const Value&, const net::Item& it, std::string_view) { return V::boolean(it.tradeskills != 0); });
     im("Clicky", [](const Context& c, const Value&, const net::Item& it, std::string_view) -> V {
-        const auto& e = it.effects[net::kEffectClick];
+        const auto& e = net::item_click_source(it).effects[net::kEffectClick];
         return e.present() ? spell_value(c, static_cast<std::uint32_t>(e.effect)) : V::nil();
     });
     // MQ's CastTime (ItemMembers::CastTime): the click effect's cast time, a timestamp (milliseconds); NULL without a
@@ -1974,8 +1998,9 @@ void register_e3_members() {
     // MQ's EffectType: the first of scroll, click (worn / inventory), worn or focus, combat.
     im("EffectType", [](const Context&, const Value&, const net::Item& it, std::string_view) -> V {
         if (it.effects[net::kEffectScroll].present()) return V::string("Spell Scroll");
-        if (it.effects[net::kEffectClick].present()) {
-            switch (it.effects[net::kEffectClick].type) {
+        const auto& click = net::item_click_source(it).effects[net::kEffectClick];
+        if (click.present()) {
+            switch (click.type) {
             case 4: return V::string("Click Worn");
             case 1:
             case 5: return V::string("Click Inventory");
@@ -3566,6 +3591,7 @@ const net::ItemEffect* item_spell_of(const Context& c, const Value& v) {
     const net::Item* it = item_of(c, v);
     const int kind = static_cast<int>(v.f);
     if (!it || kind < 0 || kind >= net::kEffectCount) return nullptr;
+    if (kind == net::kEffectClick) it = &net::item_click_source(*it);
     return &it->effects[static_cast<std::size_t>(kind)];
 }
 

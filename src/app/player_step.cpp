@@ -91,6 +91,7 @@ bool PlayerStep::apply_nav(net::GameConnection& conn, Navigator& nav, const Navi
     if (steer.active) {
         yaw = steer.yaw;
         keys.forward = steer.forward;
+        if (steer.back) keys.back = true;
         keys.jump = keys.jump || steer.jump;
         keys.strafe_left = steer.strafe < 0;
         keys.strafe_right = steer.strafe > 0;

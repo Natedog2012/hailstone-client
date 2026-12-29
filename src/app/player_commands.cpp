@@ -71,6 +71,9 @@ void PlayerCommands::add_to(plugin::Hooks& hooks) {
                       [this](std::string_view args) { run_with_keys(args, {false, true, false}); });
     hooks.add_command(plugin::Hooks::kClient, "/click", [this](std::string_view args) { click(args); },
                       plugin::kCapActions);
+    hooks.add_command(plugin::Hooks::kClient, "/combine", [this](std::string_view args) {
+        if (net::GameConnection* c = env_.conn()) c->combine_command(args);
+    }, plugin::kCapActions);
     hooks.add_command(plugin::Hooks::kClient, "/luasocial", [this](std::string_view args) { lua_social(args); });
 }
 

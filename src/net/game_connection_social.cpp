@@ -214,6 +214,21 @@ void GameConnection::restore_raid_delegate(std::string_view name) {
 
 // ---------------------------------------------------------------- the interpreter
 
+std::string GameConnection::confirmation_requester() const {
+    if (!confirmation_) return {};
+    const auto& question = *confirmation_;
+    if (question.id == kConfirmTranslocate) {
+        if (auto offer = decode_translocate(question.offer)) return offer->caster;
+    } else if (question.id == kConfirmSharedTask) {
+        if (auto offer = decode_shared_task_invite(question.offer)) return offer->inviter;
+    } else if (question.id == kConfirmFellowshipInvite && fellowship_.invite) {
+        return fellowship_.invite->inviter_name;
+    } else if (question.id == kConfirmDzInvite && expedition_.invite) {
+        return expedition_.invite->inviter;
+    }
+    return {};
+}
+
 void GameConnection::say(const std::string& text) { send_command(text); }
 
 bool GameConnection::server_command_allowed(std::string_view name) const {
@@ -392,6 +407,10 @@ void GameConnection::send_command(const std::string& typed) {
     // Plugin commands and line filters first (plugin/hooks.h): they can take any line, the client's commands too.
     if (options_.hooks && options_.hooks->command(line, [this](std::string_view name) { return allow_server_command(name); }))
         return;
+    // /crew is the graphical client's command (the crew window and the chat relay's /crew relay); a box without an
+    // attached display has no such command, so a relay line meant for the GUI is not an unknown command here.
+    // Match the command word only — /crewtrade is a built-in item command below.
+    if (line == "/crew" || line.rfind("/crew ", 0) == 0) return;
     if (!zone_session_ || line.empty() || (state_ == ConnectionState::Camping && !in_zone_before_exit())) return;
     // InterpretCmd @0x51fce0: with the interface locked (/safelock) only /safelock gets through.
     if (interface_locked() && !game::locked_line_allowed(line, fmt_eq(files_->strings, 14193))) return system(game::kStrInterfaceLocked);
@@ -453,6 +472,11 @@ void GameConnection::send_command(const std::string& typed) {
         if ((word == "/finditem" || word == "/advi") && client_commands_ &&
             client_commands_("Hailstone_finditem", std::string(rest)))
             return;
+        // Hailstone: a resurrection without the two windows that ask for it (a headless character).
+        if (word == "/rez") {
+            rez_command();
+            return;
+        }
         // That is not a valid command.  Please use /help. (Hailstone: with the line typed in it, to tell which.)
         chat(ChatEvent::Kind::System, game::invalid_command_text(fmt_eq(files_->strings, 12380, {}), line), 0, 0);
         return;

@@ -804,6 +804,19 @@ cursor the menu offers **Swap** in place of **Remove**.
 The client checks the installed augment again before sending a confirmed removal or destruction. The server
 applies the action to the inventory slot and socket, then refreshes the item.
 
+An item with no click of its own clicks through its first clickable augment in socket order (Click, Expendable,
+EquipClick or Click2), as EQEmu's ItemVerifyRequest does. The request still names the carrier's slot; use checks,
+the cast, the recast timer and the item TLOs (`Clicky`, `EffectType`, `TimerReady`, `Timer`) read the augment's
+effect.
+
+## Item lore in the item display
+
+The item definition's lore string (`net::Item::lore`, the client's `LoreName`) is shown in the item description as
+MacroQuest's Item Display shows it: `Item Lore: <lore>`, after the item's own lines and before appended metadata. One
+leading `*` (the lore-item marker the `Lore` TLO reads) is left out, and the line is omitted when nothing remains or
+the lore equals the item's name. The label takes the item window's label colour and the lore text its description
+colour (game/spell_slot_colors.h; Options > QoL). The original's item display shows no such line.
+
 ## Item moves and coin
 
 `game/item_moves.*`; vectors in `tests/item_moves_vectors_test.cpp`.

@@ -132,6 +132,14 @@ UI_METHOD("CompassStrips", "compass", "Strips", 0)
 UI_METHOD("UiContributionActivate", "contributions", "Activate", 0)
 UI_METHOD("UiContributionList", "contributions", "List", 0)
 
+// crew
+UI_METHOD("CrewInventory", "crew", "Inventory", 0)
+UI_METHOD("CrewInventoryRevision", "crew", "InventoryRevision", 0)
+UI_METHOD("CrewSupported", "crew", "Supported", 0)
+UI_METHOD("CrewTasks", "crew", "Tasks", 0)
+UI_METHOD("CrewTasksRevision", "crew", "TasksRevision", 0)
+UI_METHOD("CrewTradeRequest", "crew", "TradeRequest", kCapActions)
+
 // cursor
 UI_METHOD("CursorAttachment", "cursor", "Attachment", 0)
 UI_METHOD("ClearCursorButton", "cursor", "ClearButton", kCapActions)
@@ -247,6 +255,7 @@ UI_METHOD("FindItems", "inventory", "FindItems", 0)
 UI_CONSTANT("FirstBagSlot", "inventory", "FirstBagSlot")
 UI_CONSTANT("FirstWornSlot", "inventory", "FirstWornSlot")
 UI_METHOD("HasSlot", "inventory", "HasSlot", 0)
+UI_METHOD("InspectItem", "inventory", "InspectItem", kCapActions)
 UI_METHOD("InventorySpace", "inventory", "InventorySpace", 0)
 UI_METHOD("Item", "inventory", "Item", 0)
 UI_METHOD("ItemJob", "inventory", "ItemJob", 0)

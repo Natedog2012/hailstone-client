@@ -622,6 +622,7 @@ void ClientApp::reload_server_files(bool at_login) {
     ui_textures_ = display_.make<ui::UiTextures>(game_);
     ui_textures_->set_all_art(all_art);
     ui_host_.textures = ui_textures_.get();
+    pictures_source_ = "?";
     if (audio_) {
         // The sound archives (snd*.pfs), soundassets.txt, mp3index.txt and racedata.txt are listed and read when the
         // audio system is made: a new one, with the settings the Options window left.
@@ -997,6 +998,7 @@ void ClientApp::start_game(const net::WorldTicket& ticket) {
     // A saved server's client files come at the first zone-in, into its assets/ (net/server_files.h).
     if (!server_profile_.id.empty()) {
         copts.server_files_dir = profile_dir(server_profile_.id, login_view_.servers_dir);
+        copts.check_server_files = server_profile_.check_server_files;
         // A server file the asset folder already has, byte for byte, is read from there instead of downloaded.
         copts.server_files_asset_folder = [this](std::string_view name) { return game_.find_below_overlay(name); };
         // The asset folder's hashes, shared by every server (one that differs from a server's is not hashed again).

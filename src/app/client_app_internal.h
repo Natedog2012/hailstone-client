@@ -371,6 +371,7 @@ public:
         // A box set's other windows keep their window's mode, size and place per character, never in hailstone.ini
         // (core/config.h set_display_per_character; apply_character_window).
         config_.set_display_per_character(opts_.box_child);
+        box_attach_pending_ = opts_.box_attach;
         if (opts_.clip_plane != 15) clip_plane_arg_ = opts_.clip_plane;
         if (opts_.max_fps_given) max_fps_arg_ = opts_.max_fps; // --max-fps 0 too: no cap over display.max_fps
         // The asset folder: a saved one was resolved before the window (with the early scene preparation); the
@@ -658,6 +659,56 @@ public:
             if (!collision_) return std::nullopt;
             return collision_->line_of_sight(glm::vec3(a[0], a[1], a[2]), glm::vec3(b[0], b[1], b[2]));
         };
+        // Plugin teleport (host->teleport): the same-zone DoTeleportB the zone lines use.
+        aenv.teleport = [this](float x, float y, float z, float heading) -> bool {
+            if (!conn_ || !conn_->in_zone() || conn_->zone_change_pending()) return false;
+            if (heading < 0.0f) heading = game::yaw_to_heading(local_body_movement_ ? local_body_yaw_ : yaw_);
+            game::TeleportBArgs a;
+            a.zone = static_cast<std::int32_t>(conn_->current_zone_dword());
+            a.x = x;
+            a.y = y;
+            a.z = z;
+            a.heading = heading;
+            return teleport_b(a, "plugin teleport");
+        };
+        // Spell icons for plugin OnUpdateImGui (host->spell_icon), from the UI pack's icon sheet.
+        aenv.spell_icon = [this](std::uint32_t icon, std::uint64_t& tex, float& u0, float& v0, float& u1,
+                                 float& v1) -> bool {
+            if (!ui_textures_) return false;
+            const auto cell = ui_textures_->spell_icon(static_cast<std::int32_t>(icon));
+            if (!cell || !ui::texture_id_live(cell->id)) return false;
+            tex = reinterpret_cast<std::uintptr_t>(cell->id);
+            u0 = cell->u0;
+            v0 = cell->v0;
+            u1 = cell->u1;
+            v1 = cell->v1;
+            return true;
+        };
+        aenv.texture_animation = [this](std::string_view name, int cell_idx, void*& tex, float& u0, float& v0,
+                                         float& u1, float& v1) {
+            if (!ui_textures_) return false;
+            std::optional<ui::UiTextures::Cell> cell;
+            if (cell_idx >= 0) {
+                if (iequals(name, "A_DragItem"))
+                    cell = ui_textures_->item_icon(static_cast<std::uint32_t>(cell_idx + 500));
+                else if (iequals(name, "A_SpellIcons"))
+                    cell = ui_textures_->spell_icon(cell_idx);
+                else if (iequals(name, "A_SpellGems"))
+                    cell = ui_textures_->gem_icon(cell_idx);
+                else
+                    cell = ui_textures_->grid_cell(name, cell_idx);
+            } else {
+                if (const auto img = ui_textures_->animation_image(name)) cell = img->cell;
+                else cell = ui_textures_->animation(name);
+            }
+            if (!cell || !ui::texture_id_live(cell->id)) return false;
+            tex = cell->id;
+            u0 = cell->u0;
+            v0 = cell->v0;
+            u1 = cell->u1;
+            v1 = cell->v1;
+            return true;
+        };
         automation_ = std::make_unique<Automation>(aenv);
         ui_host_.map_filters = &automation_->map_filters();
         ui_host_.chat_text_filters = &automation_->chat_text_filters();
@@ -693,6 +744,10 @@ public:
         automation_->hooks().add_command(plugin::Hooks::kClient, "/screenshot", [this](std::string_view) { take_screenshot(); });
         // /hsbox attach | detach | camp | close | close-all: the box set's windows from the chat line (app/hsbox_command.h).
         automation_->hooks().add_command(plugin::Hooks::kClient, "/hsbox", [this](std::string_view args) { hsbox_command(args); });
+        // /crew: the Crew window, attaching to a box by name, release, launch and relay (Sentinel's peer UI runs it).
+        automation_->hooks().add_command(plugin::Hooks::kClient, "/crew", [this](std::string_view args) {
+            crew_command(args);
+        });
         // /debug_weather_show <kind> [1-10] | off: a weather forced on this client alone, through the same path as
         // OP_Weather (game::Weather::force); `off` or `clear` plays the server's last weather again. A zone change
         // ends it.
@@ -1750,6 +1805,13 @@ private:
     void start_box_window(std::size_t i, Clock::time_point now);
     void box_launch_action(ui::BoxLaunchAction action, int index);
     void hsbox_command(std::string_view args); // /hsbox (app/hsbox_command.h)
+    // /crew (Sentinel's peer UI and the Crew window): /crew toggles the peer table, /crew <name> attaches this window
+    // to that character's box, /crew release detaches, /crew launch <name> starts a down member again, and
+    // /crew relay <text> writes a relayed tell into the current chat.
+    void crew_command(std::string_view args);
+    void draw_crew_window();
+    // The Crew window's New window: a fresh display login window (--box-attach) showing that box.
+    void spawn_crew_window(std::string_view character, std::string_view account);
     // /hsbox's actions, run at the next update_box_launch as the Box Set window's buttons are: the command runs inside a
     // line's handling on conn_, which attaching to another box (or detaching) replaces.
     std::vector<std::pair<ui::BoxLaunchAction, int>> hsbox_actions_;
@@ -1777,8 +1839,8 @@ private:
     // The login screen's Characters list: logs in to the picked character's account (its saved password, or the
     // one typed), plays its world and enters it.
     void play_character();
-    // The picture behind the pre-game and loading screens (ui/screen_pictures.h): a new one at random on coming to
-    // the login screen, on zoning, and when the server whose pictures they are changes. Called first in draw_ui; the
+    // The picture behind the pre-game and loading screens (ui/screen_pictures.h): resolved on launch and when the
+    // server whose pictures they are changes, rotating sequentially across launches. Called first in draw_ui; the
     // picture beneath a screen is drawn last in it (draw_screen_picture_behind), after the screen's actions.
     void update_screen_picture();
     void draw_screen_picture_behind();
@@ -2669,6 +2731,12 @@ private:
     Clock::time_point server_hint_at_{};
     std::vector<std::string> worlds_noted_; // the worlds the login server listed, as set_listed_worlds() last had them
     platform::ChildProcesses box_clients_; // the box set's other windows
+    platform::ChildProcesses crew_windows_; // Crew window New window: display windows attached to a box
+    // The Crew window (the peer table: app/crew_actors.h): open or not, the expanded buff row, and a display window's
+    // --box-attach target until it is shown.
+    bool crew_window_open_ = false;
+    std::string crew_expanded_key_;
+    std::string box_attach_pending_;
     // The box set launched from this window (app/box_launcher.h, client_app_box.cpp): its queue, its server, the
     // folder of its windows' status files (core/box_status.h), and the view its panel shows.
     BoxLauncher box_launcher_;
@@ -2798,15 +2866,13 @@ private:
                                                  const std::vector<std::string>& worlds, const AddonIndex* index,
                                                  const plugin::Rules& rules, const std::vector<ServerAddon>& server_own);
     bool pregame_music_ = true;             // hailstone.ini audio.pregame_music
-    // update_screen_picture(): the pictures of the server in question (and which folder they came from), the one
-    // shown, and the screen of the last frame.
+    // update_screen_picture(): the pictures of the server in question (and which folder they came from), and the one
+    // shown.
     std::vector<std::filesystem::path> pictures_;
     std::string pictures_source_ = "?";
     std::filesystem::path picture_;
-    Screen picture_screen_ = Screen::InGame;
     bool picture_behind_ = false; // picture_ goes beneath this frame's screen
     bool redraw_screen_picture_ = false; // the login scene left after draw_ui: draw the picture again this frame
-    std::mt19937 picture_rng_{std::random_device{}()};
     // The window's connection: its own login's, or (step 3d) an attached box's copy (BoxCopies::shown), shared with the
     // copy that feeds it; let go of before the copy goes back to the display's worker.
     std::shared_ptr<net::GameConnection> conn_;

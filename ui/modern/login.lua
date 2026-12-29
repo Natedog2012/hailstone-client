@@ -1726,6 +1726,8 @@ local function boxOptions(view, set, s)
   end
   local v, changed = ui.Checkbox("Start a window again when it crashes (three times at most)", set.relaunch)
   if changed then API.pregame.LoginDo("boxSetOption", "relaunch", v) end
+  local con, conChanged = ui.Checkbox("Show a console window for each headless box", set.showConsole)
+  if conChanged then API.pregame.LoginDo("boxSetOption", "showConsole", con) end
 end
 
 -- The Copy settings tab: one character's settings to many.

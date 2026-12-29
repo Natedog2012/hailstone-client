@@ -724,6 +724,7 @@ add_library(hailstone_engine STATIC
   src/ui/group_windows.cpp
   src/app/ui_demo.cpp
   src/assets/character_memory.cpp
+  src/assets/animated_image.cpp
   src/assets/jpeg_read.cpp
   src/assets/look_jobs.cpp
   src/assets/gltf_character.cpp
@@ -938,6 +939,8 @@ add_library(hailstone_engine STATIC
   src/app/lua_ui_abilities.cpp
   src/app/lua_ui_abilitybook.cpp
   src/app/lua_ui_inventory_manager.cpp
+  src/app/lua_ui_crew.cpp
+  src/app/crew_actors.cpp
   src/app/lua_ui_button_state.cpp
   src/app/lua_ui_socialedit.cpp
   src/app/lua_ui_luasocial.cpp
@@ -1101,7 +1104,7 @@ if(HAILSTONE_CLANG_TIDY)
 endif()
 target_compile_definitions(hailstone_engine PUBLIC VK_NO_PROTOTYPES GLM_FORCE_DEPTH_ZERO_TO_ONE GLM_FORCE_RADIANS)
 target_link_libraries(hailstone_engine PRIVATE meshoptimizer)
-target_link_libraries(hailstone_engine PUBLIC imgui hailstone_audio_headers hailstone_bcdec hailstone_stb hailstone_vorbis hailstone_cgltf hailstone_recast hailstone_monocypher)
+target_link_libraries(hailstone_engine PUBLIC imgui hailstone_audio_headers hailstone_bcdec hailstone_stb hailstone_vorbis hailstone_cgltf hailstone_recast hailstone_monocypher webpdemux)
 # The updater (app/updater.h, docs/updater.md): the address of the release feed's manifest, and the release key's
 # public half (64 hex digits) its signature is checked with: update-key.pub at the top of the tree, or this option.
 # Without a key the build has no updates.
@@ -1380,6 +1383,9 @@ if(NOT EMSCRIPTEN)
   # A box: one character played without a window or GPU (docs/research/headless-boxes.md), beside the client.
   add_executable(hailstone_box src/app/box_main.cpp ${HAILSTONE_WIN_MANIFEST})
   target_compile_options(hailstone_box PRIVATE ${HAILSTONE_WARNINGS})
+  if(MSVC)
+    target_link_options(hailstone_box PRIVATE $<$<CONFIG:Release,MinSizeRel>:/SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup>)
+  endif()
   if(HAILSTONE_CLANG_TIDY)
     set_target_properties(hailstone_box PROPERTIES CXX_CLANG_TIDY "${HAILSTONE_TIDY_COMMAND}")
   endif()
@@ -2403,6 +2409,7 @@ if(HAILSTONE_BUILD_TESTS)
     tests/item_sort_test.cpp
     tests/kept_items_test.cpp
     tests/sell_items_test.cpp
+    tests/inventory_doll_art_test.cpp
     tests/inventory_manager_ui_test.cpp
     tests/commerce_edges_test.cpp
     tests/tribute_donation_test.cpp
