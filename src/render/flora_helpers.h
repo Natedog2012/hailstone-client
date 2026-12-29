@@ -116,6 +116,7 @@ public:
         {
             std::lock_guard lock(mutex_);
             stop_ = true;
+            limit_ = 0; // a helper about to take a job leaves it
             ++generation_;
         }
         wake_.notify_all();

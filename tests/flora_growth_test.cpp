@@ -579,15 +579,17 @@ TEST_CASE("flora growth: with helpers a throwing job fails its tile") {
 }
 
 TEST_CASE("flora growth: with helpers a regrown tile keeps only its new result") {
-    Gate gate;
+    Gate gate, second;
     Growth growth(3);
     ReleaseOnExit open_gate{gate};
+    ReleaseOnExit open_second{second};
     growth.set_helpers(2);
     int jobs = 0;
     const auto make = [&](std::uint32_t) -> Growth::Job {
         const int n = ++jobs;
-        return [&gate, n] {
+        return [&gate, &second, n] {
             if (n == 1) gate.pass();
+            else second.pass();
             return Tile{n};
         };
     };
@@ -600,6 +602,8 @@ TEST_CASE("flora growth: with helpers a regrown tile keeps only its new result")
     growth.update(near, kAll, make); // queued again while the first job still runs
     CHECK(growth.growing(5));
     CHECK(jobs == 2);
+    REQUIRE(second.wait_entered(1, std::chrono::seconds(5))); // on a helper, the first job still in its gate
+    second.release();
     gate.release();
     growth.wait_idle();
     growth.update(near, kAll, make);
