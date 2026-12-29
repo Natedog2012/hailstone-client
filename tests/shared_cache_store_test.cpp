@@ -279,7 +279,7 @@ TEST_CASE("shared cache store: item_locks serialize concurrent writers and recov
 TEST_CASE("shared cache store: item_locks wait for a held item lock and fall back on timeout") {
     test::ScratchDir dir("shared_store_item_lock_wait");
     const auto cache_path = std::filesystem::canonical(dir.path()) / "cache";
-    std::filesystem::create_directories(cache_path);
+    REQUIRE(platform::prepare_private_cache_directory(cache_path));
     const auto data = payload("locked collision payload");
     const std::string key = to_hex(sha256(data));
     const auto lock_path = cache_path / (key + ".lock");

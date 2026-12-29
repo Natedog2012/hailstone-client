@@ -4588,8 +4588,8 @@ TEST_CASE("nav: rebuild from a mapped CollisionMesh matches unmapped geometry an
     CHECK(mapped->triangles().empty());
 
     // InputGeometry::from_collision and ZoneNav build identically from the mapped mesh.
-    const auto geo_priv = nav::InputGeometry::from_collision(private_mesh);
-    const auto geo_map = nav::InputGeometry::from_collision(*mapped);
+    const auto geo_priv = nav::InputGeometry::from_collision(private_mesh, {});
+    const auto geo_map = nav::InputGeometry::from_collision(*mapped, {});
     REQUIRE(geo_priv);
     REQUIRE(geo_map);
     CHECK(geo_map->triangle_count() == geo_priv->triangle_count());
@@ -4599,5 +4599,5 @@ TEST_CASE("nav: rebuild from a mapped CollisionMesh matches unmapped geometry an
     cfg.threads = 2;
     nav::ZoneNav nav(geo_map, cfg, ground);
     nav.finish();
-    CHECK(nav.done_tiles() > 0);
+    CHECK(nav.tiles_done() > 0);
 }
