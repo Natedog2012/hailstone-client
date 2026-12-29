@@ -443,6 +443,55 @@ TEST_CASE("UI packs (gamepad): Options > Interface toggles full nameplates") {
     CHECK(f.options["plate_full_names"] == 0);
 }
 
+TEST_CASE("UI packs (gamepad): Interface configures chat speech and uses the pad keyboard for presets") {
+    PackFixture f({{"options.section", "Interface"}});
+    f.options = {{"speech_enabled", 0}, {"speech_preset", 0}, {"speech_voice", 255}, {"speech_test", 0},
+                 {"speech_stop", 0}, {"speech_speed", 100}, {"speech_volume", 75}};
+    f.choices["speech_preset"] = {"Tells only", "Raid focus", "Group play", "Social", "Custom"};
+    for (int i = 0; i < 256; ++i) f.choices["speech_voice"].push_back("Voice " + std::to_string(i));
+    std::string saved;
+    f.s->host.set_speech_text = [&](std::string_view key, std::string_view text) {
+        if (key != "speech_save") return;
+        saved = text;
+        f.choices["speech_preset"].push_back(saved);
+        f.options["speech_preset"] = 5;
+    };
+    f.s->api.show("OptionsWindow", true);
+    f.s->frames(3);
+    REQUIRE(f.no_errors());
+    CHECK(f.drew("Chat text-to-speech"));
+    CHECK_FALSE(f.drew("Reading preset"));
+    f.click_row("speech-settings");
+    REQUIRE(f.drew("Reading preset"));
+    f.click_row("setting:speech_preset");
+    CHECK(f.options["speech_preset"] == 1);
+    f.wheel(-1); // W.list draws only the visible rows. Bring the voice and playback controls into view.
+    REQUIRE(f.drew("Stop speech"));
+    REQUIRE(f.drew("Voice 255"));
+    f.click_row("setting:speech_voice");
+    CHECK(f.options["speech_voice"] == 0);
+    CHECK(f.drew("Voice 0"));
+    f.click_row("setting:speech_voice");
+    CHECK(f.options["speech_voice"] == 1);
+    f.click_row("setting:speech_test");
+    CHECK(f.options["speech_test"] == 1);
+    f.click_row("setting:speech_stop");
+    CHECK(f.options["speech_stop"] == 1);
+    f.wheel(1);
+    f.click_row("setting:speech_save");
+    f.click("##kb2_1"); // q
+    f.click("##kbcancel");
+    CHECK(saved.empty());
+    f.click_row("setting:speech_save");
+    f.click("##kb2_2"); // w
+    f.click("##kbok");
+    CHECK(saved == "w");
+    CHECK(f.options["speech_enabled"] == 0);
+    f.click_row("setting:speech_enabled");
+    CHECK(f.options["speech_enabled"] == 1);
+    CHECK(f.no_errors());
+}
+
 TEST_CASE("UI packs (gamepad): Options > Audio has reverb, Advanced the asset folder") {
     PackFixture f({{"options.section", "Audio"}});
     f.options = {{"reverb", 1}, {"realism", 50}, {"asset_folder_pick", 0}};
@@ -461,6 +510,31 @@ TEST_CASE("UI packs (gamepad): Options > Audio has reverb, Advanced the asset fo
     CHECK(f.drew("/games/rof2"));
     f.click_row("setting:asset_folder_pick");
     CHECK(f.options["asset_folder_pick"] == 1);
+    CHECK(f.no_errors());
+}
+
+TEST_CASE("UI packs (gamepad): the Beacon shortcut opens Pings and edits settings and bindings") {
+    PackFixture f;
+    f.options = {{"ping_enabled", 1}, {"ping_audience", 0}, {"ping_mute", 0}, {"ping_hide_bar", 0}, {"ping_radius", 82}};
+    auto& s = *f.s;
+    s.api.show("OptionsWindow", true);
+    s.api.set_tab_page("OptionsWindow", "OPTW_OptionsSubwindows", 100);
+    s.frames(3);
+    REQUIRE(f.no_errors());
+    CHECK(s.lua.setting("options.section") == "Pings");
+    for (auto key : {"ping_enabled", "ping_audience", "ping_mute", "ping_hide_bar", "ping_radius"})
+        f.click_row(std::string("setting:") + key);
+    CHECK(f.options["ping_enabled"] == 0);
+    CHECK(f.options["ping_audience"] == 1);
+    CHECK(f.options["ping_mute"] == 1);
+    CHECK(f.options["ping_hide_bar"] == 1);
+    CHECK(f.options["ping_radius"] == 83);
+    f.click_row("key:0");
+    CHECK(s.host.actions->key_capture().first == static_cast<int>(game::KeyCommand::PING_WHEEL));
+    CHECK(s.host.actions->key_capture().second == 0);
+    f.press("b");
+    CHECK_FALSE(s.api.shown("OptionsWindow"));
+    CHECK(s.host.actions->key_capture().first == -1);
     CHECK(f.no_errors());
 }
 

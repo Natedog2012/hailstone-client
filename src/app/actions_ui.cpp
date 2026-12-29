@@ -1337,7 +1337,7 @@ void ActionsUi::draw_keys(net::GameConnection& conn) {
             ImGui::TableNextRow();
             ImGui::TableNextColumn();
             std::uint32_t label = game::command_label_eqstr(cmd);
-            ImGui::TextUnformatted(label ? conn.strings().format(label, {}).c_str() : game::command_name(cmd));
+            ImGui::TextUnformatted(label ? conn.strings().format(label, {}).c_str() : game::command_label_fallback(cmd));
             for (int bank = 0; bank < 2; ++bank) {
                 ImGui::TableNextColumn();
                 ImGui::PushID(cmd * 2 + bank);

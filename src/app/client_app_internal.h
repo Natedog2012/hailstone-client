@@ -130,6 +130,8 @@
 #include "game/zone_ladders.h"
 #include "game/combat.h"
 #include "game/accessibility.h"
+#include "game/chat_speech.h"
+#include "platform/chat_speech.h"
 #include "game/qol_options.h"
 #include "game/picking.h"
 #include "game/zoning.h"
@@ -229,6 +231,7 @@
 #include "app/character_look_model.h"
 #include "game/login_scene_camera.h"
 #include "app/zone_prepare.h"
+#include "app/night_life.h"
 #include "app/switch_particles.h"
 #include "audio/audio_system.h"
 #include "audio/listener.h"
@@ -264,6 +267,7 @@
 #include "mq/popup.h"
 #include "mq/typed_escapes.h"
 #include "app/player_commands.h"
+#include "app/ping_control.h"
 
 namespace hailstone::app {
 
@@ -683,6 +687,7 @@ public:
             [this](std::uint32_t id) { left_click_spawn(id); },
             [this](std::uint32_t id) { right_click_spawn(id); }, [this] { return actions_ui_.get(); }});
         player_commands_->add_to(automation_->hooks());
+        automation_->set_beacon_command([this](std::string_view args) { ping_command(args); });
         // MQ's /beep: a sound only, as /echo writes only (beep_command).
         automation_->hooks().add_command(plugin::Hooks::kClient, "/beep", [this](std::string_view args) {
             beep_command(args);
@@ -1446,20 +1451,15 @@ public:
                 conn_->ui_message("[debug_timeday] the light and sky follow the game's time again");
             }
         });
-        // /debug_framedump: the next frame as the Direct3D 12 module drew it (render::Renderer::dump_next_frame), under
+        // /debug_framedump: the next frame as the renderer drew it (render::Display::dump_next_frame), under
         // <data>/debug/framedump-<time>: its log (frame.txt: the passes' order, the zone's runs, the scene's draws, where
         // each depth image was read) and the depth images read back (.f32), for a renderer bug a picture cannot show.
         automation_->hooks().add_command(plugin::Hooks::kClient, "/debug_framedump", [this](std::string_view) {
-            auto* module = display_.portable();
-            if (!module) {
-                if (conn_) conn_->ui_message("[debug_framedump] only with the Direct3D 12 or OpenGL renderer");
-                return;
-            }
             const auto now = std::chrono::system_clock::now();
             const auto folder = platform::data_dir() / "debug" /
                                 std::format("framedump-{:%Y%m%d-%H%M%S}",
                                             std::chrono::floor<std::chrono::seconds>(now));
-            module->dump_next_frame(folder,
+            display_.dump_next_frame(folder,
                                     {std::format("zone {}", zone_ ? zone_->name : std::string()),
                                      std::format("camera position {} {} {} yaw {} pitch {} near {}", camera_.position.x,
                                                  camera_.position.y, camera_.position.z, camera_.yaw, camera_.pitch,
@@ -2149,6 +2149,19 @@ private:
     void release_pad_game_input();
     // The original's key map (app/actions_ui.h, game/keymap.h): one command started or ended by a key.
     void key_command(const game::KeyMap::Event& e);
+    PingControl pings_;
+    void update_pings();
+    void ping_command(std::string_view args);
+    void ping_key(const game::KeyMap::Event& e);
+    bool ping_mouse(bool left_pressed, bool right_pressed);
+    PingTarget ping_actor(std::uint32_t id) const;
+    PingTarget ping_at_cursor(bool ground_only, bool fallback);
+    void choose_ping(game::pings::Kind kind, PingAim aim);
+    void send_ping(game::pings::Kind kind, PingTarget target);
+    void show_ping(const game::pings::Ping& ping);
+    void draw_ping_controls();
+    void draw_ping_markers(const glm::mat4& view_proj);
+    void add_ping_rings(render::TargetRingBatch& batch) const;
     void chat_key(int slot);
     void screen_keys();
     // __ExecuteCmd(0x1ec) (key 492, /facepick): the player customization window.
@@ -2168,6 +2181,9 @@ private:
     // (render::PointShadows::set_dynamic).
     render::SceneLighting scene_lighting(const game::SceneLight& scene, const render::Daylight& sky,
                                          render::DynamicShadowLights* moving = nullptr) const;
+    // This frame's fireflies and wisps and their lights, before scene_lighting. On this thread, before the grass is
+    // recorded or built.
+    void update_night_life(bool shows, bool outdoor, float hour, double seconds);
     void lighting_command(std::string_view args);
     // MQ's window methods read in a line (mq::Context::window_act): a click goes as /notify sends it, DoOpen and
     // DoClose show or hide the stock window.
@@ -2484,7 +2500,7 @@ private:
     std::optional<float> nameplate_pixel_depth(glm::vec2 at) const;
     // A spawn as the click tests see it (app/spawn_pick.h), its pose left to the caller.
     SpawnPickSource spawn_pick_source(std::uint32_t id, const game::Spawn& spawn) const;
-    std::optional<std::uint32_t> nameplate_at(glm::vec2 at) const;
+    std::optional<std::uint32_t> nameplate_at(glm::vec2 at, bool for_ping = false) const;
     bool activate_nameplate(std::uint32_t id);
     // CEverQuest::LeftClickedOnPlayer.
     void left_click_spawn(std::uint32_t id);
@@ -3180,6 +3196,10 @@ private:
     std::uint8_t& motion_body_wet_ = player_step_.body_wet; // this frame's BodyWet (+0xa2)
     std::unique_ptr<ZoneParticles> zone_particles_;         // the zone's torch and lantern flames (app/zone_particles.h)
     std::unique_ptr<SwitchParticles> switch_particles_;     // server-placed legacy particle switches
+    // The fireflies and wisps over the grass at night (app/night_life.h); null where the zone's rules ask for none.
+    std::unique_ptr<NightLife> night_life_;
+    std::vector<assets::NightSwarm> night_swarms_; // update_night_life's, kept for its memory
+    int night_life_amount_ = 100; // Hailstone's Fireflies and Wisps (display.night_life), percent
     // The modern lighting's flames in place of the zone's own (render/fire_renderer.h): the zone's, found when it
     // loads (assets/zone_fires.h), and this frame's with the doors' and ground objects' added.
     std::unique_ptr<render::FireRenderer> fire_renderer_;
@@ -3315,6 +3335,10 @@ private:
     // force for the process (game::set_accessibility) and the UI layer (ui::ImGuiLayer::set_min_text_size).
     game::Accessibility accessibility_;
     void apply_accessibility();
+    game::ChatSpeech chat_speech_;
+    mutable platform::ChatSpeech speech_output_; // the voice picker starts discovery on its first read
+    void save_chat_speech();
+    void speak_chat(std::string text);
     int show_names_ = 4;              // __ShowNames (/shownames 1..6, display.show_names): the player name sprite's parts
     bool spell_effects_ = true;       // ShowSpellEffects (/showspelleffects, display.spell_effects): spell particles
     // /debug_m2_spell_change's list: the spells last cast in the zone, the latest first, each once (their cues, as

@@ -274,7 +274,7 @@ TEST_CASE("Keybinding diagnostics: clearing one of two matching keys doesn't hid
 
 TEST_CASE("UI contract: discovery reports client structure independently of game and permission state") {
     ContractUi ui;
-    CHECK(ui.run("return hs.UI.version.major .. '.' .. hs.UI.version.minor") == "1.34");
+    CHECK(ui.run("return hs.UI.version.major .. '.' .. hs.UI.version.minor") == "1.35");
     CHECK(ui.run("return hs.UI.session.InGame()") == "false");
     CHECK(ui.run("return hs.UI.Supports('session', 'InGame') and hs.UI.Supports('chat')") == "true");
     CHECK(ui.run("return hs.UI.Supports('missing') or hs.UI.Supports('chat', 'Missing')") == "false");

@@ -20,13 +20,18 @@ bool chat_only(int cmd) {
            cmd == static_cast<int>(game::KeyCommand::CYCLEREPLY_BACK);
 }
 
+// Capture and Move must agree about which gameplay actions can own a saved shortcut.
+bool editable(int cmd) {
+    return game::named_key_command(cmd) && !chat_only(cmd) && !game::key_command_dropped(cmd);
+}
+
 std::string label(const UiHost& host, int command) {
     if (auto id = game::command_label_eqstr(command); id && host.conn) {
         auto text = host.conn->strings().format(id, {});
         if (!text.empty()) return text;
     }
     if (command == static_cast<int>(game::KeyCommand::TOGGLE_MAILCOMPWIN)) return "Compose mail";
-    return game::command_name(command);
+    return game::command_label_fallback(command);
 }
 
 std::string short_label(const KeyDiagnosticChoice& choice) {
@@ -254,17 +259,16 @@ void KeyDiagnostics::poll_capture(UiHost& host) {
         cancel_capture();
         return;
     }
-    // In-game chat starters live beyond the editable banks. The character select keys in this
-    // range, including the arrow keys, do not compete with a gameplay shortcut.
-    for (int slot = game::kKeyCommands; slot < game::kKeySlots; ++slot) {
+    // Only the original unnamed slots hold chat starters and character select keys.
+    for (int slot = game::kKeyCommands; slot < game::kPingKeyFirst; ++slot) {
         if (game::chat_key(slot).action == game::ChatKeyAction::InsertCharacter && owns(map, slot, *key)) {
             view_.capture_message = shortcut(*key) + " opens chat. Try another key.";
             return;
         }
     }
     // Some live commands (e.g. Compose mail) have a saved bank but no row in Options.
-    for (int cmd = 0; cmd < game::kKeyCommands; ++cmd)
-        if (cmd != command && !chat_only(cmd) && !game::key_command_dropped(cmd) && owns(map, cmd, *key))
+    for (int cmd = 0; cmd < game::kKeySlots; ++cmd)
+        if (cmd != command && editable(cmd) && owns(map, cmd, *key))
             view_.conflicts.push_back(label(host, cmd));
     if (view_.conflicts.empty()) {
         assign(host, command, bank, *key, false);
@@ -301,8 +305,8 @@ void KeyDiagnostics::assign(UiHost& host, int command, int bank, game::KeyCombo 
                     edit(choice.command, slot, {});
     }
     if (key.bound()) {
-        for (int cmd = 0; cmd < game::kKeyCommands; ++cmd) {
-            if (chat_only(cmd) || game::key_command_dropped(cmd) || (cmd != command && !move)) continue;
+        for (int cmd = 0; cmd < game::kKeySlots; ++cmd) {
+            if (!editable(cmd) || (cmd != command && !move)) continue;
             for (int slot = 0; slot < 2; ++slot)
                 if (map.binding(cmd, slot) == key) edit(cmd, slot, {});
         }

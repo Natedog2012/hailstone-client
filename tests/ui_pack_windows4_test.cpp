@@ -2,10 +2,12 @@
 #include <doctest/doctest.h>
 
 #include <cmath>
+#include <cstdlib>
 
 #include "app/lua_ui_menu.h"
 #include "core/frame_sections.h"
 #include "game/accessibility.h"
+#include "game/chat_speech.h"
 #include "platform/window.h"
 #include "ui/text_floor.h"
 #include "ui_pack_session.h"
@@ -3014,6 +3016,233 @@ TEST_CASE("UI packs (modern): Accessibility opens Color Vision without enabling 
     CHECK(ImGui::FindWindowByName("UI errors") == nullptr);
 }
 
+TEST_CASE("UI packs (modern): Accessibility edits speech rules and tests a voice without enabling chat") {
+    test::ScratchDir scratch("ui_pack_chat_speech");
+    const auto dir = scratch.path();
+    fs::create_directories(dir / "game");
+    fs::copy(fs::path(__FILE__).parent_path().parent_path() / "ui" / "modern", dir / "modern",
+             fs::copy_options::recursive);
+    std::unique_ptr<ImGuiContext, decltype(&ImGui::DestroyContext)> ctx(ImGui::CreateContext(),
+                                                                      ImGui::DestroyContext);
+    ImGui::GetIO().IniFilename = nullptr;
+    ImGui::GetIO().BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+    game::ChatSpeech rules;
+    std::vector<std::string> voices;
+    int tests = 0, stops = 0;
+    Session s(dir, "modern");
+    s.host.find_option = [&](std::string_view key) -> std::optional<int> {
+        if (key == "speech_voice") return rules.voice_index(voices);
+        return rules.option(key);
+    };
+    s.host.option_choices = [&](std::string_view key) {
+        return key == "speech_voice" ? voices : rules.choices(key);
+    };
+    s.host.set_option = [&](std::string_view key, int value) {
+        if (key == "speech_test" && value) ++tests;
+        else if (key == "speech_stop" && value) ++stops;
+        else rules.set(key, value);
+    };
+    s.host.speech_text = [&](std::string_view key) { return rules.text(key); };
+    s.host.set_speech_text = [&](std::string_view key, std::string_view value) { rules.set_text(key, value); };
+    REQUIRE(s.lua.set_setting("options.section", "ChatSpeech"));
+    s.lua.set_entry_scripts({"options.lua"});
+    auto* L = s.lua.state();
+    auto run = [&](const char* script) {
+        const auto rc = luaL_dostring(L, script);
+        INFO((rc == LUA_OK ? "" : lua_tostring(L, -1)));
+        REQUIRE(rc == LUA_OK);
+    };
+    s.api.show("OptionsWindow", true);
+    // Keep the filter editor on screen, and activate one shipped control per frame.
+    run(R"lua(
+        local size, select, text = ui.SetNextWindowSize, ui.Selectable, ui.TextWrapped
+        local button, checkbox, combo, input = ui.Button, ui.Checkbox, ui.BeginCombo, ui.InputTextWithHint
+        ui.SetNextWindowSize = function(w, h, cond) size(w, 740, cond) end
+        ui.Selectable = function(label, selected, ...)
+            if label == "Accessibility##options-page" then onAccessibility = selected end
+            return select(label, selected, ...)
+        end
+        ui.TextWrapped = function(label, ...)
+            if label == "No local voice available" then unavailable = true end
+            return text(label, ...)
+        end
+        ui.BeginCombo = function(label, value, ...)
+            if label == "##speech_voice" then voice = value end
+            if label == "##speech_preset" then preset = value end
+            return combo(label, value, ...)
+        end
+        ui.Button = function(label, ...)
+            local hit = button(label, ...)
+            if label == "Chat text-to-speech##options-access" then sawSpeechTab = true end
+            if label == buttonPress then buttonPress = nil return true end
+            return hit
+        end
+        ui.Checkbox = function(label, value, ...)
+            local current, changed = checkbox(label, value, ...)
+            if label == "##speech_enabled" and enable then enable = nil return not value, true end
+            return current, changed
+        end
+        ui.InputTextWithHint = function(label, ...)
+            local current, changed = input(label, ...)
+            if label == "##speech_tell_names" and names then names = nil return "Lyra, Bram", true end
+            return current, changed
+        end
+    )lua");
+    s.frames(3);
+    run("assert(onAccessibility and unavailable and preset == 'Raid focus')");
+    CHECK_FALSE(rules.enabled);
+    voices.emplace_back("Local fixture");
+    run("buttonPress = 'Test voice'");
+    s.frames(2);
+    CHECK(tests == 1);
+    run("assert(voice == 'Local fixture'); buttonPress = 'Stop##speech'");
+    s.frames(2);
+    CHECK(stops == 1);
+    CHECK_FALSE(rules.enabled);
+    run("hs.UI.settings.SetOption('speech_tell', 4); names = true");
+    s.frames(2);
+    run("assert(preset == 'Custom' and not names)");
+    CHECK(rules.text("speech_tell_names") == "Lyra, Bram");
+    CHECK_FALSE(rules.enabled);
+    run("enable = true");
+    s.frames(2);
+    CHECK(rules.enabled);
+    run("buttonPress = 'General##options-access'");
+    s.frames(2);
+    CHECK(s.lua.setting("options.section") == "Accessibility");
+    run("buttonPress = 'Chat text-to-speech##options-access'");
+    s.frames(2);
+    CHECK(s.lua.setting("options.section") == "ChatSpeech");
+    s.host.trusted_ui = false;
+    run(R"lua(
+        local settings = hs.UI.settings
+        settings.SetOption("speech_enabled", 0)
+        settings.SetOption("speech_test", 1)
+        settings.SetSpeechText("speech_tell_names", "Someone else")
+        assert(settings.SpeechText("speech_tell_names") == nil)
+    )lua");
+    CHECK(tests == 1);
+    CHECK(rules.enabled);
+    CHECK(rules.text("speech_tell_names") == "Lyra, Bram");
+    s.host.trusted_ui = true;
+    s.host.find_option = {}; // No speech service in a headless box.
+    run("assert(sawSpeechTab); sawSpeechTab = false");
+    s.frames(2);
+    run("assert(not sawSpeechTab)");
+    CHECK(s.lua.setting("options.section") == "Accessibility");
+    CHECK(ImGui::FindWindowByName("UI errors") == nullptr);
+}
+
+TEST_CASE("UI packs: chat speech Options costs on the closed HUD and in the editor") {
+    const bool benchmark = std::getenv("HAILSTONE_CHAT_SPEECH_BENCH") != nullptr;
+    namespace sections = core::frame_sections;
+    for (const std::string pack : {"modern", "gamepad"}) {
+        CAPTURE(pack);
+        test::ScratchDir scratch("ui_pack_speech_costs");
+        const auto dir = scratch.path();
+        fs::create_directories(dir / "game");
+        fs::copy(fs::path(__FILE__).parent_path().parent_path() / "ui" / pack, dir / pack,
+                 fs::copy_options::recursive);
+        std::unique_ptr<ImGuiContext, decltype(&ImGui::DestroyContext)> context(ImGui::CreateContext(),
+                                                                               ImGui::DestroyContext);
+        ImGui::GetIO().IniFilename = nullptr;
+        ImGui::GetIO().BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+        game::ChatSpeech rules;
+        int voice_reads = 0, index_reads = 0;
+        std::vector<std::string> voices;
+        const auto load = [&](Session& page) {
+            page.host.find_option = [&](std::string_view key) -> std::optional<int> {
+                if (key != "speech_voice") return rules.option(key);
+                ++index_reads;
+                return voices.empty() ? -2 : rules.voice_index(voices);
+            };
+            page.host.option_choices = [&](std::string_view key) {
+                if (key != "speech_voice") return rules.choices(key);
+                ++voice_reads;
+                return voices;
+            };
+            page.host.speech_text = [&](std::string_view key) { return rules.text(key); };
+            REQUIRE(page.lua.set_setting("options.section", pack == "modern" ? "ChatSpeech" : "Interface"));
+            page.lua.set_entry_scripts({"options.lua"});
+            page.api.show("OptionsWindow", false);
+            page.frames(3);
+            REQUIRE(voice_reads == 0);
+            REQUIRE(index_reads == 0);
+        };
+        const auto open = [&](Session& page) {
+            page.api.show("OptionsWindow", true);
+            if (pack != "gamepad") return;
+            // Expand the real settings row once. Restore the uninstrumented controls before warm-up.
+            REQUIRE(luaL_dostring(page.lua.state(), R"lua(
+                local push, button, target = ui.PushID, ui.InvisibleButton
+                ui.PushID = function(id, ...)
+                    target = id == "speech-settings"
+                    return push(id, ...)
+                end
+                ui.InvisibleButton = function(id, ...)
+                    local hit = button(id, ...)
+                    if target and id == "##row" then
+                        ui.PushID, ui.InvisibleButton = push, button
+                        return true
+                    end
+                    return hit
+                end
+            )lua") == LUA_OK);
+        };
+        {
+            Session first(dir, pack);
+            load(first);
+            open(first);
+            first.frames(6);
+            REQUIRE(voice_reads == 1); // Start discovery only once, even while it takes several frames.
+            for (int i = 0; i < 256; ++i) voices.push_back("Local voice " + std::to_string(i));
+            rules.voice = voices.back();
+            first.frames(6);
+            REQUIRE(voice_reads == 2); // Copy the published list only on the transition to ready.
+            first.api.show("OptionsWindow", false);
+            first.frames(2);
+            first.api.show("OptionsWindow", true);
+            first.frames(3);
+            REQUIRE(voice_reads == 2);
+            REQUIRE(first.lua.load_status().errors.empty());
+        }
+        // A replacement pack gets a fresh Lua state. Its worker already has all the voices.
+        voice_reads = index_reads = 0;
+        Session s(dir, pack);
+        load(s);
+        const auto measure = [&](const std::string& label, bool editing) {
+            if (!benchmark) return;
+            constexpr int frames = 60;
+            constexpr std::string_view name = "Lua window Options";
+            s.frames(30);
+            sections::take();
+            sections::take_bytes();
+            voice_reads = index_reads = 0;
+            for (int i = 0; i < frames; ++i) {
+                if (editing) rules.set("speech_preset", i % 2);
+                s.frames(1);
+            }
+            double ms = 0;
+            std::size_t bytes = 0;
+            for (const auto& [key, cost] : sections::take()) if (key == name) ms += cost;
+            for (const auto& [key, cost] : sections::take_bytes()) if (key == name) bytes += cost;
+            REQUIRE(s.lua.load_status().errors.empty());
+            REQUIRE(voice_reads == 0);
+            REQUIRE(index_reads == (s.api.shown("OptionsWindow") ? frames : 0));
+            MESSAGE(pack << " Options " << label << " " << bytes / frames << " B/frame, " << ms * 1000 / frames
+                         << " us/frame");
+        };
+        measure("closed", false);
+        open(s);
+        s.frames(5);
+        REQUIRE(voice_reads == 1);
+        REQUIRE(index_reads > 1);
+        REQUIRE(s.lua.load_status().errors.empty());
+        measure("Raid focus", false);
+        measure("changing presets", true);
+    }
+}
+
 TEST_CASE("UI packs (modern): Options global search edits settings and finds native editor rows") {
     test::ScratchDir scratch("ui_pack_options_search");
     const fs::path dir = scratch.path();
@@ -3066,7 +3295,7 @@ TEST_CASE("UI packs (modern): Options global search edits settings and finds nat
         end
         ui.Text = function(label, ...)
             labels[label] = true
-            if label == "Fixture Inventory Panel" then keyCells = 0 end
+            if label == "Fixture Inventory Panel" or label == "Ping wheel" then keyCells = 0 end
             return text(label, ...)
         end
         ui.TextWrapped = function(label, ...)
@@ -3141,6 +3370,7 @@ TEST_CASE("UI packs (modern): Options global search edits settings and finds nat
     run(R"lua(
         assert(nav["Graphics & Display##options-page"])
         assert(nav["Audio##options-page"])
+        assert(nav["Pings##options-page"])
         assert(nav["Addons##options-page"])
         assert(not labels["Master Volume"])
         assert(keyFilter() == "Movement")
@@ -3212,6 +3442,19 @@ TEST_CASE("UI packs (modern): Options global search edits settings and finds nat
         assert(keyFilter() == "Movement")
     )lua");
 
+    // The dedicated Pings list edits the same binding without disturbing the Controls filter.
+    run("captureAlternate = true");
+    s.api.set_tab_page("OptionsWindow", "OPTW_OptionsSubwindows", 100);
+    s.frames(3);
+    CHECK(s.lua.setting("options.section") == "Pings");
+    run(R"lua(
+        assert(labels["Enable pings"] and labels["Send to"] and labels["Mute ping sounds"])
+        assert(labels["Hide quick controls"] and labels["Wheel radius"])
+        assert(labels["Ping wheel"] and keyFilter() == "Movement")
+        assert(hs.UI.windows.ListInfo("OptionsWindow", "PingAssignmentList") == 7)
+    )lua");
+    CHECK(actions.key_capture() == std::pair{static_cast<int>(game::KeyCommand::PING_WHEEL), 1});
+    actions.cancel_key_capture();
     // /filter asks the stock adapter to open its chat subpage even if Options is already open.
     s.api.set_tab_page("OptionsWindow", "OPTW_OptionsSubwindows", 4);
     s.frames(3);

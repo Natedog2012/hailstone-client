@@ -18,9 +18,10 @@ struct NameplateHit {
     float depth = 0.0f;
     std::uint64_t owner = 0;
     std::uint64_t incarnation = 0;
+    bool ping_only = false; // A visible caption need not accept clicks to be a ping target.
 };
 std::optional<std::uint32_t> pick_nameplate(const std::vector<NameplateHit>& hits, glm::vec2 at,
-                                           const std::function<bool(const NameplateHit&)>& eligible);
+                                           const std::function<bool(const NameplateHit&)>& eligible, bool for_ping = false);
 bool nameplate_mouse_eligible(const game::MaskSpawn& spawn, std::uint8_t options, bool self, int camera);
 std::optional<game::PickSegment> nameplate_click_ray(const glm::mat4& inverse_scene, const glm::vec4& view,
                                                     const glm::vec3& camera, glm::vec2 at);

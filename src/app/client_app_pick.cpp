@@ -81,7 +81,7 @@ std::optional<float> ClientApp::nameplate_pixel_depth(glm::vec2 at) const {
     return nameplate_scene_depth(ray, scene, plate_forward_);
 }
 
-std::optional<std::uint32_t> ClientApp::nameplate_at(glm::vec2 at) const {
+std::optional<std::uint32_t> ClientApp::nameplate_at(glm::vec2 at, bool for_ping) const {
     if (plate_input_blocked() || !pick_camera_valid_ || !view_area_.contains(at.x, at.y) ||
         plate_hit_connection_ != conn_.get() || plate_hit_zone_ != conn_->zone_id() ||
         plate_hit_serial_ != conn_->world().spawn_set_serial || Clock::now() - plate_hit_time_ > std::chrono::milliseconds(250) ||
@@ -94,13 +94,14 @@ std::optional<std::uint32_t> ClientApp::nameplate_at(glm::vec2 at) const {
         const auto spawn = conn_->world().spawns.find(hit.id);
         if (spawn == conn_->world().spawns.end() || !nameplate_spawn_clickable(spawn->second) || !game::is_targetable(spawn->second) || !spawn->second.show_name ||
             conn_->spawn_invisible(spawn->second, see_invisible)) return false;
-        if (!automation_ || !automation_->nameplates().owner_valid(hit.owner) || hit.incarnation != spawn->second.incarnation) return false;
+        if (hit.incarnation != spawn->second.incarnation) return false;
+        if (hit.owner && (!automation_ || !automation_->nameplates().owner_valid(hit.owner))) return false;
         if (hit.through_walls) return true;
         if (!scene_read) { scene_depth = nameplate_pixel_depth(at); scene_read = true; }
         if (!nameplate_depth_visible(hit.depth, scene_depth)) return false;
         return collision_ && collision_->line_of_sight(pick_camera_.position, hit.head) &&
                (!world_objects_ || world_objects_->line_of_sight(pick_camera_.position, hit.head));
-    });
+    }, for_ping);
 }
 
 bool ClientApp::activate_nameplate(std::uint32_t id) {
@@ -110,7 +111,7 @@ bool ClientApp::activate_nameplate(std::uint32_t id) {
     if (spawn == conn_->world().spawns.end() || !nameplate_spawn_clickable(spawn->second) || !game::is_targetable(spawn->second) || !spawn->second.show_name ||
         conn_->spawn_invisible(spawn->second, viewer_see_invisible_rank())) return false;
     const auto hit = std::find_if(plate_hits_.begin(), plate_hits_.end(), [id](const NameplateHit& h) { return h.id == id; });
-    if (hit == plate_hits_.end()) return false;
+    if (hit == plate_hits_.end() || hit->ping_only) return false;
     const NameplateHit observation = *hit;
     if (!automation_ || !automation_->nameplates().owner_valid(observation.owner) ||
         observation.incarnation != spawn->second.incarnation) return false;

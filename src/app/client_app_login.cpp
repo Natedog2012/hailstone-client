@@ -4,6 +4,7 @@
 #include <cstdlib>
 
 #include "app/client_app_internal.h"
+#include "app/chat_speech_routing.h"
 #include "app/connection_frontend.h"
 #include "app/zone_entry.h"
 #include "app/lua_ui.h"
@@ -684,6 +685,8 @@ void ClientApp::make_effect_renderers() {
 }
 
 void ClientApp::back_to_login(std::string message, bool is_error) {
+    speech_output_.stop();
+    chat_speech_.clear();
     if (showing_box()) hide_box(); // (the box's copy let go of as a box's, nothing of its character written)
     if (!is_error && screen_ == Screen::Characters && conn_) conn_->quit_character_select();
     // A new login's character list cannot confirm a creation that timed out on the previous connection.
@@ -759,6 +762,8 @@ void ClientApp::back_to_login(std::string message, bool is_error) {
 }
 
 void ClientApp::leave_character() {
+    speech_output_.stop();
+    chat_speech_.clear();
     // Nobody goes to the zone announced any more.
     models_ahead_.request_stop();
     characters_.drop_prepared();
@@ -1526,6 +1531,12 @@ void ClientApp::update_connection() {
         if (automation_ &&
             automation_->chat_text_filters().hides_game_line(c->text, c->from_code, c->unfiltered, !c->group.empty()))
             continue;
+        if (chat_speech_.enabled && chat_speech_.volume && !showing_box() && screen_ == Screen::InGame &&
+            speech_output_.available()) {
+            if (auto message = incoming_chat_speech(*c, *conn_)) {
+                if (auto spoken = chat_speech_.read(*message, Clock::now())) speak_chat(std::move(*spoken));
+            }
+        }
         if (c->speech.speaker) receive_chat_bubble(*c);
         if (c->group.empty())
             game_view_.chat.add(chat_channel(c->kind), std::move(c->text), c->rgb, c->color, std::move(c->peer),

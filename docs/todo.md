@@ -749,6 +749,8 @@ Fog, weather, sky, EQG surfaces, lighting and spell particles are a look-and-fee
 - [x] **Zone flora for every outdoor classic zone** (flora/default.txt). No plants under the zone's own roofs, ceilings and bridges, nor on water, built surfaces or rock; grown tile by tile round the camera. Checked over the 148 outdoor classic zones with tools/florascan; not yet in a session.
 - [x] **Flora lit in the shaders:** the sun's shadow per pixel; sky, place light and lamps per vertex; bending round spawns standing in it; up to 262,144 plants a frame; climate families of donors. Not yet in a session.
 - [x] **Zone flora's grass is a lawn built in the shaders** (no game asset): a patch per 3.2-unit square, blades at three levels of detail, wind, bending, tapered edges, the donors' kinds scattered over it. Not yet in a session, nor with the classic lighting.
+- [x] **Fireflies and wisps over the grass at night** (docs/graphics.md "Fireflies and wisps"): swarms by the flora rules, drawn in the particle stream, faint lights, an amount slider.
+- [ ] **Fireflies and wisps, open.** Look at them in a session: sizes, brightness and flash times, trails under the temporal upscalers and frame generation, each renderer. The zone viewer draws none.
 - [ ] **Zone flora, open.**
   - A placed object's roof (a tent, a hut that is an object) still has grass under it.
   - Zones the default suits less well may want files of their own.
@@ -846,6 +848,10 @@ Fog, weather, sky, EQG surfaces, lighting and spell particles are a look-and-fee
 - [ ] **macOS: the startup error for a missing Vulkan** names the graphics card makers' drivers (app/startup_error.cpp); on macOS it would be the missing `libMoltenVK.dylib`.
 - [ ] Resumable downloads (HTTP range requests) instead of starting over.
 - [x] **A feed that went back:** a signed manifest older than the newest one the feed showed before (`update/feed-seen.txt`) is reported, not called up to date (tests/updater_test.cpp). A feed frozen on one manifest is not detected, by choice: no re-signing schedule (docs/updater.md "A feed that went back").
+
+### Group and raid pings
+- [x] Built-in Beacon wheel, automatic group and raid audiences, bindings, per-character options and ignore handling.
+- [x] Use OP_HailstonePing for same-zone markers and keep readable chat calls on servers without the Lua relay.
 
 ### Add-ons (docs/addons.md)
 - [x] Per-server add-on UCS controls in Modern and Gamepad. A server extension can suggest a shared default of up to 1,000 sends per rolling minute. Off, fixed limits and the player's override lock take priority.
@@ -1021,7 +1027,8 @@ The lists below name only what is still missing (checked against the registered 
     of the minimum text size in both packs only).
   - [ ] The extended consider chat colours a server may send (user colours 390..396) keep the default con set until
     the chat colours load again after a Colour Vision change.
-  - [ ] Later: text-to-speech for chosen chat channels, behind a `platform/` interface.
+  - [x] Opt-in text-to-speech for chosen tells, raid instructions and chat channels, with sender and phrase
+    filters, saved presets and local voices behind `platform/chat_speech.h` (docs/dev-ui.md "Chat text-to-speech").
 
 - [x] Trace and fix the upstream gamepad all-pack smoke test's cursor-extent assertion with ImGui debug checks enabled (docs/unknowns.md "UI").
 

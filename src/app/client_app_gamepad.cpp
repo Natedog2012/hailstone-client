@@ -116,7 +116,8 @@ void ClientApp::release_pad_game_input() {
     std::vector<game::PadEvent> events;
     gamepad_->bindings().release_all(events);
     for (const auto& e : events)
-        if (e.action.kind == game::PadAction::Kind::Command) pad_events_.push_back({e.action.command, false});
+        if (e.action.kind == game::PadAction::Kind::Command)
+            pad_events_.push_back(game::KeyMap::Event::cancel(e.action.command));
     const game::StickMove none;
     pad_iso_stick_ = glm::vec2(0.0f);
     if (pad_stick_.forward) pad_events_.push_back({static_cast<int>(game::KeyCommand::FORWARD), false});

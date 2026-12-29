@@ -2117,6 +2117,7 @@ void BoxLogin::set_ui_host_hooks() {
     // window's ClientApp::option_value answers them; the machine's the display's, as it last sent them.
     const auto send = [this](const net::box::DisplayRequest& r) { return send_display_request(r); };
     h.find_option = [this](std::string_view o) -> std::optional<int> {
+        if (o.starts_with("speech_")) return std::nullopt;
         if (auto id = game::find_client_option(o))
             return conn_ ? std::optional<int>(conn_->client_options().get(*id)) : std::nullopt;
         if (o == "pet_window_popup") return ui_api_ ? ui_api_->window_setting("PetInfoWindow", "popup") : std::nullopt;

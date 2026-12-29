@@ -168,6 +168,8 @@ void ClientApp::draw_portable(const SceneFrame& input, render::FrameTarget& targ
         update_scene_particles(dt, in_game, pre_game, camera_.position);
         lap.mark("attached particles step", "particles");
         if (zone_particles_) zone_particles_->append(draws, vp, camera_.view(), input.modern, &particle_frame_);
+        update_night_life(in_game && input.modern, input.outdoor, sky_hour, seconds);
+        if (night_life_) night_life_->append(draws, vp, camera_.view(), &particle_frame_);
         if (in_game && switch_particles_)
             switch_particles_->append(draws, vp, camera_.view(), input.modern, &particle_frame_);
         if (input.modern && portable_fire_) {

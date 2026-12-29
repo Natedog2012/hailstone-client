@@ -420,6 +420,7 @@ int ClientApp::run() {
             actions_ui_->update_hotbar_paging(window_.input(), ready ? conn_.get() : nullptr);
         }
         if (automation_) automation_->frame();
+        update_pings();
         if (conn_ && screen_ == Screen::InGame && player_ready_ &&
             (conn_->state() == net::ConnectionState::InZone || conn_->state() == net::ConnectionState::Camping))
             show_zone_client_messages(true);
@@ -707,6 +708,7 @@ int ClientApp::run() {
         // Its own rows: the scripts' and plugins' windows (and theirs inside it, "Script ..." and "Plugin ...").
         lap.mark("market confirmation, loading overlay", "plugins and scripts imgui");
         if (draw_hud && automation_ && ui_.visible()) automation_->imgui(game_view_.dev_windows);
+        if (draw_hud && ui_.visible() && pings_.player) draw_ping_controls();
         lap.mark("plugins and scripts imgui", "client questions, input script");
         if (draw_hud && ui_.visible()) addon_policy_window();
         if (draw_hud && camp_prompt_.open() && conn_ && !ui_host_.client_confirm && !zone_settling()) {
@@ -900,6 +902,7 @@ int ClientApp::run() {
             }
         }
         lap.mark("fire lights", "particles");
+        if (night_life_) night_life_->prepare();
         if (switch_particles_ && in_world && conn_) {
             if (hidden_objects_.empty()) {
                 switch_particles_->reconcile(conn_->doors());

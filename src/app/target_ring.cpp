@@ -104,7 +104,9 @@ void ClientApp::add_target_rings(render::TargetRingBatch& batch, double seconds)
 
 bool ClientApp::collect_target_rings(bool in_game, double seconds) {
     frame_rings_ = {};
-    if (!(in_game && ui_.visible() && (target_rings_shown() || iso_marker_shown() || (iso() && iso_hover_.shown)))) {
+    if (!(in_game && ui_.visible() && (target_rings_shown() || iso_marker_shown() || (iso() && iso_hover_.shown) ||
+                                       pings_.preview || std::ranges::any_of(pings_.state.marks,
+                                           [](const auto& mark) { return mark.until != 0; })))) {
         if (in_game && ui_.visible()) {
             ring_target_ = 0;
             ring_last_seconds_ = seconds;
@@ -114,6 +116,7 @@ bool ClientApp::collect_target_rings(bool in_game, double seconds) {
     add_target_rings(frame_rings_, seconds);
     add_iso_marker(frame_rings_, seconds);
     add_iso_hover(frame_rings_, seconds);
+    add_ping_rings(frame_rings_);
     return !frame_rings_.view().empty();
 }
 

@@ -3401,11 +3401,21 @@ public:
     // is set the chat commands and socials send nothing.
     bool chat_blocked() const { return chat_blocked_; }
     bool chat_server_connected() const;
+    bool is_ignored(const std::string& name) const;
     // A trusted login setting. Changing the cap never grants a fresh minute of sends.
     void set_addon_ucs_settings(AddonUcsSettings settings) { addon_ucs_settings_ = settings; }
     std::string_view ucs_status(std::string_view channel = {}, bool joined_only = false) const;
     std::string_view ucs_send(std::string_view topic, std::string_view payload,
                               std::string_view channel = {}, bool joined_only = false); // empty on success
+    // Hailstone extension. Subscribe only when the current zone offers a ping relay.
+    struct PingMessage {
+        std::string sender, payload;
+    };
+    // Select again after zoning, even for the same team.
+    void set_ping_sharing(bool enabled);
+    std::string_view ping_status() const;
+    std::string_view send_ping(std::string_view payload); // empty on success, never retries a rejected send
+    std::optional<PingMessage> poll_ping();
     // ---- client option commands (net/game_connection_options.cpp; game/option_commands.h) ----
     // /quit and /exit (Cmd_quit @0x4e63a0, Cmd_exit @0x4e64c0): the client closes the connection and quits; the app
     // takes the request once.
@@ -4298,6 +4308,9 @@ private:
     void addon_ucs_list(std::string_view list);
     void handle_chat_server_event(const struct ChatServerEvent& e);
     void reset_social_for_zone();
+    void reset_ping_relay();
+    void offer_ping_relay(bool offered);
+    void handle_ping_relay(const AppPacket& p);
     std::string target_name_or(const std::string& args) const;
     // PvP rule set 4 and PlayerZoneClient::NotOnSameDeity(local player, spawn, no spell): the guild (12244), raid
     // (395) and group (12271) invitations refuse the other deity team.
@@ -4329,7 +4342,6 @@ private:
     std::filesystem::path chat_log_written_;
     bool seconds_log_ = false;
     float distance_to(std::uint32_t spawn_id) const;
-    bool is_ignored(const std::string& name) const;
     void reset_player_for_zone();
     void handle_zone_instance_list(const AppPacket& p);
     void handle_pvp_leaderboard_detail(const AppPacket& p);
@@ -5576,6 +5588,8 @@ private:
     game::GroupState group_;
     game::RecentTeammates recent_teammates_;
     GroupVitals group_vitals_;
+    std::deque<PingMessage> ping_inbox_;
+    bool ping_sharing_ = false, ping_relay_offered_ = false, ping_subscribed_ = false;
     bool group_vitals_offered_ = false;
     bool group_vitals_waiting_ = false;
     std::optional<std::int64_t> group_vitals_requested_ms_, group_vitals_received_ms_;

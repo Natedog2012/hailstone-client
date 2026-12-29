@@ -1184,6 +1184,8 @@ local function graphicsTab()
       "Grass, flowers and ferns on the newer zones' open ground, and Hailstone's grass on classic zones such as East Commonlands (/showgrass).")
     slider("flora_distance", "Flora Distance", 400, 2400, units,
       "How far round the camera shrubs, flowers, ferns and the newer zones' own plants are drawn. Past 400 units they thin out with distance. Further is slower. Hailstone's grass has its own: End Distance under Grass - Far.")
+    slider("night_life", "Fireflies and Wisps", 0, 200, pct,
+      "How many groups of fireflies and will-o-wisps gather over the grass outdoors on clear nights, and how many are in each (modern lighting). The nearest groups light the ground faintly. 0% is none.")
     slider("grass_blade_width", "Blade Width", 25, 300, pct,
       "How wide each blade of Hailstone's grass is, near and far. Wider covers more of the ground.")
     slider("grass_face", "Face Camera", 0, 100, pct,
@@ -1385,6 +1387,7 @@ local function graphicsTab()
     if API.settings.Option("sharpness") ~= nil then setOption("sharpness", 10) end
     setOption("max_camera_distance", 60)
     if API.settings.Option("flora_distance") ~= nil then setOption("flora_distance", 400) end
+    if API.settings.Option("night_life") ~= nil then setOption("night_life", 100) end
     if API.settings.Option("grass_tweaks") ~= nil then setOption("grass_tweaks", 0) end
   end
 end
@@ -1617,8 +1620,10 @@ local function restoreKeyFilter()
   end
 end
 
-local function keyBindings()
-  local choices, selected = API.windows.ComboInfo(WINDOW, KEYS_FILTER)
+local function keyBindings(pings)
+  local list = pings and "PingAssignmentList" or KEYS_LIST
+  local choices, selected
+  if not pings then choices, selected = API.windows.ComboInfo(WINDOW, KEYS_FILTER) end
   local searchableRows
   if search ~= "" then
     -- Search all commands while the result list is shown, then return Controls to the player's filter.
@@ -1647,19 +1652,23 @@ local function keyBindings()
     end
     if ui.GetContentRegionAvail() >= 500 * U then ui.SameLine() end
   end
-  if ui.Button("Default Keys", 0, 0) then API.windows.Button(WINDOW, "OKP_DefaultKeysButton") end
-  local count = API.settings.KeyDiagnosticCount()
-  if count ~= diagnosticCount then
-    diagnosticCount, diagnosticLabel = count, "Diagnostics (" .. count .. ")"
+  if pings then
+    ui.TextWrapped("Select a key and press its replacement. Escape clears it. Red marks a shared key.")
+  else
+    if ui.Button("Default Keys", 0, 0) then API.windows.Button(WINDOW, "OKP_DefaultKeysButton") end
+    local count = API.settings.KeyDiagnosticCount()
+    if count ~= diagnosticCount then
+      diagnosticCount, diagnosticLabel = count, "Diagnostics (" .. count .. ")"
+    end
+    ui.SameLine()
+    if ui.Button(diagnosticLabel, 0, 0) then
+      API.windows.Show("KeyDiagnosticsWindow", true)
+      openedManager = true
+    end
+    tip(diagnosticHelp)
+    ui.TextDisabled("Click a key, then press its replacement. Escape clears it. Red keys are shared.")
   end
-  ui.SameLine()
-  if ui.Button(diagnosticLabel, 0, 0) then
-    API.windows.Show("KeyDiagnosticsWindow", true)
-    openedManager = true
-  end
-  tip(diagnosticHelp)
-  ui.TextDisabled("Click a key, then press its replacement. Escape clears it. Red keys are shared.")
-  local rows = searchableRows and #searchableRows or API.windows.ListInfo(WINDOW, KEYS_LIST)
+  local rows = searchableRows and #searchableRows or API.windows.ListInfo(WINDOW, list)
   if not rows then return end
   local availW, availH = ui.GetContentRegionAvail()
   local keyWidth = math.min(120 * U, availW * 0.25)
@@ -1680,7 +1689,7 @@ local function keyBindings()
         local kc = texts.colors and texts.colors[c]
         if kc then ui.PushStyleColor(ui.Col.Text, kc[1], kc[2], kc[3], 1) end
         if ui.Selectable((t ~= "" and t or "-") .. "##" .. r .. "_" .. c, false) then
-          API.windows.ListClick(WINDOW, KEYS_LIST, r, "left", c - 1)
+          API.windows.ListClick(WINDOW, list, r, "left", c - 1)
         end
         if kc then ui.PopStyleColor() end
         if kc and ui.IsItemHovered() then showTip("This key is bound to another command too.") end
@@ -1696,7 +1705,7 @@ local function keyBindings()
         ui.TableNextRow()
         ui.TableNextColumn()
         local _, rowY = ui.GetCursorScreenPos()
-        local texts = rowY + lineH >= viewY and rowY <= viewY + viewH and API.windows.ListRow(WINDOW, KEYS_LIST, r)
+        local texts = rowY + lineH >= viewY and rowY <= viewY + viewH and API.windows.ListRow(WINDOW, list, r)
         if not texts then
           ui.Dummy(0, lineH)
         else
@@ -1715,6 +1724,22 @@ local function keyBindings()
     end
     ui.EndTable()
   end
+end
+
+local pingAudiences = { "Automatic", "Group", "Raid" }
+local function pingRadius(v) return v .. " px" end
+local function pingSettings()
+  check("ping_enabled", "Enable pings", "Enable built-in Beacon pings for this character.")
+  combo("ping_audience", "Send to", pingAudiences, "Automatic sends to your raid when raided, otherwise your group. Choose Group to prefer your subgroup. Servers without a ping relay receive only the [PING] chat line.")
+  check("ping_mute", "Mute ping sounds", "Keep the visual markers without playing a sound.")
+  check("ping_hide_bar", "Hide quick controls", "The bar only appears in a group or raid. Drag the grip to move it. Shortcuts still work when hidden.")
+  slider("ping_radius", "Wheel radius", 64, 120, pingRadius, "Size of the ping wheel in pixels. The default is 82.")
+end
+
+local function pingsPage()
+  section("Beacon pings", pingSettings)
+  -- Controls already includes these commands in a global search.
+  if search == "" then keyBindings(true) end
 end
 
 local function controlsTab()
@@ -2144,18 +2169,216 @@ local function accessVision()
     for _, cue in ipairs(vision.cues) do check(cue.key, cue.label, cue.tip) end
   end)
 end
+-- Only the choice of editor and the unsaved preset name live here. The client owns the rules, including
+-- each channel's filters, so changing a preset never turns on automatic speech.
+local speechRules = {
+  { "Tells", "speech_tell" }, { "Raid", "speech_raid" }, { "Group", "speech_group" },
+  { "Guild", "speech_guild" }, { "Channels", "speech_custom" }, { "Say", "speech_say" },
+  { "Shout", "speech_shout" }, { "OOC", "speech_ooc" }, { "Auction", "speech_auction" },
+}
+for _, rule in ipairs(speechRules) do
+  rule.names, rule.include, rule.exclude = rule[2] .. "_names", rule[2] .. "_include", rule[2] .. "_exclude"
+end
+local filterRule, speechName, speechError = nil, "", nil
+
+local function saveSpeechPreset()
+  local name = speechName:match("^%s*(.-)%s*$")
+  if name ~= "" and canChange("speech_save") then API.settings.SetSpeechText("speech_save", name) end
+  local index = API.settings.Option("speech_preset") or 0
+  local current = API.settings.OptionChoices("speech_preset")[index + 1]
+  if index >= 5 and current and current:lower() == name:lower() then
+    speechName, speechError = "", nil
+    ui.CloseCurrentPopup()
+  else
+    speechError = "Choose a name other than a built-in preset. You can save up to eight presets."
+  end
+end
+
+local function speechPresets()
+  local presets = API.settings.OptionChoices("speech_preset")
+  combo("speech_preset", "Preset", presets, "Choose reading rules. Custom keeps your last edits.")
+  local index = API.settings.Option("speech_preset") or 0
+  row("Saved presets", "Save your reading rules without changing your voice settings.", function()
+    if ui.Button("Save as...##speech") then
+      speechName, speechError = "", nil
+      ui.OpenPopup("Save speech preset")
+    end
+    if ui.BeginPopup("Save speech preset") then
+      local width = math.min(330 * U, ui.GetIO().width * 0.8)
+      ui.SetNextItemWidth(width)
+      if ui.IsWindowAppearing() then ui.SetKeyboardFocusHere() end
+      local entered
+      speechName, entered = ui.InputTextWithHint("##speech_save", "Preset name", speechName, 33,
+        ui.InputTextFlags.EnterReturnsTrue)
+      ui.PushTextWrapPos(width)
+      ui.TextWrapped(speechError or "Save as replaces a preset with the same name.")
+      ui.PopTextWrapPos()
+      if ui.Button("Save##speech") or entered then saveSpeechPreset() end
+      ui.SameLine()
+      if ui.Button("Cancel##speech") then ui.CloseCurrentPopup() end
+      ui.EndPopup()
+    end
+    if index >= 5 and presets[index + 1] and canChange("speech_delete") then
+      if ui.GetContentRegionAvail() > ui.CalcTextSize("Save as...  Delete...") + 42 * U then ui.SameLine() end
+      if ui.Button("Delete...##speech") then ui.OpenPopup("Delete speech preset") end
+      if ui.BeginPopup("Delete speech preset") then
+        ui.Text("Delete “" .. presets[index + 1] .. "”?")
+        if ui.Button("Delete##speech") then setOption("speech_delete", 1) ui.CloseCurrentPopup() end
+        ui.SameLine()
+        if ui.Button("Cancel##delete-speech") then ui.CloseCurrentPopup() end
+        ui.EndPopup()
+      end
+    end
+  end, "speech_save")
+end
+
+local function speechChannels()
+  -- The sender modes are shared by all nine sources. Read the list only once for this draw.
+  local senders = API.settings.OptionChoices("speech_tell")
+  for _, rule in ipairs(speechRules) do
+    local key = rule[2]
+    local before = API.settings.Option(key)
+    if before ~= nil then
+      combo(key, rule[1], senders, "Choose whose messages to read. Set names and phrases under Channel filters.")
+      local mode = API.settings.Option(key)
+      if mode ~= before and mode ~= 0 then filterRule = rule end
+    end
+  end
+end
+
+local voiceHelp = "Choose a local voice for chat and the test message."
+local testHelp = "Test the voice even when automatic speech is off, or stop all queued speech."
+local speechVoices
+local function speechPlayback()
+  -- Requesting the voice list starts asynchronous discovery. Unrelated Options searches should not start it.
+  if matches("Voice", voiceHelp) or matches("Preview", testHelp) then
+    -- The worker publishes its list once. Until then poll only the index, including for late browser voices.
+    if not speechVoices then speechVoices = API.settings.OptionChoices("speech_voice") end
+    local voice
+    if #speechVoices == 0 then
+      voice = API.settings.Option("speech_voice") or -1
+      if voice >= 0 then speechVoices = API.settings.OptionChoices("speech_voice") end
+    end
+    local available = #speechVoices > 0
+    if available then
+      combo("speech_voice", "Voice", speechVoices, voiceHelp)
+    else
+      if voice ~= -1 then ui.RedrawIn(0.25) end
+      row("Voice", voiceHelp, function()
+        ui.TextWrapped(voice == -1 and "No local voice available" or "Finding local voices...")
+      end)
+    end
+    row("Preview", testHelp, function()
+      ui.BeginDisabled(not available or not canChange("speech_test"))
+      if ui.Button("Test voice") then setOption("speech_test", 1) end
+      ui.EndDisabled()
+      if ui.GetContentRegionAvail() > ui.CalcTextSize("Test voice  Stop") + 36 * U then ui.SameLine() end
+      if ui.Button("Stop##speech") then setOption("speech_stop", 1) end
+    end)
+  end
+  slider("speech_speed", "Speed", 50, 200, pct, "Reading speed relative to the voice's usual pace.")
+  slider("speech_volume", "Volume", 0, 100, pct, "Volume of spoken chat.")
+  check("speech_sender", "Read sender", "Say the sender's name before each message.")
+  check("speech_channel", "Announce channel", "Say the channel before each message.")
+  check("speech_dedupe", "Skip repeats", "Ignore the same message from the same sender for 30 seconds.")
+end
+
+local function speechField(key, label, hint, help)
+  local value = API.settings.SpeechText(key)
+  if type(value) ~= "string" then return end
+  row(label, help, function()
+    local text, changed = ui.InputTextWithHint("##" .. key, hint, value, 161)
+    if changed and value ~= text and canChange(key) then API.settings.SetSpeechText(key, text) end
+  end, key)
+end
+
+local function speechFilters()
+  if not filterRule or (API.settings.Option(filterRule[2]) or 0) == 0 then
+    filterRule = nil
+    for _, rule in ipairs(speechRules) do
+      if (API.settings.Option(rule[2]) or 0) ~= 0 then filterRule = rule break end
+    end
+  end
+  if not filterRule then
+    row("Channel filters", "Choose players and filter phrases.", function()
+      ui.TextWrapped("Choose a sender group for at least one channel first.")
+    end)
+    return
+  end
+  if (API.settings.Option("speech_custom") or 0) ~= 0 then
+    speechField("speech_channels", "Joined channels", "Healers, General", "Use joined channel names, separated by commas. Blank reads none.")
+  end
+  row("Edit filters for", "Each enabled channel can have its own players and phrases.", function()
+    if ui.BeginCombo("##speech_filter", filterRule[1]) then
+      for _, rule in ipairs(speechRules) do
+        if (API.settings.Option(rule[2]) or 0) ~= 0 and ui.Selectable(rule[1], rule == filterRule) then
+          filterRule = rule
+        end
+      end
+      ui.EndCombo()
+    end
+  end)
+  if API.settings.Option(filterRule[2]) == 4 then
+    speechField(filterRule.names, "Named players", "Lyra, Bram", "Separate player names with commas. Blank reads none.")
+  end
+  speechField(filterRule.include, "Must contain any", "cure, heal, move out", "Require any of these comma-separated phrases. Leave blank for all messages.")
+  speechField(filterRule.exclude, "Skip if it contains", "afk, selling", "Skip messages containing any of these comma-separated phrases.")
+end
+
+local function speechSwitch()
+  check("speech_enabled", "Read chat aloud", "Enable automatic text-to-speech (TTS) for incoming chat. Off by default.")
+  speechPresets()
+end
+local function accessSpeech()
+  if search ~= "" then
+    section("Chat text-to-speech", function()
+      speechSwitch()
+      speechChannels()
+      speechPlayback()
+      speechFilters()
+    end)
+    return
+  end
+  section("Chat text-to-speech", speechSwitch)
+  local width, savedWidth = ui.GetContentRegionAvail(), labelWidth
+  local channelLabel = ui.CalcTextSize("Channels") + 6 * U
+  local rulesWidth = channelLabel + ui.CalcTextSize("Raid leader or main assist") + 60 * U
+  if width >= rulesWidth + math.max(228 * U, ui.CalcTextSize("Announce channel") + 96 * U)
+      and ui.BeginTable("##speech-columns", 2, ui.TableFlags.SizingFixedFit) then
+    ui.TableSetupColumn("Rules", ui.TableColumnFlags.WidthFixed, rulesWidth)
+    ui.TableSetupColumn("Speech", ui.TableColumnFlags.WidthStretch, 0)
+    ui.TableNextRow()
+    ui.TableNextColumn()
+    labelWidth = channelLabel
+    section("Reading rules", speechChannels)
+    ui.TableNextColumn()
+    labelWidth = math.min(120 * U, (width - rulesWidth) * 0.46)
+    section("Voice & playback", speechPlayback)
+    ui.EndTable()
+    labelWidth = savedWidth
+  else
+    section("Voice & playback", speechPlayback)
+    section("Reading rules", speechChannels)
+  end
+  section("Channel filters", speechFilters)
+end
 local accessViews = {
   { "General", "Accessibility", accessGeneral },
   { "Color Vision", "ColourVision", accessVision },
+  { "Chat text-to-speech", "ChatSpeech", accessSpeech },
 }
 local function accessibilityPage()
+  -- A headless box has no speech service. It must not inherit the display's selected speech tab.
+  local count = API.settings.Option("speech_enabled") ~= nil and #accessViews or #accessViews - 1
+  if accessView > count then accessView = 1 end
   if search ~= "" then
-    for _, view in ipairs(accessViews) do view[3]() end
+    for i = 1, count do accessViews[i][3]() end
     return
   end
   local width = ui.GetContentRegionAvail()
   local used = 0
-  for i, view in ipairs(accessViews) do
+  for i = 1, count do
+    local view = accessViews[i]
     local w = ui.CalcTextSize(view[1]) + 30 * U
     if used > 0 and used + w < width then ui.SameLine() else used = 0 end
     local active, a = i == accessView, C.accent
@@ -2188,6 +2411,8 @@ local PAGES = {
   { "Gameplay", "General", function() drawSections(generalTab, CHARACTER_SECTIONS) end, group = "In Game",
     help = "Character, combat, loot and interactions" },
   { "Chat & Social", "Chat", chatPage, help = "Message filters, colors, privacy and mail" },
+  { "Pings", "Pings", pingsPage,
+    help = "Point at a player, NPC or the ground. Tap the wheel key for Alert, or hold it, flick and release. The default key is G." },
   { "Files & Cache", "Advanced", function() gameFiles() advancedTab() end, group = "System",
     help = "Game files and shared asset memory" },
   { "Addons", "Plugins", addonsPage, help = "Settings and sections supplied by active add-ons" },
@@ -2249,6 +2474,7 @@ local function pages()
   local want = API.windows.TabPage(WINDOW, "OPTW_OptionsSubwindows")
   if want and want >= 0 then API.windows.SetTabPage(WINDOW, "OPTW_OptionsSubwindows", -1) end
   if want == 4 then navigate(PAGE_BY_SECTION.Chat) chatView = 1 end
+  if want == 100 then navigate(PAGE_BY_SECTION.Pings) end
   local io = ui.GetIO()
   if io.ctrl and ui.IsWindowFocused(3) and ui.IsKeyPressed(ui.Key.K) then ui.SetKeyboardFocusHere() end
   ui.SetNextItemWidth(-1)

@@ -1871,6 +1871,26 @@ using std::floor;
 #include "../shaders/lawn_shape.glsl"
 } // namespace lawn_shape_test
 
+TEST_CASE("lawn: the shader stands the blades lawn_blades does, each count read by itself") {
+    using render::LawnDensity;
+    for (const LawnDensity density : {LawnDensity(1.0f), LawnDensity(1.15f, 0.85f), LawnDensity(0.25f, 3.0f), LawnDensity(3.0f, 0.0f)}) {
+        const auto count = [&](std::size_t k) { return static_cast<float>(render::lawn_lod_blades(k, density)); };
+        const auto standing = [&](float d) {
+            return lawn_shape_test::lawn_standing(d, render::kLawnFull, render::kLawnNear, render::kLawnMid, count(0), count(1), count(2));
+        };
+        // Whole, to the last blade, all round the player.
+        for (const float d : {0.0f, 6.0f, 39.0f, render::kLawnFull}) CHECK(standing(d) == count(0));
+        for (float d = 0.0f; d < 400.0f; d += 1.0f)
+            CHECK(standing(d) == doctest::Approx(render::lawn_blades(d, density)));
+    }
+    // The three counts loaded as one vec3 left a bare circle round the player with AMD's Windows Vulkan driver.
+    std::ifstream in(HAILSTONE_SOURCE_DIR "/shaders/lawn.vert", std::ios::binary);
+    const std::string code{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+    CHECK(code.find("lawn_standing(off, pc.curve.x, pc.curve.y, pc.curve.z, pc.counts.x, pc.counts.y, pc.counts.z)") !=
+          std::string::npos);
+    CHECK(code.find("lawn_blades(off, pc.counts.xyz)") == std::string::npos);
+}
+
 TEST_CASE("lawn: the shader widens far blades as lawn_blade_width does") {
     using render::LawnDensity;
     for (const LawnDensity density : {LawnDensity(1.0f), LawnDensity(1.99f, 0.25f), LawnDensity(0.25f, 3.0f), LawnDensity(3.0f, 0.0f)})

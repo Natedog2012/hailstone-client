@@ -19,6 +19,7 @@ local API = hs.UI
 local T = dofile("lib/theme.lua")
 local pad = dofile("lib/pad.lua")
 local W = dofile("lib/window.lua")
+local K = dofile("lib/keyboard.lua")
 local interfaceStatus = dofile("lib/interface_status.lua")
 local V = dofile("lib/sound_volumes.lua")
 local vitals = dofile("lib/vitals.lua")
@@ -130,7 +131,11 @@ local function optionRow(label, name, choices, values)
       option = name }
   elseif type(choices) == "table" and type(choices[1]) ~= "number" then -- names (a range starts with a number)
     local idx = 1
-    for i = 1, #choices do if (values and values[i] or (i - 1)) == v then idx = i end end
+    if values then
+      for i = 1, #choices do if (values[i] or (i - 1)) == v then idx = i end end
+    elseif v >= 0 and v < #choices then
+      idx = v + 1
+    end
     return { label, choices[idx] or tostring(v), function(dir)
       local n = (idx - 1 + dir) % #choices + 1
       API.settings.SetOption(name, values and values[n] or (n - 1))
@@ -674,7 +679,7 @@ end
 -- command. A on one waits for the keyboard's next key for it, X for its alternate key (Escape clears it); a key bound
 -- to another command too shows red. The rows' texts are read for the rows in view only, as they are drawn.
 local KEYS_LIST, KEYS_FILTER = "OKP_KeyboardAssignmentList", "OKP_KeyboardFilterCombobox"
-local keyRows = { count = nil, filter = nil }
+local keyRows, pingKeys = {}, {}
 local diagnosticsRow = { "", "Press A", key = "keys-diagnostics",
   press = function()
     API.windows.Show("KeyDiagnosticsWindow", true)
@@ -682,13 +687,44 @@ local diagnosticsRow = { "", "Press A", key = "keys-diagnostics",
   end }
 
 local function fillKeyRow(r)
-  local texts = API.windows.ListRow(OW, KEYS_LIST, r.keyRow)
+  local texts = API.windows.ListRow(OW, r.keyList, r.keyRow)
   if not texts then return end
   local primary = (texts[2] and texts[2] ~= "") and texts[2] or "-"
   local alternate = (texts[3] and texts[3] ~= "") and texts[3] or "-"
   r[1], r[2] = texts[1] or "", primary .. "   /   " .. alternate
   local c = texts.colors and (texts.colors[2] or texts.colors[3])
   r.valueColor = c and { c[1], c[2], c[3], 1 } or C.text
+end
+
+-- Only a filter or row-count change invalidates the commands. Read the current bindings for visible rows.
+local function appendKeys(rows, list, cache, count, filter)
+  if cache.count ~= count or cache.filter ~= filter then
+    for r = 0, math.max(count, cache.count or 0) - 1 do
+      cache[r + 1] = r < count and { "", "", keyList = list, keyRow = r, key = "key:" .. r,
+        press = function() API.windows.ListClick(OW, list, r, "left", 1) end } or nil
+    end
+    cache.count, cache.filter = count, filter
+  end
+  for i = 1, count do rows[#rows + 1] = cache[i] end
+end
+
+local pingSettings = {
+  { "Enable Beacon pings", "ping_enabled", "bool" },
+  { "Send to", "ping_audience", { "Automatic", "Group", "Raid" } },
+  { "Mute ping sounds", "ping_mute", "bool" },
+  { "Hide quick controls", "ping_hide_bar", "bool" },
+  { "Wheel radius", "ping_radius", { 64, 120, 1, " px" } },
+}
+local pingHelp = { note = "Tap G for Alert or hold, flick and release. Automatic uses your raid first, then your group. Without a zone relay only the [PING] chat line goes out." }
+local function pingRows()
+  local rows = {}
+  for _, entry in ipairs(pingSettings) do
+    local r = optionRow(entry[1], entry[2], entry[3])
+    if r then rows[#rows + 1] = r end
+  end
+  rows[#rows + 1] = pingHelp
+  appendKeys(rows, "PingAssignmentList", pingKeys, API.windows.ListInfo(OW, "PingAssignmentList") or 0)
+  return rows
 end
 
 local function controlRows()
@@ -719,18 +755,103 @@ local function controlRows()
       diagnosticsRow.count, diagnosticsRow[1] = issues, "Diagnostics (" .. issues .. ")"
     end
     rows[#rows + 1] = diagnosticsRow
-    -- the command rows, made again only when the filter or the number of rows changes (a rebind changes keys alone)
-    if keyRows.count ~= count or keyRows.filter ~= selected then
-      for r = 0, math.max(count, keyRows.count or 0) - 1 do
-        keyRows[r + 1] = r < count and { "", "", keyRow = r, key = "key:" .. r,
-          press = function() API.windows.ListClick(OW, KEYS_LIST, r, "left", 1) end } or nil
-      end
-      keyRows.count, keyRows.filter = count, selected
-    end
-    for i = 1, count do rows[#rows + 1] = keyRows[i] end
+    appendKeys(rows, KEYS_LIST, keyRows, count, selected)
   end
   if #rows == 0 then rows[1] = { "This client has no control options", "" } end
   return rows
+end
+
+-- Keep the switch on Interface. Expand the rest on demand, so the nine channels do not push the
+-- existing interface controls out of reach for players who do not use speech.
+local speech = { keyboard = K.new() }
+local speechRules = {
+  { "Tells", "speech_tell" }, { "Raid", "speech_raid" }, { "Group", "speech_group" },
+  { "Guild", "speech_guild" }, { "Channels", "speech_custom" }, { "Say", "speech_say" },
+  { "Shout", "speech_shout" }, { "OOC", "speech_ooc" }, { "Auction", "speech_auction" },
+}
+local function speechEdit(rows, label, key)
+  local saving = key == "speech_save"
+  local text = saving and "" or API.settings.SpeechText(key)
+  if type(text) ~= "string" then return end
+  rows[#rows + 1] = { label, text ~= "" and text or (saving and "Name preset" or "Edit"), option = key, valueColor = C.accent,
+    press = function()
+      speech.edit = key
+      local prompt = saving and "Save as replaces a preset with the same name." or label .. " (separate with commas)"
+      K.open(speech.keyboard, prompt, text, saving and 32 or 160)
+    end }
+end
+local function speechRows(rows)
+  local enabled = optionRow("Chat text-to-speech", "speech_enabled", "bool")
+  if not enabled then return end
+  rows[#rows + 1] = enabled
+  rows[#rows + 1] = { "Speech settings", speech.expanded and "Collapse" or "Expand", key = "speech-settings", valueColor = C.accent,
+    press = function() speech.expanded = not speech.expanded end }
+  if not speech.expanded then return end
+  local presets = API.settings.OptionChoices("speech_preset")
+  if presets and #presets > 0 then
+    rows[#rows + 1] = optionRow("Reading preset", "speech_preset", presets)
+    speechEdit(rows, "Save rules as", "speech_save")
+    if speech.error then rows[#rows + 1] = { note = speech.error } end
+    local index = API.settings.Option("speech_preset") or 0
+    if index >= 5 and presets[index + 1] then
+      rows[#rows + 1] = { "Delete preset", presets[index + 1], option = "speech_delete", press = function()
+        speech.confirm = { "Delete “" .. presets[index + 1] .. "”?", function()
+          if API.settings.Option("speech_preset") == index then API.settings.SetOption("speech_delete", 1) end
+        end }
+      end }
+    end
+  end
+  -- The first request starts discovery. Only the index changes once the worker publishes its list.
+  if not speech.voices then speech.voices = API.settings.OptionChoices("speech_voice") end
+  local voice
+  if #speech.voices == 0 then
+    voice = API.settings.Option("speech_voice") or -1
+    if voice >= 0 then speech.voices = API.settings.OptionChoices("speech_voice") end
+  end
+  if #speech.voices > 0 then
+    rows[#rows + 1] = optionRow("Voice", "speech_voice", speech.voices)
+    rows[#rows + 1] = { "Test voice", "Play", option = "speech_test", valueColor = C.accent,
+      press = function() API.settings.SetOption("speech_test", 1) end }
+  else
+    if voice ~= -1 then ui.RedrawIn(0.25) end
+    rows[#rows + 1] = { "Voice", voice == -1 and "No local voice available" or "Finding local voices..." }
+  end
+  rows[#rows + 1] = { "Stop speech", "Stop", option = "speech_stop", valueColor = C.accent,
+    press = function() API.settings.SetOption("speech_stop", 1) end }
+  rows[#rows + 1] = rangeRow("Speech speed", "speech_speed", 50, 200, 5, pctText)
+  rows[#rows + 1] = rangeRow("Speech volume", "speech_volume", 0, 100, 5, pctText)
+  rows[#rows + 1] = optionRow("Read sender", "speech_sender", "bool")
+  rows[#rows + 1] = optionRow("Announce channel", "speech_channel", "bool")
+  rows[#rows + 1] = optionRow("Skip repeats for 30 seconds", "speech_dedupe", "bool")
+  local senders = API.settings.OptionChoices("speech_tell")
+  if not senders or #senders == 0 then return end
+  for _, rule in ipairs(speechRules) do
+    local label, key = rule[1], rule[2]
+    local mode = API.settings.Option(key)
+    if mode ~= nil then
+      rows[#rows + 1] = optionRow("Read " .. label, key, senders)
+      if mode ~= 0 then
+        if key == "speech_custom" then speechEdit(rows, "Joined channel names", "speech_channels") end
+        if mode == 4 then speechEdit(rows, label .. " players", key .. "_names") end
+        speechEdit(rows, label .. " must contain any", key .. "_include")
+        speechEdit(rows, label .. " skip phrases", key .. "_exclude")
+      end
+    end
+  end
+end
+
+local function applySpeechText()
+  local text = speech.keyboard.text
+  if speech.edit == "speech_save" then text = text:match("^%s*(.-)%s*$") end
+  API.settings.SetSpeechText(speech.edit, text)
+  if speech.edit == "speech_save" then
+    local index = API.settings.Option("speech_preset") or 0
+    local current = API.settings.OptionChoices("speech_preset")[index + 1]
+    speech.error = nil
+    if index < 5 or not current or current:lower() ~= text:lower() then
+      speech.error = "Choose a name other than a built-in preset. You can save up to eight presets."
+    end
+  end
 end
 
 local PAGES = {
@@ -831,6 +952,7 @@ local PAGES = {
         optionRow("Screen effects", "screen_effects", { 0, 100, 10, " %" }))
       for i = 1, list.n do if list[i] then rows[#rows + 1] = list[i] end end
     end
+    speechRows(rows)
     -- The map pack: the map's maps directory (MVW_MapsDirCombobox, "Main" "MapSkin" in the character's UI ini).
     local packs, pack = API.windows.ComboInfo("MapViewWnd", "MVW_MapsDirCombobox")
     if packs and #packs > 0 then
@@ -1078,6 +1200,7 @@ local PAGES = {
       tweaksRow("Grass preset (Apply)", "grass_tweaks", true),
       optionRow("Radial flora", "grass", "bool"),
       optionRow("Flora distance", "flora_distance", { 400, 2400, 100, " units" }),
+      optionRow("Fireflies and wisps", "night_life", { 0, 200, 10, " %" }),
       optionRow("Blade width", "grass_blade_width", { 25, 300, 5, " %" }),
       optionRow("Face camera", "grass_face", { 0, 100, 10, " %" }),
       optionRow("Moss grass height", "grass_moss_height", { 25, 100, 5, " %" }),
@@ -1317,6 +1440,7 @@ local PAGES = {
   -- Add-on options keep their usual A and left/right actions.
   { "Addons", addonRows },
   { "Controls", controlRows },
+  { "Pings", pingRows },
   { "Models (restart)", function()
     local rows = {}
     local models = { "Old Models", "New Models" }
@@ -1368,21 +1492,34 @@ local function pageTabs(x0, y0, x1)
 end
 
 ui.window("Options", function()
+  if W.shown(OW, true) and API.windows.TabPage(OW, "OPTW_OptionsSubwindows") == 100 then
+    API.windows.SetTabPage(OW, "OPTW_OptionsSubwindows", -1)
+    for i, p in ipairs(PAGES) do if p[1] == "Pings" then showPage(i) break end end
+  end
   if not W.shown(OW, true) then
     picking = nil
+    speech.confirm = nil
+    K.cancel(speech.keyboard)
     return
   end
-  local hints = picking and { { "a", "Choose" }, { "b", "Back" } }
+  local hints = speech.keyboard.open and K.HINTS
+      or speech.confirm and { { "a", "Select" }, { "b", "Cancel" } }
+      or picking and { { "a", "Choose" }, { "b", "Back" } }
       or page == 2 and { { "a", "Choose action" }, { "lb", "Page" }, { "rb", "Page" }, { "b", "Close" } }
       or PAGES[page][1] == "Sounds" and { { "left", "Less" }, { "right", "More" }, { "a", "Test / reset" }, { "lb", "Page" }, { "rb", "Page" }, { "b", "Close" } }
       or (PAGES[page][1] == "Colors" or PAGES[page][1] == "Chat Colors") and { { "a", "Select" }, { "lb", "Page" }, { "rb", "Page" }, { "b", "Close" } }
       or PAGES[page][1] == "Controls" and { { "a", "Change key" }, { "x", "Alternate key" }, { "lb", "Page" }, { "rb", "Page" }, { "b", "Close" } }
+      or PAGES[page][1] == "Pings" and { { "a", "Change" }, { "x", "Alternate key" }, { "lb", "Page" }, { "rb", "Page" }, { "b", "Close" } }
       or { { "left", "Less" }, { "right", "More" }, { "a", "Change" }, { "lb", "Page" }, { "rb", "Page" }, { "b", "Close" } }
   local back = false
   if W.begin("Options", { w = 1300, h = 940, title = picking and ("Button " .. inputLabel(picking)) or "Options", hints = hints }) then
     local x0, y0, x1, y1, cw = W.area()
     local wx, wy = ui.GetWindowPos()
-    if picking then
+    if speech.keyboard.open then
+      if K.draw(speech.keyboard, pad, x0, y0, cw) == "ok" then applySpeechText() end
+    elseif speech.confirm then
+      W.confirm(speech)
+    elseif picking then
       lists.pick = lists.pick or { offset = 0 }
       local visible = math.max(1, math.floor((y1 - y0 + T.px(10)) / T.px(66)))
       local current = pad.binding(picking)
@@ -1497,13 +1634,14 @@ ui.window("Options", function()
         return r.key or (r.option and "setting:" .. r.option)
       end)
       if focusedRow then lists[page].last = focusedRow end
-      -- X on a command of the Controls page: the keyboard's next key becomes its alternate key
+      -- X on a command: the keyboard's next key becomes its alternate key
       if focusedRow and rows[focusedRow].keyRow and W.pressed("x") then
-        API.windows.ListClick(OW, KEYS_LIST, rows[focusedRow].keyRow, "left", 2)
+        API.windows.ListClick(OW, rows[focusedRow].keyList, rows[focusedRow].keyRow, "left", 2)
       end
     end
   end
-  local closed = W.finish()
+  local closed = W.back(W.finish(), speech, speech.keyboard)
+  if speech.wasModal then lists[page].want = lists[page].last end
   if picking and (back or closed) then
     picking = nil
     lists[page].want = lists[page].last -- back on the button's row
