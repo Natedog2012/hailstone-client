@@ -785,9 +785,10 @@ entries join More through `hs.PluginMenu` (docs/plugins.md "Plugin windows").
 ### Options page
 
 On **Camera**, **Camera obstruction fading** lets you see through models blocking your view.
-Your equipment and character up close fade by default. Mounts stay solid. You can also enable fading for group
-and raid members and friendly pets and mercenaries. Left and right adjust **Minimum opacity** in steps of
-five percentage points. The character keeps the same choices in [Modern](dev-ui.md#the-options-window).
+**Fade your equipment** starts off. Your character and gear still fade together by default when the camera
+gets very close. Mounts stay solid. You can also enable fading for group and raid members and friendly pets
+and mercenaries. Left and right adjust **Minimum opacity** in steps of five percentage points.
+The character keeps the same choices in [Modern](dev-ui.md#the-options-window).
 
 On **Display**, [Streamer Mode](graphics.md#streamer-mode-vulkan-only) opens a separate Vulkan output for
 window capture. Choose whether to show your vitals and set the stream frame limit and resolution here.

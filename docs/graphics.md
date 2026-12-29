@@ -5922,9 +5922,9 @@ Seen in the zone viewer, not in a live session. Open: leaves thin out in the sma
 ## Camera obstruction fading
 
 In Modern, open Options > Graphics & Display > Camera Obstruction Fading. In Gamepad, open Options > Camera.
-These are Hailstone presentation settings. In third person the view fades the player's own body when the
-camera gets too close, and separate pieces of equipment when they get between the camera
-and the player's head or upper body. A sword, shield or separately attached helmet can fade on its own.
+In third person, your character and gear fade together by default when the camera gets too close.
+Turn on **Your Equipment** to let a sword, shield or separately attached helmet fade on its own
+when it gets between the camera and your head or upper body.
 Armour built into the character mesh stays with the body. First person already hides the view actor.
 It checks a short distance ahead for opted-in allies and companions. Isometric, character previews and
 remote views keep their own visibility rules.
@@ -5932,7 +5932,7 @@ remote views keep their own visibility rules.
 | Setting in hailstone.ini | Default | What it changes |
 |---|---|---|
 | `camera.fade_enabled` | on | Enable camera obstruction fading |
-| `camera.fade_equipment` | on | Separate primary, secondary and head attachments, including their effects |
+| `camera.fade_equipment` | off | Separate primary, secondary and head attachments, including their effects |
 | `camera.fade_self` | on | Your body and what it wears when the camera is close |
 | `camera.fade_allies` | off | Players on your group or raid roster |
 | `camera.fade_pets` | off | Your pets, group or raid members' pets and identified allied mercenaries |

@@ -118,7 +118,7 @@ TEST_CASE("Settings files: camera fading defaults, bounds and per-character opti
     REQUIRE(config.attach_character(first));
     auto fade = app::load_camera_fade_settings(config);
     CHECK(fade.enabled);
-    CHECK(fade.equipment);
+    CHECK_FALSE(fade.equipment);
     CHECK(fade.self);
     CHECK_FALSE(fade.allies);
     CHECK_FALSE(fade.pets);
@@ -142,11 +142,12 @@ TEST_CASE("Settings files: camera fading defaults, bounds and per-character opti
     REQUIRE(reloaded.load(shared));
     REQUIRE(reloaded.attach_character(tmp.path() / "second" / "hailstone.ini"));
     CHECK(app::load_camera_fade_settings(reloaded).enabled);
+    CHECK_FALSE(app::load_camera_fade_settings(reloaded).equipment);
     CHECK(app::load_camera_fade_settings(reloaded).minimum == 15);
     REQUIRE(reloaded.attach_character(first));
     const auto saved = app::load_camera_fade_settings(reloaded);
     CHECK_FALSE(saved.enabled);
-    CHECK_FALSE(saved.equipment);
+    CHECK(saved.equipment);
     CHECK_FALSE(saved.self);
     CHECK(saved.allies);
     CHECK(saved.pets);

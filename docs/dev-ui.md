@@ -1274,7 +1274,8 @@ are marked **last seen**. The list refreshes only when inventory or bank data ch
 is up. No Lua window or inventory poll runs during ordinary play.
 
 Choose **Graphics & Display → Camera Obstruction Fading** in Modern or **Camera** in Gamepad to change which
-models fade when they block your view. Your equipment and your character up close can fade by default.
+models fade when they block your view. **Your Equipment** starts off. **Your Character** stays on by default
+and fades your character and gear together when the camera gets very close.
 Mounts stay solid. The switches for group and raid members and for friendly pets and mercenaries start off.
 In first person, only those two switches affect which models can fade. The isometric camera keeps its
 own controls. **Minimum Opacity** sets how visible a fully faded model remains (5–80%, initially 15%). Switching
