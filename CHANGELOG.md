@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Modern Options groups the Interface controls under one heading, including in search results.
 - Modern chat windows resume their idle countdown when typing or selecting text ends, even when the HUD reuses the last drawing. Chat Window Manager shows whether messages in background tabs can reveal the window.
 - Modern's **Options → Interface → Idle fading** sets shared defaults for managed windows. Override them for all hotbars or individual elements in **UI Managers**. Hover, content changes, combat (including melee auto attack and ranged autofire), a target or a pet can bring a window back. Timers and counters can keep ticking without waking it.
 - Turn on **Fade numbered bars together** in Hotbar Manager → Global settings → All hotbars to reveal the linked bars together when you hover or change one. Individual bars can still opt out.

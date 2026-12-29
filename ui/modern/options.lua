@@ -401,31 +401,6 @@ local function generalTab()
     check("offline_mode_confirm", "Confirm Offline Mode",
       "Toggle whether you want to receive a confirmation window before entering Offline Mode.")
   end)
-  section("Interface", function()
-    check("context_menus", "Allow Context Menus", "Right-clicking a window opens its menu.")
-    check("player_menu", "Player Right-Click Menu",
-      "Hailstone: right-clicking another player opens a menu (Send Tell, Invite to Group, Invite to Raid, Trade, Inspect) instead of inspecting them. Needs context menus allowed.")
-    check("right_click_consider", "Right-Click to Consider",
-      "Right-click an NPC to consider it, as the original client always does. Hailstone: turn it off to make the right click do nothing. NPCs with their own right-click interaction, such as merchants, keep that action.")
-    check("right_click_corpse_consider", "Right-Click Corpse Consider",
-      "Right-click a corpse you cannot loot, such as one out of range, to consider it and see its decay timer, as the original client always does. Hailstone: turn it off to make that right click do nothing.")
-    -- menus.lua's menus.scale (this pack's look: the size its context menus draw at; Ctrl+wheel over a menu too)
-    row("Menu Size", "The size of right-click menus and their text. Ctrl+mouse wheel over a menu changes it too.", function()
-      local v = math.floor((tonumber(ui.GetSetting("menus.scale")) or 1.25) * 100 + 0.5)
-      local nv, changed = ui.SliderInt("##menus.scale", v, 75, 200, v .. " %")
-      if changed then ui.SetSetting("menus.scale", string.format("%.2f", nv / 100)) end
-    end)
-    -- inventory.lua's inventory.slot_size (default 36 px; 32..64 px)
-    row("Inventory Slot Size", "The default size of worn and carried slots in the Inventory window (32 to 64 px). Resizing the window still scales the paper doll slots up to 64 px.", function()
-      local v = math.floor((tonumber(ui.GetSetting("inventory.slot_size")) or 36) + 0.5)
-      if v < 32 then v = 32 elseif v > 64 then v = 64 end
-      local nv, changed = ui.SliderInt("##inventory.slot_size", v, 32, 64, v .. " px")
-      if changed then ui.SetSetting("inventory.slot_size", tostring(nv)) end
-    end)
-    check("pet_window_popup", "Pet Window Auto-Popup", "The pet window opens when you get a pet.")
-    check("target_click_help", "Target Click Shows Help",
-      "Show help text when you left click on a target object or player.")
-  end)
   section("Movement and Clicking", function()
     check("allow_auto_duck", "Allow Auto-duck",
       "Toggle whether you will let the game make you duck to fit into small spaces.")
@@ -838,6 +813,29 @@ local function displayTab()
       "Hailstone: hot buttons of the Actions window's skills show their timers, Melee Attack lights while auto attack is on, Sit while sitting.")
     check("offer_layout_copy", "Offer Layouts to New Characters",
       "Hailstone: a character's first time in the world opens Copy Layout, to start from another character's windows, hot buttons and settings.")
+    check("context_menus", "Allow Context Menus", "Right-clicking a window opens its menu.")
+    check("player_menu", "Player Right-Click Menu",
+      "Hailstone: right-clicking another player opens a menu (Send Tell, Invite to Group, Invite to Raid, Trade, Inspect) instead of inspecting them. Needs context menus allowed.")
+    check("right_click_consider", "Right-Click to Consider",
+      "Right-click an NPC to consider it, as the original client always does. Hailstone: turn it off to make the right click do nothing. NPCs with their own right-click interaction, such as merchants, keep that action.")
+    check("right_click_corpse_consider", "Right-Click Corpse Consider",
+      "Right-click a corpse you cannot loot, such as one out of range, to consider it and see its decay timer, as the original client always does. Hailstone: turn it off to make that right click do nothing.")
+    -- menus.lua's menus.scale (this pack's look: the size its context menus draw at; Ctrl+wheel over a menu too)
+    row("Menu Size", "The size of right-click menus and their text. Ctrl+mouse wheel over a menu changes it too.", function()
+      local v = math.floor((tonumber(ui.GetSetting("menus.scale")) or 1.25) * 100 + 0.5)
+      local nv, changed = ui.SliderInt("##menus.scale", v, 75, 200, v .. " %")
+      if changed then ui.SetSetting("menus.scale", string.format("%.2f", nv / 100)) end
+    end)
+    -- inventory.lua's inventory.slot_size (default 36 px; 32..64 px)
+    row("Inventory Slot Size", "The default size of worn and carried slots in the Inventory window (32 to 64 px). Resizing the window still scales the paper doll slots up to 64 px.", function()
+      local v = math.floor((tonumber(ui.GetSetting("inventory.slot_size")) or 36) + 0.5)
+      if v < 32 then v = 32 elseif v > 64 then v = 64 end
+      local nv, changed = ui.SliderInt("##inventory.slot_size", v, 32, 64, v .. " px")
+      if changed then ui.SetSetting("inventory.slot_size", tostring(nv)) end
+    end)
+    check("pet_window_popup", "Pet Window Auto-Popup", "The pet window opens when you get a pet.")
+    check("target_click_help", "Target Click Shows Help",
+      "Show help text when you left click on a target object or player.")
   end)
   section("Offscreen Group Indicators", indicatorOptions)
   -- Hailstone's accessibility options (game/accessibility.h; docs/dev-ui.md "Accessibility"), the player's own
@@ -2229,7 +2227,6 @@ local CHARACTER_SECTIONS = { Character = true, Combat = true, Items = true, Purc
 local SOCIAL_SECTIONS = { Social = true, Mail = true }
 local CAMERA_SECTIONS = { View = true, ["Isometric Camera"] = true }
 local ACCESS_SECTIONS = { Accessibility = true }
-local GENERAL_INTERFACE = { Interface = true }
 
 local function graphicsPage()
   rememberGraphicsStart()
@@ -2285,7 +2282,6 @@ local function interfacePage()
   drawLink(overlayLink)
   drawLink(mapLink)
   drawSections(displayTab, HUD_SECTIONS)
-  drawSections(generalTab, GENERAL_INTERFACE)
   if search ~= "" or ui.CollapsingHeader("Nameplate, spell and map conveniences") then qolTab() end
 end
 

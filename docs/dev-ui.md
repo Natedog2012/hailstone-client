@@ -833,7 +833,8 @@ A window's transparency is its own Opacity (right-click menu) times Options' Win
 
 With Fades ticked (`hud.fades.<window>`, off by default; the original's per-window Fades), it fades as CXWnd::OnProcessFrame does: to the Fade-to Transparency (`GlobalFadeToAlpha`) once the mouse has been away for the Fade Delay (`GlobalFadeDelay`), back while the mouse is over it, each over the Fade Duration (`GlobalFadeDuration`).
 
-In Modern, turn on **Fade while idle** under **Options → Interface → Idle fading** to set defaults for
+In Modern, **Options → Interface** groups layout, menu size, inventory slot size and right-click behavior
+under one **Interface** heading. Turn on **Fade while idle** under **Idle fading** to set defaults for
 this character. The feature starts off. By default each element has its own timer.
 A new buff reveals its tray. Changing a hotbar page reveals only that bar.
 

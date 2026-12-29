@@ -1978,8 +1978,24 @@ TEST_CASE("UI packs (modern): Interface edits group indicators and search finds 
         local input = ui.InputTextWithHint
         ui.InputTextWithHint = function(label, ...)
             local v, changed = input(label, ...)
-            if label == "##optionssearch" and query then return query, true end
+            if label == "##optionssearch" then
+                interfaceHeadings, interfaceTables, labels = 0, 0, {}
+                if query then return query, true end
+            end
             return v, changed
+        end
+        local heading, beginTable, wrapped = ui.SeparatorText, ui.BeginTable, ui.TextWrapped
+        ui.SeparatorText = function(label, ...)
+            if label == "Interface" then interfaceHeadings = interfaceHeadings + 1 end
+            return heading(label, ...)
+        end
+        ui.BeginTable = function(id, ...)
+            if id == "##Interface" then interfaceTables = interfaceTables + 1 end
+            return beginTable(id, ...)
+        end
+        ui.TextWrapped = function(label, ...)
+            if labels then labels[label] = true end
+            return wrapped(label, ...)
         end
         for _, key in ipairs({"Button", "Checkbox", "SliderInt", "BeginCombo", "Selectable"}) do
             local draw = ui[key]
@@ -2000,6 +2016,11 @@ TEST_CASE("UI packs (modern): Interface edits group indicators and search finds 
     ImGui::SetWindowPos("Options##hailstone", {410, 40});
     ImGui::SetWindowSize("Options##hailstone", {780, 1350});
     s.frames(3);
+    // Layout and interaction settings share one heading and one ImGui table.
+    REQUIRE(luaL_dostring(L, R"lua(
+        assert(interfaceHeadings == 1 and interfaceTables == 1)
+        assert(labels["Settings Profiles"] and labels["Menu Size"] and labels["Inventory Slot Size"])
+    )lua") == LUA_OK);
     auto click = [&](const char* label) {
         INFO(label);
         lua_getglobal(L, "points");
@@ -2063,6 +2084,12 @@ TEST_CASE("UI packs (modern): Interface edits group indicators and search finds 
     CHECK(settings.at("group_indicator_fade_span") == 1000);
     CHECK(settings.at("group_indicator_fade_min") == 100);
     CHECK(settings.at("group_indicators") == 0);
+    REQUIRE(luaL_dostring(L, "query = 'interface'") == LUA_OK);
+    s.frames(3);
+    REQUIRE(luaL_dostring(L, R"lua(
+        assert(interfaceHeadings == 1 and interfaceTables == 1)
+        assert(labels["Settings Profiles"] and labels["Menu Size"])
+    )lua") == LUA_OK);
     CHECK(ImGui::FindWindowByName("UI errors") == nullptr);
 }
 
