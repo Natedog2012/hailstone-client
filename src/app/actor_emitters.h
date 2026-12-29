@@ -38,6 +38,7 @@
 #include "game/particles.h"
 #include "game/spawn_heights.h"
 #include "render/portable_particles.h"
+#include "render/camera_fade.h"
 
 namespace hailstone { class GameDir; }
 namespace hailstone::render {
@@ -81,6 +82,7 @@ public:
         float emitter_radius = -1.0f;
         std::uint64_t incarnation = 0; // a different spawn can reuse both an id and a shared dressed mesh
         bool hands_only = false; // the hidden local body in first person
+        render::CameraFade fade{};
     };
     // A bone's world matrix on an actor as drawn (false: not drawn).
     using BoneWorld = std::function<bool(std::uint32_t id, int bone, glm::mat4& world)>;
@@ -202,6 +204,7 @@ private:
         std::unordered_map<const assets::ObjectAnimation*, CloudPose> cloud_poses;
         bool restart_edd = false; // ActorParticleDensity off or on: the separate WLD list keeps running
         float alpha = 1.0f;
+        render::CameraFade fade{};
         float emitter_radius = -1.0f;
         bool held = false; // Actor::in_view false this frame
         // The other animation-started entries, by entry: the time into their animation last frame (negative: not

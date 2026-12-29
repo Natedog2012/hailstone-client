@@ -1517,6 +1517,11 @@ void ClientApp::update_scene_particles(float dt, bool in_game, bool pre_game, co
             return !classic_reach || glm::dot(center - eye, ahead) - radius <= 500.0f;
         };
         collect_effect_actors(world, *actors, in_view, actor_emitter_list_, actor_glow_list_);
+        const auto fade = camera_fade_state_.view();
+        if (fade.state) {
+            for (auto& actor : actor_emitter_list_) actor.fade = fade.get(actor.id);
+            for (auto& actor : actor_glow_list_) actor.fade = fade.get(actor.id);
+        }
 
         const WorldObjects* objects = in_game ? world_objects_.get() : nullptr;
         if (objects) {

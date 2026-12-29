@@ -763,6 +763,7 @@ void ClientApp::unload_zone(bool gpu_reload) {
     vehicle_models_.clear();
     npc_bodies_.clear();
     head_look_near_.clear();
+    camera_fade_state_.clear();
     if (nav_) nav_->zone_unloaded();
     cancel_iso_clicks(); // the old zone's spawn, door or point must not be clicked in the next one
     collision_.reset();

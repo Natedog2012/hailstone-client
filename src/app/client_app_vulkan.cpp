@@ -103,6 +103,7 @@ void ClientApp::record_scene(const SceneFrame& input, render::FrameInfo& target,
                     actor_renderer_->set_camera_view(camera_.view());
                     update_head_look(in_game && !pre_game, dt);
                     actor_renderer_->set_head_look(head_look_targets(in_game && !pre_game));
+                    actor_renderer_->set_camera_fade(update_camera_fade(in_game && !pre_game, dt));
                     std::optional<render::ActorRenderer::SpawnPreview> housing_preview;
                     if (!pre_game && conn_ && conn_->placement().active()) {
                         const auto& placement = conn_->placement();

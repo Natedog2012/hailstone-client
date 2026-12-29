@@ -127,7 +127,7 @@ std::optional<game::EmitterAttachment> ActorEmitters::attach(std::uint32_t id, s
     game::EmitterAttachment at;
     at.position = glm::vec3(m[3]);
     at.axes = glm::mat3(m);
-    at.alpha = it->second.alpha;
+    at.alpha = it->second.alpha * it->second.fade.effect(me.head, me.held_item, me.secondary);
     at.particle_scale = me.cloud ? 1.0f : heights_.pes_factor(me.model_code);
     return at;
 }
@@ -403,6 +403,7 @@ void ActorEmitters::update(float dt, std::span<const Actor> actors, const BoneWo
         lives_[ai] = &live;
         live.seen = true;
         live.alpha = a.alpha;
+        live.fade = a.fade;
         live.held = !a.in_view;
         live.mesh = a.mesh; // (the same mesh, or one at the same address: the attachments below read this one)
         const bool changed = live.incarnation != a.incarnation || live.mesh_serial != a.mesh->serial.value();

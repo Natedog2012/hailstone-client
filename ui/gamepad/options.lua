@@ -9,7 +9,7 @@
 --   Colors        the character's class colors: A opens the picker or resets the defaults
 --   Chat Filters  what the chat shows of each kind of message (the stock window's FilterList)
 --   Chat Colors   the chat's user colours: A opens the picker on one, or resets the defaults
---   Camera        the isometric camera's (the iso_* options, docs/isometric.md)
+--   Camera        obstruction fading and the isometric camera (docs/isometric.md)
 --   Advanced      this computer's: the shared asset cache, the asset folder (read only; the login screen picks another)
 --   Addons        settings from active add-ons, grouped by owner and their chosen section
 --   Controls      the mouse's settings, then the key bindings: A waits for the keyboard's next key for a command, X
@@ -1358,9 +1358,14 @@ local PAGES = {
     return rows
   end },
   { "Camera", function()
-    -- Hailstone's isometric camera (docs/isometric.md): the iso_* options.
     local rows = {}
     local list = table.pack(
+      optionRow("Camera obstruction fading", "camera_fade_enabled", "bool"),
+      optionRow("Fade your equipment", "camera_fade_equipment", "bool"),
+      optionRow("Fade your character up close", "camera_fade_self", "bool"),
+      optionRow("Fade group and raid members", "camera_fade_allies", "bool"),
+      optionRow("Fade friendly pets and mercenaries", "camera_fade_pets", "bool"),
+      optionRow("Minimum opacity", "camera_fade_minimum", { 5, 80, 5, " %" }),
       optionRow("Isometric camera", "iso_camera", "bool"),
       optionRow("Click to move in every camera", "click_move", "bool"),
       optionRow("Pitch", "iso_pitch", { 20, 89, 1, "°" }),
@@ -1374,7 +1379,13 @@ local PAGES = {
       optionRow("Highlight under cursor", "iso_hover", "bool")
     )
     -- table.pack counts the nil rows (options this client lacks) too, so none past them is dropped.
-    for i = 1, list.n do if list[i] then rows[#rows + 1] = list[i] end end
+    for i = 1, list.n do
+      local r = list[i]
+      if r then
+        r.ext = r.option:find("camera_fade_", 1, true) == 1
+        rows[#rows + 1] = r
+      end
+    end
     return rows
   end },
   { "Audio", function()

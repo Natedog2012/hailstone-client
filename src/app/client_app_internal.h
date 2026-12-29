@@ -172,6 +172,7 @@
 #include "render/ambient_probe.h"
 #include "render/atmosphere.h"
 #include "render/camera.h"
+#include "render/camera_fade.h"
 #include "render/cover_map.h"
 #include "render/fire_renderer.h"
 #include "render/flora_renderer.h"
@@ -3643,6 +3644,10 @@ private:
     Clock::time_point last_mouse_look_{}; // the last mouse look's time (the chase camera's height rate)
     // The Options window's Max Camera Zoom sets it (10..150, saved); the NMS patch's /fov too (not saved).
     float max_camera_distance_ = kMaxCameraDistance;
+    render::CameraFadeSettings camera_fade_settings_;
+    render::CameraFadeState camera_fade_state_;
+    glm::vec3 camera_focus_eye_{};
+    render::CameraFadeView update_camera_fade(bool in_game, float dt);
     render::FlyCamera camera_;
     std::optional<game::WorldState> pre_game_world_; // the model player's world (one spawn, kModelPlayerId)
     bool pre_game_loaded_ = false;                   // the select scene is the loaded zone

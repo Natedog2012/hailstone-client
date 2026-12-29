@@ -99,6 +99,22 @@ TEST_CASE("Settings profiles: defaults fill a sparse capture without inventing a
     CHECK_FALSE(files.at("chat.ini").has_value());
 }
 
+TEST_CASE("Settings profiles: camera fading defaults and choices belong to Graphics") {
+    ProfileFiles files{{"hailstone.ini", "camera.fade_allies=1\ncamera.fade_minimum=30\n"}};
+    add_profile_defaults(files);
+    const auto fields = capture_profile_fields(files, "modern");
+    CHECK(has(fields, {G::Graphics, "", "camera.fade_enabled", "1"}));
+    CHECK(has(fields, {G::Graphics, "", "camera.fade_equipment", "1"}));
+    CHECK(has(fields, {G::Graphics, "", "camera.fade_self", "1"}));
+    CHECK(has(fields, {G::Graphics, "", "camera.fade_allies", "1"}));
+    CHECK(has(fields, {G::Graphics, "", "camera.fade_pets", "0"}));
+    CHECK(has(fields, {G::Graphics, "", "camera.fade_minimum", "30"}));
+    CHECK_FALSE(valid_profile_field({G::Graphics, "", "camera.fade_enabled", "2"}, true));
+    CHECK_FALSE(valid_profile_field({G::Graphics, "", "camera.fade_minimum", "4"}, true));
+    CHECK_FALSE(valid_profile_field({G::Graphics, "", "camera.fade_minimum", "81"}, true));
+    CHECK_FALSE(valid_profile_field({G::Graphics, "", "camera.fade_unknown", "1"}, true));
+}
+
 TEST_CASE("Settings profiles: automatic rules only allow audio and low-risk display settings") {
     const Fields review{
         {G::Graphics, "", "display.render_scale", "100"}, {G::Graphics, "", "display.max_fps", "60"},

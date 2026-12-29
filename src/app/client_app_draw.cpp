@@ -2,6 +2,7 @@
 
 #include "app/nameplate_module.h"
 #include "app/client_app_internal.h"
+#include "app/camera_obstruction.h"
 #include "ui/scene_services.h"
 #include "app/nameplate_layer.h"
 #include "app/nameplate_canvas_context.h"
@@ -93,6 +94,20 @@ void ClientApp::update_market_hidden(bool in_game) {
     const auto see_invisible = viewer_see_invisible_rank();
     for (const auto& [id, s] : conn_->world().spawns)
         if (conn_->spawn_invisible(s, see_invisible)) market_hidden_.insert(id);
+}
+
+render::CameraFadeView ClientApp::update_camera_fade(bool in_game, float dt) {
+    const auto* actors = drawn_actors();
+    if (!in_game || !conn_ || !actors || iso() || ui_host_.customization_zoom >= 0 ||
+        !camera_fade_settings_.enabled) {
+        camera_fade_state_.clear();
+        return {};
+    }
+    const auto& duel = conn_->duel_state();
+    CameraSight sight{camera_.position, camera_focus_eye_, camera_.forward(),
+                      camera_type_ == game::kCameraFirstPerson, &conn_->group(), &conn_->raid(),
+                      duel.active ? duel.challenged : 0u, conn_->pvp_rules() != 0};
+    return camera_obstruction(camera_fade_state_, camera_fade_settings_, conn_->world(), *actors, sight, dt);
 }
 
 void ClientApp::update_head_look(bool in_game, float dt) {

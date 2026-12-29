@@ -395,6 +395,8 @@ void main() {
     }
     // An M2 add with alpha (blend 4): the additive pass adds whole, so its alpha scales it here.
     if ((surface.slots.z & 512u) != 0u) color *= out_alpha;
+    // Other additive parts (a weapon's rim) add RGB directly. Fade them along with their model.
+    else if (kAdditive) color *= 1.0 - float(uint(pc.material.w) >> 2u) / 255.0;
 #ifdef HAILSTONE_DISPLAY_CLASSIC
     // The Direct3D 12 module's classic scene holds display values (lighting.glsl classic_output).
     if (lighting.params.x <= 0.5) color = classic_output(color);

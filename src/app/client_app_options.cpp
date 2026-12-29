@@ -6,6 +6,7 @@
 #include "ui/text_floor.h"
 #include <algorithm>
 #include <limits>
+#include "app/camera_fade_options.h"
 #include "app/connection_settings.h"
 #include "app/fast_camp_option.h"
 #include "app/qol_policy.h"
@@ -722,6 +723,7 @@ std::optional<int> ClientApp::option_value(std::string_view o) const {
     if (auto d = display_option(o)) return d;
     if (auto v = video_option(o)) return v;
     if (auto i = iso_option(o)) return i;
+    if (auto value = camera_fade_option(camera_fade_settings_, o)) return value;
     // Hailstone: the shared asset cache (app/shared_memory_options.h), hailstone.ini's, and what this run started with.
     if (auto v = app::shared_memory_option(config_, o)) return v;
     if (o == "shared_memory_now") return shared_cache_started_mib_ > 0 ? 1 : 0;
@@ -973,6 +975,10 @@ void ClientApp::set_option_value(std::string_view o, int v) {
         return;
     }
     if (set_display_option(o, v) || set_video_option(o, v) || set_iso_option(o, v)) return;
+    if (set_camera_fade_option(camera_fade_settings_, config_, o, v)) {
+        save_config_soon();
+        return;
+    }
     if (app::set_shared_memory_option(config_, o, v)) { // at the next start
         save_config_soon();
         return;
@@ -1483,6 +1489,7 @@ void ClientApp::apply_settings() {
         std::clamp(config_.get_int("display.max_camera_distance", static_cast<int>(kMaxCameraDistance)),
                    kMinCameraZoomSetting, kMaxCameraZoomSetting));
     camera_distance_ = std::min(camera_distance_, max_camera_distance_);
+    camera_fade_settings_ = load_camera_fade_settings(config_);
     load_iso_settings(); // the isometric camera's (game/iso_camera.h; /camera, Options)
     mouse_sensitivity_ = std::clamp(config_.get_int("mouse.sensitivity", 10), 0, 20);
     {

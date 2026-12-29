@@ -5916,6 +5916,35 @@ the 30 that have trees). A tree comes out the same on every build (its seed is i
 
 Seen in the zone viewer, not in a live session. Open: leaves thin out in the smaller mips of a cut-out.
 
+## Camera obstruction fading
+
+In Modern, open Options > Graphics & Display > Camera Obstruction Fading. In Gamepad, open Options > Camera.
+These are Hailstone presentation settings. In third person the view fades the player's own body when the
+camera gets too close, and separate pieces of equipment when they get between the camera
+and the player's head or upper body. A sword, shield or separately attached helmet can fade on its own.
+Armour built into the character mesh stays with the body. First person already hides the view actor.
+It checks a short distance ahead for opted-in allies and companions. Isometric, character previews and
+remote views keep their own visibility rules.
+
+| Setting in hailstone.ini | Default | What it changes |
+|---|---|---|
+| `camera.fade_enabled` | on | Enable camera obstruction fading |
+| `camera.fade_equipment` | on | Separate primary, secondary and head attachments, including their effects |
+| `camera.fade_self` | on | Your body and what it wears when the camera is close |
+| `camera.fade_allies` | off | Players on your group or raid roster |
+| `camera.fade_pets` | off | Your pets, group or raid members' pets and identified allied mercenaries |
+| `camera.fade_minimum` | 15 | Minimum opacity in percent (5 to 80). Your body keeps 5 points more, allies and pets 10 more. |
+
+Mounts and the current target stay solid. Unidentified NPCs, duel opponents and PvP players stay solid too. The two
+optional ally settings do nothing under PvP server rules or while you are flagged for PvP. A faded ally
+can still take a click. The camera never changes targeting, line of sight, spell visibility or collision.
+
+`app::camera_obstruction` uses the final camera after collision and the last drawn poses. It clips narrow
+segments against oriented body bounds and the rest boxes of attachments in the moving bones' frames.
+The bounds approximate a silhouette, so gaps between limbs and an item's own animation can differ from
+the test. No mesh is skinned for camera rays. Fading takes 0.15 seconds and returning takes 0.30 seconds.
+The renderer applies the opacity to the main view, leaving the seat pose, shadow and reflection intact.
+
 ## The isometric camera's cut
 
 In the isometric camera (`docs/isometric.md`), `zone.frag`, `object.frag` and `flora.frag` drop the pixels of what
