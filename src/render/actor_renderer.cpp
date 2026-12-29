@@ -2264,19 +2264,22 @@ void ActorRenderer::create_pipelines(const std::filesystem::path& shader_dir) {
     // its alpha the coverage and writes it as gl_SampleMask (shaders/actor.frag). Not fixed-function
     // alpha-to-coverage, which with discard lost zone geometry on Radeon RX 9070 XT (zone_renderer.cpp).
     const VkBool32 coverage = vk_.scene_samples() != VK_SAMPLE_COUNT_1_BIT ? VK_TRUE : VK_FALSE;
-    // constant_id 2: the additive pass (actor.frag kAdditive); 4: Character Lamp Light, Fast (kLampSum).
+    // constant_id 2: the additive pass (actor.frag kAdditive); 4: Character Lamp Light, Fast (kLampSum);
+    // 7: kLampFirst, the lamp's reach test before the carried lamp's evenness (the scene's renderer only).
     // 5: an opaque actor covering a ring painted by the ground clears its reactive mark.
     // 6: kScenePass (shaders/ao_share.glsl), 0 opaque, 1 blended, 2 additive.
+    // 5 stays the last entry: without the scene's motion it is left out by kSpecCount - 1.
     const bool motion = scene_ && vk_.scene_motion();
     const bool tile_motion = motion && vk_.caps().tile_memory;
-    constexpr std::uint32_t kSpecCount = 7;
+    constexpr std::uint32_t kSpecCount = 8;
     const VkSpecializationMapEntry spec_entries[kSpecCount] = {
         {0, 0, sizeof(VkBool32)}, {2, sizeof(VkBool32), sizeof(VkBool32)},
         {3, 2 * sizeof(VkBool32), sizeof(VkBool32)}, {1, 3 * sizeof(VkBool32), sizeof(VkBool32)},
         {4, 4 * sizeof(VkBool32), sizeof(VkBool32)}, {6, 5 * sizeof(VkBool32), sizeof(std::int32_t)},
-        {5, 6 * sizeof(VkBool32), sizeof(VkBool32)}};
+        {7, 6 * sizeof(VkBool32), sizeof(VkBool32)}, {5, 7 * sizeof(VkBool32), sizeof(VkBool32)}};
     VkBool32 spec_values[kSpecCount] = {VK_FALSE, VK_FALSE, scene_ ? VK_FALSE : VK_TRUE,
-                                        static_cast<VkBool32>(vk_.scene_samples()), VK_FALSE, 0, VK_FALSE};
+                                        static_cast<VkBool32>(vk_.scene_samples()), VK_FALSE, 0,
+                                        scene_ ? VK_TRUE : VK_FALSE, VK_FALSE};
     VkSpecializationInfo spec{tile_motion ? kSpecCount : kSpecCount - 1, spec_entries, sizeof(spec_values), spec_values};
     stages[1].pSpecializationInfo = &spec;
 
@@ -2289,7 +2292,7 @@ void ActorRenderer::create_pipelines(const std::filesystem::path& shader_dir) {
         spec_values[0] = pass == 0 ? (scene_ ? coverage : VK_TRUE) : VK_FALSE;
         spec_values[1] = pass == 2 ? VK_TRUE : VK_FALSE;
         spec_values[5] = static_cast<VkBool32>(pass);
-        spec_values[6] = tile_motion && pass == 0 ? VK_TRUE : VK_FALSE;
+        spec_values[7] = tile_motion && pass == 0 ? VK_TRUE : VK_FALSE;
         ms.alphaToCoverageEnable = VK_FALSE;
         VkPipelineDepthStencilStateCreateInfo dss{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
         dss.depthTestEnable = VK_TRUE;

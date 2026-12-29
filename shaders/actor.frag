@@ -34,6 +34,8 @@ layout(constant_id = 3) const bool kPreview = false;
 // Character Lamp Light, Fast (render/actor_lamps.h, the scene's Fast pipelines): the zone's lamps from the draw's
 // record (actor_lamps.glsl) instead of every lamp at every pixel (local_lamps).
 layout(constant_id = 4) const bool kLampSum = false;
+// Scene light reach: a lamp out of reach is skipped before the carried lamp's evenness.
+layout(constant_id = 7) const bool kLampFirst = false;
 
 layout(set = 1, binding = 0) uniform sampler2DArrayShadow shadow_map; // render/vk_context.h shadow_set
 #ifndef HAILSTONE_OPENGL
@@ -274,9 +276,11 @@ void main() {
         vec3 carried_sum = vec3(0.0), carried_top = vec3(0.0);
         // With the zone's grid bound, this frame's linear colours are there too (add_prepared_scene_light).
         FOR_SCENE_LIGHTS(grid, v_world, count) {
+            vec3 lamp_delta = lighting.lights[i].position_radius.xyz - v_world;
+            bool reaches = !kLampFirst || dot(lamp_delta, lamp_delta) < scene_light_reach(lighting, i);
             // A carried light (the first lighting.carried.x) right at the character lights it evenly, lighting.carried.w
             // of the way (carried_even.glsl).
-            float even = float(i) + 0.5 < lighting.carried.x
+            float even = float(i) + 0.5 < lighting.carried.x && reaches
                 ? lighting.carried.w * carried_light_evenness(distance(lighting.lights[i].position_radius.xyz, v_world))
                 : 0.0;
             if (grid)
