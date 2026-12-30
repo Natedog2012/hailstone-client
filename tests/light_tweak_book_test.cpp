@@ -1,5 +1,5 @@
 // The player's own light tweaks (app/light_tweak_book.h): kept by name in hailstone.ini, listed after Hailstone's
-// presets, and found by name for /hssetting_lighttweak_set.
+// presets, and found by name for /hssetting light_tweak.
 #include <doctest/doctest.h>
 
 #include <string>
@@ -149,14 +149,4 @@ TEST_CASE("light tweak book: every character has them, and two clients that add 
     LightTweakBook book;
     book.load(read);
     CHECK(book.names() == Names{"Default", "True Dark", "From one", "From two", "Custom"});
-}
-
-TEST_CASE("/hssetting_lighttweak_set: the name with or without quotes") {
-    CHECK(light_tweak_argument("\"dark mode\"") == "dark mode");
-    CHECK(light_tweak_argument("  \" dark mode \"  ") == "dark mode");
-    CHECK(light_tweak_argument("dark mode") == "dark mode");
-    CHECK(light_tweak_argument("\"dark mode") == "dark mode");
-    CHECK(light_tweak_argument("").empty());
-    CHECK(light_tweak_argument("\"\"").empty());
-    CHECK(light_tweak_argument("\"dark\" mode").empty()); // more after it
 }

@@ -21,10 +21,6 @@ inline constexpr std::size_t kMaxOwnLightTweaks = 50, kMaxLightTweakName = 32;
 // Why `name` (spaces around it aside) cannot name a tweak of the player's; empty when it can.
 std::string light_tweak_name_error(std::string_view name);
 
-// The name /hssetting_lighttweak_set's words give: what is between quotes, else the whole line, without the spaces
-// around it. Empty for none, or for more after the closing quote.
-std::string light_tweak_argument(std::string_view args);
-
 class LightTweakBook {
 public:
     // The player's own from hailstone.ini. The one chosen stays chosen.

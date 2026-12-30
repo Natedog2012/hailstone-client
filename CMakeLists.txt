@@ -659,6 +659,7 @@ add_library(hailstone_engine STATIC
   src/app/box_launcher.cpp
   src/app/box_view.cpp
   src/app/hsbox_command.cpp
+  src/app/hs_settings.cpp
   src/app/light_tweak_book.cpp
   src/app/box_app.cpp
   src/app/box_streamer.cpp
@@ -1975,6 +1976,7 @@ if(HAILSTONE_BUILD_TESTS)
     tests/box_view_test.cpp
     tests/actor_packs_test.cpp
     tests/hsbox_command_test.cpp
+    tests/hs_settings_test.cpp
     tests/light_tweak_book_test.cpp
     tests/box_sets_test.cpp
     tests/mq_import_test.cpp

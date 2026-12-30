@@ -918,7 +918,7 @@ end
 function ownTweaks.row(choices)
   local own = API.settings.Option("light_tweaks_own")
   if own == nil then return end
-  row("Your Light Tweaks", "Add keeps the light sliders below as they are now, under a name you choose, and puts it in the list above for all your characters. Remove takes the chosen one of yours away. /hssetting_lighttweak_set \"name\" sets one from chat or a hot button.", function()
+  row("Your Light Tweaks", "Add keeps the light sliders below as they are now, under a name you choose, and puts it in the list above for all your characters. Remove takes the chosen one of yours away. /hssetting light_tweak \"name\" sets one from chat or a hot button.", function()
     if ui.Button("Add...##light-tweak") then
       ownTweaks.name, ownTweaks.error = "", nil
       ui.OpenPopup("Add light tweak")

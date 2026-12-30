@@ -257,7 +257,7 @@ These are not in the original client.
 | `/camera [iso \| first \| behind \| toggle]` | Switch to the isometric camera or back (docs/isometric.md); `/camera` alone shows the settings, `/camera pitch\|fov\|distance\|reveal <value>` and `/camera wasd camera\|classic` change them. |
 | `/luasocial [1..120 \| new]` | The Lua social editor. |
 | `/lighting [modern \| smooth \| classic]` | Switch the lighting (docs/graphics.md); without a mode, between modern and classic. |
-| `/hssetting_lighttweak_set "<name>"` | Set the light sliders to a light tweak: Hailstone's (`Default`, `True Dark`) or one you added under Options > Graphics & Display > Lighting > Lighting - Tweaks. Case does not matter, and the quotes can be left out. With no name, or one there is not, it lists them. |
+| `/hssetting [name] [value]` | Show or set one of Hailstone's settings ([below](#settings-by-command)): `/hssetting light_tweak "true dark"`. With no value it shows the one now and what it takes; alone, it lists the settings. |
 | `/screenshot` | Take a screenshot. |
 | `/perf` | The performance window. |
 | `/servermanagement` | Open the policy editor in the built-in Modern interface when the server enables it and your account meets the GM status threshold. |
@@ -289,6 +289,25 @@ These are not in the original client.
 | `/chattabs rename [title]`, `/chattabs renamewindow [title]` | Change the tab name or the window title. Omit the title to open the rename dialog. |
 | `/chattabs left`, `/chattabs right` | Move the current tab one place in its window. |
 | `/chattabs detach`, `/chattabs move <window ID>`, `/chattabs combine` | Give the current tab its own window, move it to another window, or bring all tabs into the current window. |
+
+### Settings by command
+
+`/hssetting <name> [value]` sets a setting as Options does, at once and saved, from chat, a social, a hot button or a
+script. The names are the ones UI packs use (`hs.Option`); case and underscores do not matter, and hailstone.ini's
+`display.` may stand before them. The values are the words and numbers Options shows, with or without quotes.
+
+| Name | Values |
+|---|---|
+| `light_tweak` | `Default`, `True Dark`, or one you added under Options > Graphics & Display > Lighting > Lighting - Tweaks |
+| `lighting` | `classic`, `smooth`, `modern` (as `/lighting`) |
+| `shadows` | `off`, `low`, `medium`, `high` |
+| `view_distance` | 1 to 6, times the original's distance; steps of 0.25 |
+| `grass_tweaks` | `Default`, `Old` |
+| `render_scale` | 33 to 100 percent; it does nothing while the upscaler is off |
+| `max_camera_distance` | 10 to 250 units |
+
+Only these can be set: a script's line can run the command too, so options the player alone may change stay out. A new
+one is a row of `kHsSettings` (`src/app/hs_settings.cpp`).
 
 ## Add-on and script commands
 

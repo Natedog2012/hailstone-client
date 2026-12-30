@@ -4714,8 +4714,8 @@ The gamepad pack has a row for each. They are listed by name between Hailstone's
   adding a name there already replaces it.
 - They are saved in `hailstone.ini` for every character, a key each: `light_tweaks.<the name's lower case bytes in
   hex>=40 300 700 90 80 0 10 10 | My cave`, the sliders in the table's order. Two clients that each add one keep both.
-- `/hssetting_lighttweak_set "<name>"` sets one, Hailstone's or the player's, in any case. With a name there is not, or
-  none, it lists them.
+- `/hssetting light_tweak "<name>"` sets one, Hailstone's or the player's, in any case. With a name there is not, or
+  none, it lists them ([commands.md](commands.md#settings-by-command)).
 - UI packs: `hs.UI.settings.SaveLightTweak` and `RemoveLightTweak` ([ui-api.md](ui-api.md#light-tweaks)); option
   `light_tweaks_own` is how many of the choices before Custom are the player's.
 

@@ -534,23 +534,12 @@ bool ClientApp::remove_light_tweak(std::string_view name) {
     return true;
 }
 
-void ClientApp::light_tweak_command(std::string_view args) {
+void ClientApp::hssetting_command(std::string_view args) {
     if (!conn_) return;
-    const std::string name = light_tweak_argument(args);
-    const auto entry = light_tweak_book_.find(name);
-    if (entry && choose_light_tweak(*entry)) {
-        conn_->ui_message(std::format("Light tweak: {}.{}", light_tweak_book_.names()[*entry],
-                                      lighting_mode_ == render::LightingMode::Modern
-                                          ? ""
-                                          : " Most of it shows in modern lighting only (/lighting modern)."));
-        return;
-    }
-    conn_->ui_message(name.empty() ? std::string("Usage: /hssetting_lighttweak_set \"<name>\"")
-                                   : std::format("There is no light tweak named \"{}\".", name));
-    std::string all;
-    const auto names = light_tweak_book_.names();
-    for (std::size_t i = 0; i + 1 < names.size(); ++i) all += (i ? ", " : "") + names[i]; // (not Custom)
-    conn_->ui_message("Light tweaks: " + all + ".");
+    const HsSettingHost host{[this](std::string_view option) { return option_value(option); },
+                             [this](std::string_view option, int value) { set_option_value(option, value); },
+                             [this](std::string_view option) { return option_choices(option); }};
+    for (const std::string& line : run_hssetting(args, host)) conn_->ui_message(line);
 }
 
 GrassTweaks ClientApp::grass_tweaks() const {

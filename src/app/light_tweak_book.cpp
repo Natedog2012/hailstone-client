@@ -80,16 +80,6 @@ std::string light_tweak_name_error(std::string_view name) {
     return {};
 }
 
-std::string light_tweak_argument(std::string_view args) {
-    args = trimmed(args);
-    if (args.empty() || args.front() != '"') return std::string(args);
-    args.remove_prefix(1);
-    const std::size_t end = args.find('"');
-    if (end == args.npos) return std::string(trimmed(args)); // (the closing quote left out)
-    if (!trimmed(args.substr(end + 1)).empty()) return {};
-    return std::string(trimmed(args.substr(0, end)));
-}
-
 void LightTweakBook::load(const Config& config) {
     own_.clear();
     for (const auto& [key, line] : config.entries()) {

@@ -121,7 +121,7 @@ inline constexpr std::array<std::string_view, 20> kDisplayCommandHandlers = {
 // (GameConnection::send_command's "Hailstone_camera", "Hailstone_import").
 inline constexpr std::array<std::string_view, 11> kDisplayWords = {
     "/perf", "/screenshot", "/lighting", "/web", "/beep", "/foreground", "/camera", "/import", "/hsbox",
-    "/settingsprofiles", "/hssetting_lighttweak_set"};
+    "/settingsprofiles", "/hssetting"};
 
 // Whether client handler `h` (GameConnection's client_commands) is the display's: ClientApp::client_command runs it
 // there for a box (net::box::DisplayRequest ClientCommand).
