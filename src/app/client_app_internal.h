@@ -373,6 +373,7 @@ public:
           display_(choice_, window_, options.validation, device_options_, start_upscaler_setting(options, config_)),
           ui_(make_ui(options)) {
         core::wipe(options.login_launch.ticket); // opts_ owns the only application copy now
+        assets::wld::WldFile::set_retain_budget(assets::wld::WldFile::kWindowedRetainBudget);
         if (login_startup_.cover) {
             login_cover_.start();
             window_.set_input_blocked(true);
@@ -3538,7 +3539,6 @@ private:
     void set_dressing_behind_loading_screen(bool behind);
     void begin_zone_settle();
     void update_zone_settle();
-    void update_character_file_room();
     // When the character select screen last appeared (the input script's "c<seconds>" clock); unset off it.
     std::optional<Clock::time_point> select_shown_;
     // When the link death's disconnected screen appeared (update_link_death; the input script's "d<seconds>" clock).

@@ -544,12 +544,6 @@ void ClientApp::set_dressing_behind_loading_screen(bool behind) {
     actor_renderer_->set_dress_helpers(behind);
 }
 
-void ClientApp::update_character_file_room() {
-    using assets::wld::WldFile;
-    const auto room = character_file_room(screen_ == Screen::Loading, zone_settling());
-    if (room != WldFile::retain_budget()) WldFile::set_retain_budget(room);
-}
-
 void ClientApp::tell_play_section() {
     if (!core::profile::connected()) return;
     const bool entered = showing_box() || (conn_ && !conn_->character_name().empty());
@@ -671,10 +665,8 @@ void ClientApp::update_zone_settle() {
         log::info("memory EQG sources: {} meshes, {} unique geometry sets {:.2f} MiB",
                   caches.eqg_mesh_files, caches.eqg_geometry_sets, double(caches.eqg_geometry_bytes) / mib);
     }
-    // The loading screen's larger room for decoded character files goes first, then all the load left free goes back
-    // to the system. Here, as it holds the heap's locks for some milliseconds: nobody sees them behind the loading
-    // screen.
-    update_character_file_room();
+    // All the load left free goes back to the system. Here, as it holds the heap's locks for some milliseconds:
+    // nobody sees them behind the loading screen.
     return_load_memory();
     loading_since_.reset();
     // The zone-in clocks (the input script's, the test drivers') start as the world shows.

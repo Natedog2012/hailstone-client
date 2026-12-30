@@ -2,6 +2,7 @@
 
 ## Unreleased
 - Zoning with an animation pack takes less time on **Dressing characters**. Hailstone keeps a pack's animations in memory after you leave a zone instead of reading them again for the next one, reads each file on several processor threads, and skips a donor race's animations when the race's own file has them. The kept animations stay in memory until you change or reload the pack.
+- Crowded zones take less time on **Dressing characters**: Hailstone keeps up to 500 MiB of unpacked character files in memory, up from 128 MiB (160 MiB behind the loading screen), so it seldom unpacks the same file twice. Headless boxes keep to 128 MiB.
 - In Chat Window Manager → Filters, select a window and enable **Ignore background tabs** to keep background messages from revealing the window or extending its visible time. Unread indicators still work. By default, messages in any tab reveal the window.
 - Standard names and all custom nameplate layouts, including Classic, can fade while idle. Set **Nameplate Manager → Standard Names → Idle fading** and choose **Apply draft**. Custom nameplates can stay disabled.
 - Modern's F11 Network Bar and minimap follow **Options → Interface → Idle fading**. Right-click the bar or Alt+right-click the minimap to change its settings. The minimap's lines and markers fade with the frame, and moving brings it back while **Show on change** is on.
