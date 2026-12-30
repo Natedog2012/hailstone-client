@@ -1132,6 +1132,59 @@ local function graphicsPreset()
   ui.Spacing()
 end
 
+-- The player's own light tweaks (hs.SaveLightTweak): Add keeps the sliders as they are under a name, Remove takes the
+-- one chosen away. `choices`: the Light Tweaks dropdown's, the player's own just before Custom at the end.
+local ownTweaks = { name = "", error = nil }
+function ownTweaks.save()
+  local ok, reason = API.settings.SaveLightTweak(ownTweaks.name)
+  ownTweaks.error = not ok and reason or nil
+  if ok then ui.CloseCurrentPopup() end
+end
+function ownTweaks.row(choices)
+  local own = API.settings.Option("light_tweaks_own")
+  if own == nil then return end
+  row("Your Light Tweaks", "Add keeps the light sliders below as they are now, under a name you choose, and puts it in the list above for all your characters. Remove takes the chosen one of yours away. /hssetting_lighttweak_set \"name\" sets one from chat or a hot button.", function()
+    if ui.Button("Add...##light-tweak") then
+      ownTweaks.name, ownTweaks.error = "", nil
+      ui.OpenPopup("Add light tweak")
+    end
+    if ui.BeginPopup("Add light tweak") then
+      local width = math.min(330 * U, ui.GetIO().width * 0.8)
+      ui.SetNextItemWidth(width)
+      if ui.IsWindowAppearing() then ui.SetKeyboardFocusHere() end
+      local entered
+      ownTweaks.name, entered = ui.InputTextWithHint("##light_tweak_name", "Name", ownTweaks.name, 33,
+        ui.InputTextFlags.EnterReturnsTrue)
+      ui.PushTextWrapPos(width)
+      ui.TextWrapped(ownTweaks.error or "Keeps the light sliders as they are now. One of yours with the same name is replaced.")
+      ui.PopTextWrapPos()
+      if ui.Button("Add##light-tweak-ok") or entered then ownTweaks.save() end
+      ui.SameLine()
+      if ui.Button("Cancel##light-tweak") then ui.CloseCurrentPopup() end
+      ui.EndPopup()
+    end
+    local at, custom = (API.settings.Option("light_tweaks") or 0) + 1, #choices
+    if at < custom and at >= custom - own then
+      ui.SameLine()
+      if ui.Button("Remove...##light-tweak") then
+        ownTweaks.removing = choices[at]
+        ui.OpenPopup("Remove light tweak")
+      end
+    end
+    if ui.BeginPopup("Remove light tweak") then
+      ui.Text("Remove “" .. (ownTweaks.removing or "") .. "”?")
+      ui.TextDisabled("The sliders stay as they are.")
+      if ui.Button("Remove##light-tweak-ok") then
+        API.settings.RemoveLightTweak(ownTweaks.removing)
+        ui.CloseCurrentPopup()
+      end
+      ui.SameLine()
+      if ui.Button("Cancel##remove-light-tweak") then ui.CloseCurrentPopup() end
+      ui.EndPopup()
+    end
+  end, "light_tweaks")
+end
+
 -- The lighting mode and what goes for the whole picture; the shadows; the sliders the Light Tweaks preset sets
 -- (app/light_tweaks.h); then what lights characters alone.
 local function lightingPanel()
@@ -1170,7 +1223,8 @@ local function lightingPanel()
       local tweaks = API.settings.OptionChoices("light_tweaks")
       if tweaks ~= nil and #tweaks > 0 then
         combo("light_tweaks", "Light Tweaks", tweaks,
-          "Sets the light sliders below together (modern lighting). Default puts them back to normal; the others are tuned looks. Moving a slider makes it Custom.")
+          "Sets the light sliders below together (modern lighting). Default puts them back to normal; the others are tuned looks and the ones you added. Moving a slider makes it Custom.")
+        ownTweaks.row(tweaks)
       end
       slider("ambient_light", "Ambient Light", 0, 100, pct,
         "The soft fill light that keeps nights and dungeons readable, and the glow of the haze in the dark (modern lighting). 100% is normal; at 0% only the sun, the moon, torches, lamps and spells light the world, so a moonless night or an unlit corridor is dark.")

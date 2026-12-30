@@ -167,6 +167,10 @@ struct UiHost {
     std::function<std::optional<std::string_view>(std::string_view)> speech_text;
     std::function<void(std::string_view, std::string_view)> set_speech_text;
     std::function<std::vector<std::string>(std::string_view option)> option_choices;
+    // The player's own light tweaks (app/light_tweak_book.h): the light sliders as they are kept under a name (why
+    // not, or empty when kept), and one taken away (false: not one of the player's).
+    std::function<std::string(std::string_view name)> save_light_tweak;
+    std::function<bool(std::string_view name)> remove_light_tweak;
     // Hailstone: the font faces the chat tabs use (hs.ChatSetFontFace), each once, for the client to load
     // (ui::ImGuiLayer::set_chat_faces); told when they change and when a character's chat settings load.
     std::function<void(const std::vector<std::string>& families)> chat_font_faces;

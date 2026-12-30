@@ -514,6 +514,45 @@ void ClientApp::apply_light_tweaks(const LightTweaks& v) {
     set_display_option("ultravision_strength", v.ultravision_strength);
 }
 
+bool ClientApp::choose_light_tweak(std::size_t entry) {
+    const auto values = light_tweak_book_.values(entry);
+    if (!values) return false;
+    apply_light_tweaks(*values);
+    light_tweak_book_.choose(entry);
+    return true;
+}
+
+std::string ClientApp::save_light_tweak(std::string_view name) {
+    std::string error = light_tweak_book_.save(config_, name, light_tweaks());
+    if (error.empty()) save_config_soon();
+    return error;
+}
+
+bool ClientApp::remove_light_tweak(std::string_view name) {
+    if (!light_tweak_book_.remove(config_, name)) return false;
+    save_config_soon();
+    return true;
+}
+
+void ClientApp::light_tweak_command(std::string_view args) {
+    if (!conn_) return;
+    const std::string name = light_tweak_argument(args);
+    const auto entry = light_tweak_book_.find(name);
+    if (entry && choose_light_tweak(*entry)) {
+        conn_->ui_message(std::format("Light tweak: {}.{}", light_tweak_book_.names()[*entry],
+                                      lighting_mode_ == render::LightingMode::Modern
+                                          ? ""
+                                          : " Most of it shows in modern lighting only (/lighting modern)."));
+        return;
+    }
+    conn_->ui_message(name.empty() ? std::string("Usage: /hssetting_lighttweak_set \"<name>\"")
+                                   : std::format("There is no light tweak named \"{}\".", name));
+    std::string all;
+    const auto names = light_tweak_book_.names();
+    for (std::size_t i = 0; i + 1 < names.size(); ++i) all += (i ? ", " : "") + names[i]; // (not Custom)
+    conn_->ui_message("Light tweaks: " + all + ".");
+}
+
 GrassTweaks ClientApp::grass_tweaks() const {
     const auto percent = [](float share) { return static_cast<int>(std::lround(share * 100.0f)); };
     GrassTweaks now = grass_fine_; // the finer ones
@@ -613,11 +652,8 @@ std::vector<std::string> ClientApp::option_choices(std::string_view name) const 
     if (name == "box_attachable") return ui::box_attachable_names(box_launch_view_);
     if (name == "renderer")
         for (const auto& entry : choice_.menu()) out.emplace_back(entry.label);
-    // Light Tweaks (app/light_tweaks.h): each preset, then Custom (the sliders matching none).
-    if (name == "light_tweaks") {
-        for (const auto& p : kLightTweakPresets) out.emplace_back(p.name);
-        out.emplace_back("Custom");
-    }
+    // Light Tweaks (app/light_tweak_book.h): each preset, the player's own, then Custom (the sliders matching none).
+    if (name == "light_tweaks") return light_tweak_book_.names();
     if (name == "grass_tweaks") {
         for (const auto& p : kGrassTweakPresets) out.emplace_back(p.name);
         out.emplace_back("Custom");
@@ -1384,6 +1420,7 @@ void ClientApp::apply_shoulder_offset(int value) {
 
 void ClientApp::apply_settings() {
     find_trail_style_ = game::normalize_find_trail_style(config_.get_int("display.find_trail_style", 0));
+    light_tweak_book_.load(config_);
     // display.lighting = modern (docs/graphics.md) | smooth (the classic, per pixel) | classic (the original's look);
     // /lighting switches.
     lighting_mode_ = render::parse_lighting_mode(config_.get_string("display.lighting", "modern"))

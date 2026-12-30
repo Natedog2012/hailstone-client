@@ -4,7 +4,9 @@
 #include <cmath>
 #include <cstdlib>
 
+#include "app/light_tweak_book.h"
 #include "app/lua_ui_menu.h"
+#include "core/config.h"
 #include "core/frame_sections.h"
 #include "game/accessibility.h"
 #include "game/chat_speech.h"
@@ -1844,6 +1846,102 @@ TEST_CASE("UI packs (modern): the Options window's graphics settings are in pane
             end
             assert(tips["Rendering preset"]:find("Cinematic:", 1, true))
         )lua");
+    }
+    ImGui::DestroyContext(ctx);
+}
+
+TEST_CASE("UI packs (modern): the Options window adds a light tweak of the player's own by name, and removes it") {
+    fs::path src = fs::path(__FILE__).parent_path().parent_path() / "ui" / "modern";
+    hailstone::test::ScratchDir dir_scratch("ui_pack_light_tweaks_test");
+    fs::path dir = dir_scratch.path();
+    fs::create_directories(dir / "game");
+    fs::copy(src, dir / "modern", fs::copy_options::recursive);
+    ImGuiContext* ctx = ImGui::CreateContext();
+    ImGui::GetIO().IniFilename = nullptr;
+    ImGui::GetIO().BackendFlags |= ImGuiBackendFlags_RendererHasTextures; // 1.92: the atlas is built by NewFrame
+    {
+        Session s(dir, "modern");
+        Config config;
+        app::LightTweakBook book;
+        app::LightTweaks sliders;
+        sliders.ambient_light = 25; // Custom
+        s.host.find_option = [&](std::string_view o) -> std::optional<int> {
+            if (o == "light_tweaks") return static_cast<int>(book.entry(sliders));
+            if (o == "light_tweaks_own") return static_cast<int>(book.own_count());
+            return o == "lighting" ? std::optional<int>(2) : std::nullopt;
+        };
+        s.host.option_choices = [&](std::string_view o) {
+            return o == "light_tweaks" ? book.names() : std::vector<std::string>{};
+        };
+        s.host.save_light_tweak = [&](std::string_view name) { return book.save(config, name, sliders); };
+        s.host.remove_light_tweak = [&](std::string_view name) { return book.remove(config, name); };
+        REQUIRE(s.lua.set_setting("options.section", "Graphics"));
+        lua_State* L = s.lua.state();
+        auto run = [&](const char* code) {
+            const int rc = luaL_dostring(L, code);
+            const std::string error = rc == LUA_OK ? "" : lua_tostring(L, -1);
+            INFO(error);
+            REQUIRE(rc == LUA_OK);
+            CHECK(ImGui::FindWindowByName("UI errors") == nullptr);
+        };
+        // The panels held open; `press`: the button pressed on the next frame that draws it; `typed`: the name typed.
+        run(R"lua(
+            seen, shown = {}, nil
+            local header, button, input, combo, wrapped = ui.CollapsingHeader, ui.Button, ui.InputTextWithHint,
+                ui.BeginCombo, ui.TextWrapped
+            ui.CollapsingHeader = function(label, ...)
+                header(label, ...)
+                return label == "Lighting" or label == "Lighting - Tweaks"
+            end
+            ui.Button = function(label, ...)
+                local hit = button(label, ...)
+                seen[label] = true
+                if label == press then press = nil return true end
+                return hit
+            end
+            ui.InputTextWithHint = function(label, ...)
+                local text, entered = input(label, ...)
+                if label == "##light_tweak_name" then return typed or text, entered end
+                return text, entered
+            end
+            ui.BeginCombo = function(label, value, ...)
+                if label == "##light_tweaks" then shown = value end
+                return combo(label, value, ...)
+            end
+            ui.TextWrapped = function(text, ...) seen[text] = true return wrapped(text, ...) end
+            hs.ShowWindow("OptionsWindow", true)
+        )lua");
+        auto press = [&](const char* label) {
+            run((std::string("seen = {}; press = '") + label + "'").c_str());
+            s.frames(3);
+            run("assert(press == nil, tostring(press) .. ' was not drawn')");
+        };
+        s.frames(3);
+        run("assert(shown == 'Custom'); assert(seen['Add...##light-tweak'] and not seen['Remove...##light-tweak'])");
+        // One of Hailstone's names: why not, and the popup stays.
+        press("Add...##light-tweak");
+        run("typed = 'Default'");
+        press("Add##light-tweak-ok");
+        run("assert(seen[\"Default is one of Hailstone's own names: choose another.\"])");
+        CHECK(book.own_count() == 0);
+        run("typed = 'Dark Mode'");
+        press("Add##light-tweak-ok");
+        s.frames(2);
+        CHECK(book.names() == std::vector<std::string>{"Default", "True Dark", "Dark Mode", "Custom"});
+        run("seen = {}");
+        s.frames(1);
+        run("assert(shown == 'Dark Mode'); assert(not seen['Add##light-tweak-ok'] and seen['Remove...##light-tweak'])");
+        press("Remove...##light-tweak");
+        CHECK(book.own_count() == 1); // asked first
+        press("Remove##light-tweak-ok");
+        CHECK(book.own_count() == 0);
+        run("seen = {}");
+        s.frames(1);
+        run("assert(shown == 'Custom'); assert(not seen['Remove...##light-tweak'])");
+        sliders = app::LightTweaks{}; // Default is Hailstone's: nothing to remove
+        run("seen = {}");
+        s.frames(1);
+        run("assert(shown == 'Default'); assert(not seen['Remove...##light-tweak'])");
     }
     ImGui::DestroyContext(ctx);
 }

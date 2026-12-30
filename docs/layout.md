@@ -393,6 +393,7 @@ Some keys stay in `hailstone.ini` whoever plays (`Config::is_shared_key`):
   name so two clients adding different presets can share the file. The reader also accepts numbered
   presets in slots 5 through 12. Each client saves only the speech settings it changed.
   Incoming messages and the repeat history are never saved by the speech reader.
+- the light tweaks the player named: `light_tweaks.*`, the name as hex bytes (graphics.md "Light tweaks");
 - what is taken only at start: `display.renderer`, `display.msaa`, `display.upscaler`, `display.ray_light`, `ui.name`, `ui.scale`, `ui.cpp_windows`,
   `ui.dev_windows`, `ui.perf_*`, `game.fixed_step`, `audio.enabled`, `audio.soundfont`, `audio.mix_ahead`,
   `nav.threads`, `nav.prebuild`.

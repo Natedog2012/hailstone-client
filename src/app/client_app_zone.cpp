@@ -1560,8 +1560,10 @@ std::optional<int> ClientApp::display_option(std::string_view name) const {
     // Hailstone: Armor Minimum Brightness and Dye Boost, percent (shaders/actor.frag, render::boosted_dye).
     if (name == "armor_min_brightness") return armor_min_brightness_;
     if (name == "dye_boost") return dye_boost_;
-    // Hailstone: the Light Tweaks preset the sliders match (option_choices "light_tweaks"), its size Custom.
-    if (name == "light_tweaks") return static_cast<int>(light_tweak_preset(light_tweaks()));
+    // Hailstone: the Light Tweaks entry the sliders match (option_choices "light_tweaks"), the last of them Custom; and
+    // how many of the entries before Custom are the player's own.
+    if (name == "light_tweaks") return static_cast<int>(light_tweak_book_.entry(light_tweaks()));
+    if (name == "light_tweaks_own") return static_cast<int>(light_tweak_book_.own_count());
     // Hailstone: how strong infravision and ultravision are, percent (game::SkyWeatherInput's strengths).
     if (name == "infravision_strength") return infravision_strength_;
     if (name == "ultravision_strength") return ultravision_strength_;
@@ -1778,9 +1780,8 @@ bool ClientApp::set_display_option(std::string_view name, int value) {
         return true;
     }
     if (name == "light_tweaks") {
-        // A preset sets every slider it covers; Custom (or anything past the presets) leaves them.
-        if (value >= 0 && static_cast<std::size_t>(value) < kLightTweakPresets.size())
-            apply_light_tweaks(kLightTweakPresets[static_cast<std::size_t>(value)].values);
+        // An entry sets every slider it covers; Custom (or anything past the entries) leaves them.
+        if (value >= 0) (void)choose_light_tweak(static_cast<std::size_t>(value));
         return true;
     }
     if (name == "character_effect_lights") {

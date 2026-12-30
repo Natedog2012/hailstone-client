@@ -156,6 +156,7 @@
 #include "game/scaled_ambient.h"
 #include "game/light_list.h"
 #include "app/grass_tweaks.h"
+#include "app/light_tweak_book.h"
 #include "app/light_tweaks.h"
 #include "render/scene_lighting.h"
 #include "game/scene_fog.h"
@@ -680,6 +681,8 @@ public:
         lua_ui_->add_ui_api([this](lua_State* L) { register_ui_api(L); });
         automation_->hooks().add_command(plugin::Hooks::kClient, "/lighting",
                                          [this](std::string_view args) { lighting_command(args); });
+        automation_->hooks().add_command(plugin::Hooks::kClient, "/hssetting_lighttweak_set",
+                                         [this](std::string_view args) { light_tweak_command(args); });
         // MacroQuest's commands that act for the player (app/player_commands.h), shared with a headless box.
         player_commands_ = std::make_unique<PlayerCommands>(PlayerCommandEnv{
             [this] { return conn_.get(); }, [this] { return ui_api_.get(); }, &ui_host_,
@@ -2237,6 +2240,13 @@ private:
     // The Light Tweaks sliders as they are, and a preset's applied and saved (app/light_tweaks.h).
     LightTweaks light_tweaks() const;
     void apply_light_tweaks(const LightTweaks& values);
+    // Hailstone's and the player's own by name (app/light_tweak_book.h). choose_light_tweak: an entry of names(), set
+    // and saved; false for Custom. save_light_tweak: the sliders as they are, under `name`; why not, or empty.
+    LightTweakBook light_tweak_book_;
+    bool choose_light_tweak(std::size_t entry);
+    std::string save_light_tweak(std::string_view name);
+    bool remove_light_tweak(std::string_view name);
+    void light_tweak_command(std::string_view args); // /hssetting_lighttweak_set
     // The same for the Grass sliders (app/grass_tweaks.h). A preset chosen over custom ones keeps those for Custom.
     GrassTweaks grass_tweaks() const;
     void apply_grass_tweaks(const GrassTweaks& values);

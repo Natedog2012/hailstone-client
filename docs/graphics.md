@@ -4694,8 +4694,9 @@ is black. The day is the same at any setting. Classic and smooth classic lightin
 The **Light Tweaks** dropdown (Options, Graphics & Display, Lighting, **Lighting - Tweaks**, above Ambient Light;
 `app/light_tweaks.h`) sets the light sliders
 together: Ambient Light, Baked Lamp Light, Lamp Light Distance, Carried Light, Carried Light Reach, Carried Light
-Stacking, Infravision Strength and Ultravision Strength. It saves nothing of its own: it shows the first preset the
-sliders match (display option `light_tweaks`), or Custom once one is moved off them.
+Stacking, Infravision Strength and Ultravision Strength. Which one is on is not saved: it shows the entry the sliders
+match (display option `light_tweaks`), or Custom once one is moved off them. Where two have the same values, it shows
+the one chosen last, and after a restart the first.
 
 | Preset | Ambient | Baked lamps | Lamp distance | Carried | Reach | Stacking | Infravision | Ultravision |
 |---|---|---|---|---|---|---|---|---|
@@ -4703,6 +4704,19 @@ sliders match (display option `light_tweaks`), or Custom once one is moved off t
 | True Dark | 40 % | 300 % | 700 | 90 % | 80 % | 0 % | 10 % | 10 % |
 
 A new preset is a row of `kLightTweakPresets`; the dropdown's names come from it (`option_choices("light_tweaks")`).
+
+**The player's own** (`app/light_tweak_book.h`). **Your Light Tweaks**, under the dropdown, has **Add...**, which keeps
+the sliders as they are under a name, and **Remove...**, which takes the chosen one away and leaves the sliders alone.
+The gamepad pack has a row for each. They are listed by name between Hailstone's presets and Custom, up to 50.
+
+- A name has 32 bytes at most, no quotes and no `##`, and is not Default, True Dark or Custom. Case does not matter:
+  adding a name there already replaces it.
+- They are saved in `hailstone.ini` for every character, a key each: `light_tweaks.<the name's lower case bytes in
+  hex>=40 300 700 90 80 0 10 10 | My cave`, the sliders in the table's order. Two clients that each add one keep both.
+- `/hssetting_lighttweak_set "<name>"` sets one, Hailstone's or the player's, in any case. With a name there is not, or
+  none, it lists them.
+- UI packs: `hs.UI.settings.SaveLightTweak` and `RemoveLightTweak` ([ui-api.md](ui-api.md#light-tweaks)); option
+  `light_tweaks_own` is how many of the choices before Custom are the player's.
 
 #### Infravision and ultravision strength
 

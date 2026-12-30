@@ -257,6 +257,7 @@ These are not in the original client.
 | `/camera [iso \| first \| behind \| toggle]` | Switch to the isometric camera or back (docs/isometric.md); `/camera` alone shows the settings, `/camera pitch\|fov\|distance\|reveal <value>` and `/camera wasd camera\|classic` change them. |
 | `/luasocial [1..120 \| new]` | The Lua social editor. |
 | `/lighting [modern \| smooth \| classic]` | Switch the lighting (docs/graphics.md); without a mode, between modern and classic. |
+| `/hssetting_lighttweak_set "<name>"` | Set the light sliders to a light tweak: Hailstone's (`Default`, `True Dark`) or one you added under Options > Graphics & Display > Lighting > Lighting - Tweaks. Case does not matter, and the quotes can be left out. With no name, or one there is not, it lists them. |
 | `/screenshot` | Take a screenshot. |
 | `/perf` | The performance window. |
 | `/servermanagement` | Open the policy editor in the built-in Modern interface when the server enables it and your account meets the GM status threshold. |
