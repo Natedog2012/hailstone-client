@@ -1365,7 +1365,7 @@ stack count and location of each temporary item. Bank and shared bank entries fr
 are marked **last seen**. The list refreshes only when inventory or bank data changes while the question
 is up. No Lua window or inventory poll runs during ordinary play.
 
-Choose **Graphics & Display → Camera Obstruction Fading** in Modern or **Camera** in Gamepad to change which
+Choose **Graphics & Display → Camera → Camera - Obstruction Fading** in Modern or **Camera** in Gamepad to change which
 models fade when they block your view. **Your Equipment** starts off. **Your Character** stays on by default
 and fades your character and gear together when the camera gets very close.
 Mounts stay solid. The switches for group and raid members and for friendly pets and mercenaries start off.
@@ -1387,9 +1387,15 @@ Server filtering, swarm pet death messages and player inspection apply immediate
 choices that take effect at the next start.
 
 Modern's `options.lua` offers a category sidebar and searches across all categories. **Graphics & Display** puts quality
-presets, window settings and frame rates up front. Open **Advanced rendering** for individual rendering options and
-texture tools; its Particles section has a Solo, Group and Raid choice per setting (graphics.md "Particles: particle
-sets"). **Addons** lists settings from active add-ons by add-on and section. Options registered without a
+presets, window settings, the picture sliders and frame rates up front. Each other group is a panel of its own, closed
+until it is clicked: Lighting, Camera, Graphics, Environment, Textures, Character & NPC and Streamer Mode. A part of a
+group is a sub panel inside it, titled "<group> - <part>" (**Lighting - Shadows**, **Camera - Obstruction Fading**).
+**Environment - Grass** has sub panels of its own, **Grass - All**, **Close**, **Far** and **Above**. In
+`options.lua` both are `panel()`; a search looks inside closed panels too. **Graphics - Rendering Effects** holds the
+rendering preset and the nine choices it makes, **Graphics - Performance** what trades frame time for little or no
+change to the picture. **Graphics - Particles** has a Solo, Group and Raid choice per setting (graphics.md "Particles:
+particle sets").
+**Addons** lists settings from active add-ons by add-on and section. Options registered without a
 section appear under **General**. The category remains available when there are no registered add-on settings.
 
 - Search matches every query word against setting labels, tooltips and section titles. It also matches the names of key

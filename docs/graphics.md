@@ -788,7 +788,7 @@ All six original fixed views matched the baseline pixel for pixel when both new 
 ### Experimental ray lighting
 
 **Ray-traced indirect lighting** starts off in every preset, including Cinematic. To try it, open
-**Options → Graphics & Display → Advanced rendering** in Modern or **Options → Display** in Gamepad. Enable the switch
+**Options → Graphics & Display → Lighting** in Modern or **Options → Display** in Gamepad. Enable the switch
 and press **Apply** (or restart the client). To turn it off, clear the switch and Apply or restart. Changing presets leaves the
 switch alone. The choice is shared across characters in `hailstone.ini` as `display.ray_light`
 (0 off, 1 on). Modern's **Restore Default Graphics** clears it.
@@ -1405,7 +1405,7 @@ must do to take part: [Device loss recovery](research/device-loss.md).
 
 ### Applying restart-only settings
 
-The settings the renderer takes only when it is made (the MSAA sample count, the upscaler, the Advanced rendering
+The settings the renderer takes only when it is made (the MSAA sample count, the upscaler, the rendering
 quality set and ray-traced indirect lighting) are saved at once when changed. They show at the next start, or at
 once with **Apply** (Modern's Options footer, Gamepad's **Apply graphics changes** row), which makes the renderer
 again as after a lost device, behind the loading screen, with every such change made since the start or the last
@@ -1418,7 +1418,7 @@ Where the renderer cannot be made with them at all (a pipeline the driver refuse
 renderer is made again with the ones before, and a line in the chat says so.
 An upscaler add-on is unloaded with the old device and loaded again for the new one, from its first call, so Apply
 can switch to, from or between add-ons. Apply checks the proposed upscaler against the current server rules first.
-The Advanced rendering quality set is the character's own (the sample count, the upscaler and ray-traced lighting are
+The rendering quality set is the character's own (the sample count, the upscaler and ray-traced lighting are
 shared). The renderer is made at the login screen with `hailstone.ini`'s, so entering the world as a character whose
 set differs makes it again with the character's, as an Apply, behind the world entry's loading screen; leaving for
 the login screen makes it again with `hailstone.ini`'s. Apply is then left for the player's own changes.
@@ -2463,9 +2463,11 @@ struck spawn's when the caster is unknown.
 
 #### Shared graphics settings
 
-Under Options > Graphics & Display > Advanced rendering, choose **New Models** or **Old Models** for players and
-elementals independently. **New Models** lets you choose by race and sex. Switching to **Old Models** keeps those
-choices for later. Gamepad puts these choices under Models and the lighting and opacity settings under Display.
+Under Options > Graphics & Display > Character & NPC > Character & NPC - Models (restart), choose **New Models** or
+**Old Models** for players and elementals independently. **New Models** lets you choose by race and sex. Switching to
+**Old Models** keeps those choices for later. Modern has **Multi-pass Lighting** at the top level of its Lighting
+panel, since it lights the zone's ground and walls and no character, and the opacity settings under
+Graphics - Particles. Gamepad puts the model choices under Models and the lighting and opacity settings under Display.
 Multi-pass lighting, model choices and spell and actor particle opacity apply to all characters after a restart.
 Opacity ranges from 0 to 100 percent and is independent of the particle density sets below.
 
@@ -2483,7 +2485,7 @@ particles than a group (`game/particle_sets.h`).
   client checks each frame in the world and applies a set only when it changes (logged as `particles: the raid set`);
   out of the world it is Solo. Densities scale what is emitted from then on, so a group that disbands just before
   joining a raid passes through Solo harmlessly.
-- **Editing.** Modern's Options window (Graphics, Advanced rendering, Particles) shows a Solo, Group and Raid choice
+- **Editing.** Modern's Options window (Graphics & Display, Graphics, **Graphics - Particles**) shows a Solo, Group and Raid choice
   per setting, with the set in use marked. The Gamepad pack's Display page has a "Particle set to edit" row, opening on
   the set in use, above the six rows it governs. A change to the set in use applies at once.
 - **`/particledensity`** changes the environment density of the set in use, so in a raid it leaves the solo value.
@@ -2532,7 +2534,8 @@ than 10 units above or below a plant does not bend it.
 
 #### Radial flora: distance and density
 
-These are Hailstone's, on the Options window's sliders and in the gamepad pack, in four groups: **Grass - All**, with the
+These are Hailstone's, on the Options window's sliders and in the gamepad pack, in four groups (sub panels of
+Modern's **Environment - Grass**): **Grass - All**, with the
 Grass Preset at its top, **Grass - Close**, **Grass - Far** and **Grass - Above** (the camera zoomed out over the player).
 Close and Far name their sliders alike and in the same order. Here Close Grass Density is the Grass Density under Grass -
 Close, Far Start Distance the Start Distance under Grass - Far, and so on.
@@ -3099,7 +3102,7 @@ you leave the raid or zone. The ring moves with that spawn while it remains the 
 
 Hailstone's own, look-only (`render/head_look.h`): a model whose head hangs from a neck (the Luclin player
 models, the old-world ones, the EQG ones and most creatures) turns its neck and head toward whom it looks at. The original turns no heads; no game rule, packet or timer changes. Option `head_tracking` (**Head Tracking**,
-Options' Animations section; `display.head_tracking`, default on). Off, every head eases back to its clip's own.
+Options' Character & NPC - Animations panel; `display.head_tracking`, default on). Off, every head eases back to its clip's own.
 
 Who looks at whom is limited to what the client knows (`render::head_look_at`):
 
@@ -4110,9 +4113,9 @@ its length, and is not played.
   200 units it has the whole wind, under an eave too; with none it moves about a quarter as far, and a storm changes that
   little. Doors are not counted, open or shut.
 
-**Settings** (Options, Advanced rendering; the gamepad interface's options): Flag Movement and Flag Speed, Banner Movement
-and Banner Speed (`display.flag_sway`, `flag_sway_speed`, `banner_sway`, `banner_sway_speed`; `render::ClothSway`), each 0
-to 200 % of the normal, applied at once. A banner keeps to its room at any setting. The plants are not affected.
+**Settings** (Options, Graphics & Display, Environment, **Environment - Flags & Banners**; the gamepad
+interface's options): Flag Movement and Flag Speed, Banner Movement and Banner Speed (`display.flag_sway`,
+`flag_sway_speed`, `banner_sway`, `banner_sway_speed`; `render::ClothSway`), each 0 to 200 % of the normal, applied at once. A banner keeps to its room at any setting. The plants are not affected.
 
 ## Animated zone objects
 
@@ -4659,7 +4662,8 @@ is black. The day is the same at any setting. Classic and smooth classic lightin
 
 #### Light tweaks
 
-The Lighting page's **Light Tweaks** dropdown (above Ambient Light; `app/light_tweaks.h`) sets the light sliders
+The **Light Tweaks** dropdown (Options, Graphics & Display, Lighting, **Lighting - Tweaks**, above Ambient Light;
+`app/light_tweaks.h`) sets the light sliders
 together: Ambient Light, Baked Lamp Light, Lamp Light Distance, Carried Light, Carried Light Reach, Carried Light
 Stacking, Infravision Strength and Ultravision Strength. It saves nothing of its own: it shows the first preset the
 sliders match (display option `light_tweaks`), or Custom once one is moved off them.
@@ -4692,8 +4696,8 @@ model's place.
 
 #### Modern lighting: armor minimum brightness and dye boost
 
-Hailstone's own, both off by default (Options → Graphics, Lighting: Armor Minimum Brightness, Dye
-Boost).
+Hailstone's own, both off by default (Options → Graphics & Display → Lighting → Lighting - Character: Armor
+Minimum Brightness, Dye Boost).
 
 - **Why:** the original lit characters with their own ambient, sun and up to three lights, clamped to 1, without the
   zone's vertex colours (`RenderEffects/SPL/SkinMesh*.fxo`). The source of the ambient is unknown. Hailstone lights
@@ -5964,7 +5968,7 @@ Seen in the zone viewer, not in a live session. Open: leaves thin out in the sma
 
 ## Camera obstruction fading
 
-In Modern, open Options > Graphics & Display > Camera Obstruction Fading. In Gamepad, open Options > Camera.
+In Modern, open Options > Graphics & Display > Camera > Camera - Obstruction Fading. In Gamepad, open Options > Camera.
 In third person, your character and gear fade together by default when the camera gets too close.
 Turn on **Your Equipment** to let a sword, shield or separately attached helmet fade on its own
 when it gets between the camera and your head or upper body.

@@ -1,7 +1,7 @@
 -- Options: this client's own settings window, in place of the game's OptionsWindow. The sidebar groups the
 -- settings by task, and search shows matching controls across those groups. Every game option of the original's
--- General, Display, Mouse and Mail pages is
--- here, under the stock labels and tooltips; the original's Voice and Share pages (its voice chat, Facebook, Twitter
+-- General, Display, Mouse and Mail pages is here, under the stock labels and tooltips (a tooltip that says no more
+-- than its label is replaced); the original's Voice and Share pages (its voice chat, Facebook, Twitter
 -- and EQPlayers services) are left out.
 --
 -- Every setting is a client option by name: hs.Option(name) reads it (nil when the client does not have it, and its
@@ -158,9 +158,9 @@ local function tip(text)
   if text and ui.IsItemHovered(ui.HoveredFlags.DelayShort) then showTip(text) end
 end
 
-local function beginSection(title, group)
+local function beginSection(title, group, bare)
   resultHeading()
-  if title ~= resultPage then heading(title) end
+  if title ~= resultPage and not bare then heading(title) end
   if group then drawSectionNotices(group, title) end
   if not ui.BeginTable("##" .. title, 2, ui.TableFlags.SizingFixedFit) then return false end
   ui.TableSetupColumn("label", ui.TableColumnFlags.WidthFixed, labelWidth)
@@ -214,14 +214,15 @@ local function note(text)
 end
 
 -- A heading and a table of rows. While a search is typed, a section none of whose rows match is left out whole; the
--- section bodies draw outside row() and note() only when the search is empty.
-local function section(title, body, target)
+-- section bodies draw outside row() and note() only when the search is empty. `bare`: no heading, a panel's own header
+-- stands for it.
+local function section(title, body, target, bare)
   if onlySections and not onlySections[title] then return end
   cur.title = title
   local group = target and contributions[target]
   if search == "" or (group and hasMatchingNotice(group, title)) then
     cur.open = nil
-    if beginSection(title, group) then
+    if beginSection(title, group, bare) then
       body()
       ui.EndTable()
     end
@@ -234,6 +235,22 @@ local function section(title, body, target)
   end
   cur.title, cur.open = nil, nil
   lastRowShown = true
+end
+
+-- A section that collapses, closed until it is clicked: its rows (`body`, or nil), then the sub panels `children`
+-- draws, titled "<panel> - <part>". What is in a panel stands a step further in than its header, at every depth. A
+-- search looks inside every panel, open or not, and shows its matches under plain section headings.
+local function panel(title, body, children)
+  if search ~= "" then
+    if body then section(title, body) end
+    if children then children() end
+    return
+  end
+  if not ui.CollapsingHeader(title) then return end
+  ui.Indent(14 * U)
+  if body then section(title, body, nil, true) end
+  if children then children() end
+  ui.Unindent(14 * U)
 end
 
 local function drawSections(draw, sections)
@@ -385,7 +402,7 @@ local function generalTab()
     -- CtrlBypass 1 (the default, the box clear): a right click opens a tradeskill container in the tradeskill
     -- window, ctrl+right click in its own; 0 (checked) swaps them.
     invcheck("tradeskill_ctrl_click", "Open Tradeskill List with Ctrl Right Click",
-      "Open Tradeskill List with Ctrl Right Click.")
+      "On: a right click opens a tradeskill container itself, and Ctrl + right click opens the tradeskill window with its recipes. Off: the other way round.")
   end)
   section("Purchases", function()
     check("aa_no_confirm", "Fast AA Purchase",
@@ -424,9 +441,9 @@ local function generalTab()
       "Hailstone: while you cast a spell, hot buttons that run socials (with their plugin and script commands), actions, pet commands or leadership abilities still work. Commands that cast or use an item refuse on their own. Socials also work while you are stunned. Spell gem, skill, combat ability, attack and item buttons stay blocked. Off: as in the original, every hot button says you can't use that command until the cast ends.")
     check("cast_reply_timeout", "Unlock Gems the Server Never Answers",
       "Hailstone: when the server never answers a cast, your spell gems unlock once the cast time and the spell's recovery (at least 1.5 seconds) have passed. Off: as in the original, every gem stays locked until you zone.")
-    bit("click_through", 1, "Click Through Self", "Click through yourself.")
-    bit("click_through", 2, "Click Through Pets", "Click through pets.")
-    bit("click_through", 4, "Click Through Mercs", "Click through mercenaries.")
+    bit("click_through", 1, "Click Through Self", "Clicks pass through your own character to what is behind it, so you do not target yourself by accident.")
+    bit("click_through", 2, "Click Through Pets", "Clicks pass through players' pets to what is behind them.")
+    bit("click_through", 4, "Click Through Mercs", "Clicks pass through mercenaries to what is behind them.")
   end)
   section("Mail", function()
     check("mail_forwarding", "Mail Forwarding", "Forward mail to the address registered in my Station Account.")
@@ -460,7 +477,7 @@ local MIN_TEXT_SIZES = { 0, 10, 11, 12, 13, 14, 16, 18, 20, 24 }
 local MIN_TEXT_NAMES = {}
 for i, v in ipairs(MIN_TEXT_SIZES) do MIN_TEXT_NAMES[i] = v == 0 and "Off" or (v .. " pt") end
 
--- The View sliders have a Default button. Keep their draw callbacks and labels across frames.
+-- The camera's sliders with a Default button. Keep their draw callbacks and labels across frames.
 local function viewSlider(name, label, min, max, text, tooltip, default)
   local id, reset = "##" .. name, "Default##" .. name
   local value, shown
@@ -652,6 +669,22 @@ local function displayTab()
       "On: no tearing, the frame rate follows the monitor. Off: lowest latency, may tear. "
       .. "Adaptive: syncs, but tears instead of stuttering when a frame is late (where the driver supports it).")
   end)
+  section("Picture", function()
+    ticks("brightness", "Brightness", function(t) return string.format("%+d %%", (t - 10) * 10) end,
+      "Lifts or lowers the whole picture (not the UI).")
+    ticks("contrast", "Contrast", function(t) return string.format("%d %%", 50 + t * 5) end,
+      "Spreads or narrows the picture's light and dark.")
+    ticks("gamma", "Gamma", function(t) return string.format("%.2f", 0.5 + t * 0.05) end,
+      "Brightens (higher) or darkens (lower) the shadows and mid tones.")
+    if search == "" then
+      ui.TableNextRow()
+      ui.TableNextColumn()
+      ui.TableNextColumn()
+      if ui.Button("Reset Picture", 0, 0) then
+        for _, o in ipairs({ "brightness", "contrast", "gamma" }) do setOption(o, 10) end
+      end
+    end
+  end)
   section("Frame Rates", function()
     combo("max_fps", "Frame Rate Limit", FPS_NAMES, "The most frames a second the client draws.\n"
       .. "Auto: a little under the display's refresh rate (138 at 144 Hz), which keeps a FreeSync or G-Sync "
@@ -660,30 +693,6 @@ local function displayTab()
       "The frame limit while another window has the focus: saves power and heat with the game in the background. "
       .. "At 0 nothing is drawn; the game, chat and scripts keep running.",
       BG_FPS)
-  end)
-  section("Character Models and Lighting (restart)", function()
-    local restart = "Shared by all characters. Restart Hailstone to apply."
-    check("MultiPassLighting", "Multi-pass Lighting", restart)
-    local models = { "Old Models", "New Models" }
-    combo("UseLuclinElementals", "Elementals", models, "Choose Old Models or New Models for elementals. " .. restart)
-    combo("AllLuclinPcModelsOff", "Player Models", models,
-      "New Models uses your choices below. Old Models overrides them without clearing them. " .. restart, { 1, 0 })
-    if API.settings.Option("AllLuclinPcModelsOff") == 0 then
-      for _, race in ipairs({ "Human", "Barbarian", "Erudite", "Wood Elf", "High Elf", "Dark Elf", "Half Elf",
-                              "Dwarf", "Troll", "Ogre", "Halfling", "Gnome", "Iksar", "Vah Shir" }) do
-        local key = "UseLuclin" .. race:gsub(" ", "")
-        combo(key .. "Male", race .. " Male", models, restart)
-        combo(key .. "Female", race .. " Female", models, restart)
-      end
-    end
-  end)
-  section("View", function()
-    -- The character's choice overrides the initial Hero's Forge mask.
-    combo("hero_forge_armor", "Hero's Forge Armor",
-      { "None", "Me", "My Group", "My Raid", "All PCs", "Me + NPCs", "Group + NPCs", "Raid + NPCs", "All" },
-      "Whose Hero's Forge armor is shown. Changes at once.")
-    fieldOfView()
-    shoulderOffset()
   end)
   -- Hailstone's isometric camera (docs/isometric.md): the iso_* options, also /camera.
   section("Isometric Camera", function()
@@ -949,94 +958,6 @@ local function displayTab()
   end)
   -- The original's Particles tabs (Spell, Environment, Actor): each kind's density (COptionsWnd's density combos;
   -- /particledensity sets the environment's).
-  -- Hailstone: particle sets (docs/graphics.md "Particle sets"): each row has a Solo, a Group and a Raid choice; the
-  -- client uses the set that matches the player's grouping (a raid over a group), and a Group or Raid choice left at
-  -- "Same as solo" follows the Solo one.
-  section("Particles", function()
-    slider("SpellParticleOpacity", "Spell Opacity (restart)", 0, 100, pct, "Spell particle opacity for all characters.")
-    slider("ActorParticleOpacity", "Actor Opacity (restart)", 0, 100, pct, "Actor particle opacity for all characters.")
-    local DENSITIES = { "Off", "Low", "Medium", "High" }
-    local SET_CHOICES = { "Same as solo", "Off", "Low", "Medium", "High" }
-    local SETS = { { key = nil, label = "Solo" }, { key = "group", label = "Group" }, { key = "raid", label = "Raid" } }
-    local inForce = API.settings.Option("particle_set") -- 0 solo, 1 group, 2 raid; nil: no sets
-    local gap = 6 * U
-    local function columnWidth() return (ui.GetContentRegionAvail() - 2 * gap) / 3 end
-    local function pick(id, choices, v, w)
-      ui.SetNextItemWidth(w)
-      if ui.BeginCombo("##" .. id, choices[v + 1] or tostring(v)) then
-        for i, c in ipairs(choices) do
-          if ui.Selectable(c .. "##" .. i, i - 1 == v) then setOption(id, i - 1) end
-        end
-        ui.EndCombo()
-      end
-    end
-    local function sets(name, label, tooltip)
-      if inForce == nil then return combo(name, label, DENSITIES, tooltip) end
-      local solo = API.settings.Option(name)
-      if solo == nil then
-        lastRowShown = false
-        return
-      end
-      row(label, tooltip, function()
-        local w = columnWidth()
-        pick(name, DENSITIES, solo, w)
-        for s = 2, 3 do
-          local id = SETS[s].key .. "." .. name
-          ui.SameLine(0, gap)
-          pick(id, SET_CHOICES, API.settings.Option(id) or 0, w)
-        end
-      end, name)
-    end
-    if inForce ~= nil and search == "" then
-      row("Particle Set", "Solo, in a group, in a raid: the client switches as you join or leave a group or raid, a "
-        .. "raid first. A Group or Raid choice left at \"Same as solo\" follows the Solo one.", function()
-        local w = columnWidth()
-        for s, set in ipairs(SETS) do
-          if s > 1 then ui.SameLine(0, gap) end
-          local text = s == inForce + 1 and (set.label .. " (now)") or set.label
-          if s == inForce + 1 then
-            local a = C.accent
-            ui.TextColored(a[1], a[2], a[3], a[4], text)
-          else
-            ui.TextDisabled(text)
-          end
-          ui.SameLine(0, 0)
-          ui.Dummy(math.max(0, w - ui.CalcTextSize(text)), 0)
-        end
-      end)
-    end
-    sets("spell_particle_density", "Spell Particle Density", "How many particles spells give off.")
-    -- Hailstone: whose spells, each on top of the spell density (the original's "On For" filter is not offered).
-    sets("spell_particles_self", "Your Spell Particles",
-      "Spells you cast and spells that land on you, on top of the spell particle density.")
-    sets("spell_particles_players", "Other Players' Spell Particles",
-      "Spells other players cast, on top of the spell particle density.")
-    sets("spell_particles_npcs", "NPC Spell Particles",
-      "Spells NPCs cast, pets and mercenaries included, on top of the spell particle density.")
-    check("spell_crowd_limit", "Thin Crowded Spell Effects",
-      "When very many spell effects cover the screen at once, as in a raid, the largest ones show fewer particles, so "
-        .. "the screen does not turn white or black. Spells you or your pets cast and smaller effects stay whole.")
-    sets("environment_particle_density", "Environment Particle Density",
-      "How many particles the zone's clouds give off: torches, braziers, smoke and mist (/particledensity, which "
-        .. "changes the set in use).")
-    sets("actor_particle_density", "Actor Particle Density", "How many particles creatures and glowing weapons give off.")
-  end)
-  section("Picture", function()
-    ticks("brightness", "Brightness", function(t) return string.format("%+d %%", (t - 10) * 10) end,
-      "Lifts or lowers the whole picture (not the UI).")
-    ticks("contrast", "Contrast", function(t) return string.format("%d %%", 50 + t * 5) end,
-      "Spreads or narrows the picture's light and dark.")
-    ticks("gamma", "Gamma", function(t) return string.format("%.2f", 0.5 + t * 0.05) end,
-      "Brightens (higher) or darkens (lower) the shadows and mid tones.")
-    if search == "" then
-      ui.TableNextRow()
-      ui.TableNextColumn()
-      ui.TableNextColumn()
-      if ui.Button("Reset Picture", 0, 0) then
-        for _, o in ipairs({ "brightness", "contrast", "gamma" }) do setOption(o, 10) end
-      end
-    end
-  end)
 end
 
 -- The RoF2 asset folder the game reads (hailstone.ini assets.path); the picker changes it on the login screen.
@@ -1194,246 +1115,10 @@ local function graphicsPreset()
   ui.Spacing()
 end
 
-local function graphicsTab()
-  rememberGraphicsStart()
-  section("Quality", function()
-    -- 0 Low, 1 Medium, 2 High (render/graphics_tier.h): what the first start picked for this computer.
-    local tier = API.settings.Option("gpu_tier")
-    if tier ~= nil then
-      local tierName = ({ [0] = "Low", [1] = "Medium", [2] = "High" })[tier] or "High"
-      row("Detect", "Sets the graphics this computer's graphics card and processor suit, as the first start did: "
-          .. tierName .. " here (Low also uses the classic lighting, without upscaling or radial flora). Anti-aliasing and the upscaler change the next time the game starts.", function()
-        if ui.Button("Use " .. tierName .. " for This Computer", 0, 0) then setOption("detect_graphics", 1) end
-      end, "detect_graphics")
-    end
-    combo("shadows", "Shadows", { "Off", "Low", "Medium", "High" },
-      "Sun and moon shadows (modern lighting). Higher is sharper and slower.")
-    combo("light_shadows", "Point Light Shadows", { "Off", "1", "2", "3", "4", "5", "6", "7", "8" },
-      "How many nearby lights can cast shadows at once in Modern lighting, including carried lights and spells.")
-    check("shadow_keep", "Keep Sun Shadows",
-      "The sun's shadows are redrawn when something in them changes (modern lighting). Applies at once.")
-    slider("shadow_clip_plane", "Shadow Clip Plane", 0, 100,
-      function(v) return string.format("%d (%d units)", v, v * 5 + 10) end,
-      "How far from the camera characters cast shadows (the original's advanced display setting; /shadows on <n>).")
-    combo("msaa", "Anti-aliasing", { "Off", "2x MSAA", "4x MSAA", "SMAA" },
-      "MSAA smooths edges by drawing extra samples of every pixel; it takes effect with Apply or the next time the game starts. "
-        .. "SMAA smooths the edges it finds in the finished picture: much cheaper, but it can miss very thin lines "
-        .. "and texture detail. With modern lighting (Vulkan) it also calms far buildings and ground while you move, for "
-        .. "a little more GPU time and graphics memory. Switching between Off and SMAA applies at once.")
-    if aaNeedsRestart(API.settings.Option("msaa")) then
-      applyNote("anti-aliasing")
-    end
-    -- 0 Off, -1 Fast (Vulkan only), 1 FSR 1, 2 Temporal, 3 FSR 3.1, then 4 on the renderer's own (MetalFX) and the
-    -- upscaler add-ons installed (render/temporal.h upscaler_choice); every one from 2 on is temporal.
-    if (upscalerAtStart or 0) >= 2 then
-      note("The temporal upscalers smooth edges themselves: MSAA and SMAA are off while one is on.")
-    end
-    local fastUpscale = API.settings.Option("fast_upscale") == 1
-    local upscalers = { "Off", "AMD FSR 1", "Temporal (TAA)", "AMD FSR 3.1" }
-    local upscalerValues = { 0, 1, 2, 3 }
-    if fastUpscale then
-      table.insert(upscalers, 2, "Fast")
-      table.insert(upscalerValues, 2, -1)
-    end
-    local providerValue = 4 -- render/temporal.h kFirstProviderChoice
-    for _, name in ipairs(API.settings.OptionChoices("upscaler_providers") or {}) do
-      upscalers[#upscalers + 1] = name
-      upscalerValues[#upscalerValues + 1] = providerValue
-      providerValue = providerValue + 1
-    end
-    -- One paragraph for each choice, in the list's order.
-    local upscalerHelp = "Off: Draws the 3D world at full size with no upscaling and no Frame Generation."
-      .. (fastUpscale and "\n\nFast: Fastest but least pretty upscale. For very low end computers." or "")
-      .. "\n\nAMD FSR 1: Sharpens each frame on its own, below a render scale of 100."
-      .. "\n\nTemporal (TAA): Hailstone's own. Builds a smooth picture over several frames at every render scale and replaces MSAA."
-      .. "\n\nAMD FSR 3.1: AMD's. Also builds a smooth picture over several frames at every render scale and replaces MSAA."
-      .. "\n\nMetalFX: Apple's, with the Metal renderer on a Mac."
-      .. "\n\nAdd-ons: Upscalers installed as add-ons work as FSR 3.1 does. One the graphics card cannot run falls back to FSR 3.1."
-      .. (fastUpscale and "\n\nOff, Fast and AMD FSR 1 switch at once. The others take effect with Apply or the next time the game starts."
-        or "\n\nTakes effect with Apply or the next time the game starts.")
-    combo("upscaler", "Upscaler", upscalers, upscalerHelp, upscalerValues)
-    local upscaler = API.settings.Option("upscaler")
-    local active = API.settings.Option("active_upscaler")
-    if active and active ~= upscaler then
-      local activeName = "an add-on"
-      for i, v in ipairs(upscalerValues) do if v == active then activeName = upscalers[i] end end
-      note("Currently running " .. activeName)
-    end
-    -- Off, Fast and FSR 1 draw the same way (all Fsr1), so a change between them needs no restart.
-    if upscaler ~= nil and upscalerAtStart ~= nil and upscaler ~= upscalerAtStart
-        and (upscaler >= 2 or upscalerAtStart >= 2) then
-      applyNote("the upscaler")
-    end
-    -- A Low computer (render/graphics_tier.h): FSR 3.1 and frame generation cost more than they give back there.
-    if tier == 0 and (upscaler == 3 or API.settings.Option("frame_gen") == 1) then
-      note("AMD FSR 3.1 and Frame Generation are slow on this computer's graphics: Off or AMD FSR 1 is faster here.")
-    end
-    -- Off draws at full size without frame generation: the settings below would do nothing.
-    local off = upscaler == 0
-    -- The usual presets (render/temporal.h UpscaleQuality), each a render scale; Custom is the slider's own.
-    local temporal = (upscalerAtStart or 0) >= 2
-    if not off then
-      combo("upscale_quality", "Upscale Quality",
-        { temporal and "Native AA" or "Native (no anti-aliasing)", "Quality", "Balanced", "Performance",
-          "Ultra Performance", "Custom" },
-        "Native draws the 3D world at full size (with Temporal or FSR 3.1 that is anti-aliasing alone). Quality, Balanced, Performance and Ultra Performance draw it at 67, 59, 50 and 33 % and upscale it: lower is faster and softer. Custom is the Render Scale below.")
-      -- Frame generation needs a temporal upscaler running: one chosen but not yet started shows it with a note.
-      if temporal or (upscaler or 0) >= 2 then
-        check("frame_gen", "Frame Generation",
-          "Shows a frame made between each two the game draws, from their motion: smoother movement on a high refresh rate screen. The game then draws at most half the refresh rate, keeps vertical sync on and reacts a little later. Needs a temporal upscaler: Temporal, AMD FSR 3.1, MetalFX or an add-on's.")
-        if not temporal and API.settings.Option("frame_gen") == 1 then
-          note("Frame Generation starts when the new upscaler does, after Apply or a restart.")
-        end
-      end
-      slider("render_scale", "Render Scale", 33, 100, pct,
-        "Draws the 3D world at this share of its size and upscales it. Lower is faster and softer; the interface stays sharp.")
-      if (API.settings.Option("render_scale") or 100) < 100 or temporal then
-        ticks("sharpness", "Upscale Sharpening", function(t) return pct(t * 5) end,
-          "How much the upscaled picture is sharpened.")
-      end
-    end
-    check("ao", "Ambient Occlusion", "Soft contact shadows where surfaces meet (modern lighting).")
-    check("ao_half", "Half-Size Ambient Occlusion",
-      "Works out the contact shadows at half size: faster at high resolutions, and a little softer (modern lighting).")
-    check("distance_blur", "Distance Blur", "Softens the far distance a little (modern lighting).")
-    combo("render_preset", "Rendering preset", { "Original", "Economy", "Balanced", "Cinematic" }, "Applies with Apply or at the next start. Individual choices override the preset.")
-    combo("gpu_culling", "GPU culling", { "Adaptive", "CPU", "GPU" }, "Adaptive: the GPU skips scenery hidden behind other scenery, where that saves time. It needs modern lighting, the depth pre-pass and single-sample depth; without them the CPU draws as usual. Applies with Apply or at the next start.", { 2, 1, 3 })
-    combo("actor_stream", "Character streaming", { "Preset", "Off", "On" }, "Applies with Apply or at the next start. Individual choices override the preset.")
-    combo("animation_lod", "Distant animation LOD", { "Preset", "Off", "On" }, "Applies with Apply or at the next start. Individual choices override the preset.")
-    combo("horizon_ao", "Horizon AO", { "Preset", "Off", "On" }, "Applies with Apply or at the next start. Individual choices override the preset.")
-    combo("indirect_light", "Indirect light", { "Preset", "Off", "On" }, "Applies with Apply or at the next start. Individual choices override the preset.")
-    check("ray_light", "Ray-traced indirect lighting",
-      "Experimental. Requires modern lighting and Vulkan ray queries. Off by default for every preset. Applies with Apply or at the next start.")
-    combo("planar_water", "Water reflections", { "Preset", "Off", "On" }, "Applies with Apply or at the next start. Individual choices override the preset.")
-    combo("light_shafts", "Cloud shadows and shafts", { "Preset", "Off", "On" }, "Applies with Apply or at the next start. Individual choices override the preset.")
-    combo("world_light", "Local lighting and soft shadows", { "Preset", "Off", "On" }, "Applies with Apply or at the next start. Includes local character light, materials, exposure and terrain.")
-    combo("world_fx", "Mist and world interactions", { "Preset", "Off", "On" }, "Applies with Apply or at the next start. Includes footprints, ripples and weather detail.")
-    combo("surface_detail", "Material and foliage detail", { "Preset", "Off", "On" }, "Applies with Apply or at the next start. Individual choices override the preset.")
-    check("depth_prepass", "Depth Pre-pass",
-      "Draws the zone's shapes once without lighting first, then lights only what is in front, so surfaces hidden behind others are not lit (modern lighting). Applies at once, so you can compare.")
-    combo("zone_light", "Coarse Lamp Light", { "Off", "Automatic, fine (2 x 1)", "Automatic (2 x 2)" },
-      "Works out the light of lamps, torches and spells on the zone at a coarser rate where many lamps shine, " ..
-      "and leaves views with few lamps as they are; sunlight and textures stay sharp, so it saves GPU time in lit " ..
-      "cities with a difference that is hard to see. Needs modern lighting, the depth pre-pass, MSAA off and a GPU " ..
-      "with variable-rate shading; works with SMAA and every upscaler. Applies at once.")
-    combo("actor_lamps", "Character Lamp Light", { "Exact", "Fast" },
-      "Exact: every zone lamp lit at every pixel of a character. Fast: lamps far from a character and without " ..
-      "a shadow are worked out once per character; slightly faster, a small change to the picture " ..
-      "(modern lighting). Applies at once.")
-    check("relief", "Ground Relief",
-      "Texture packs built with photo ground and maps give the ground depth up close: stones and grass clumps hide one another and cast small shadows (modern lighting). Applies at once.")
-    check("horizon_hills", "Horizon Hills",
-      "Land, hills and mountains past the edges of outdoor zones, in the zone's own ground, so the world does not end in haze (modern lighting; scenery only).")
-    check("zone_fog", "Zone Edge Fog",
-      "A fog bank on the ground past the edges of outdoor zones, so the world fades into mist at a zone line instead of ending; the far mountains rise out of it (modern lighting).")
-    check("volumetric_clouds", "Volumetric Clouds",
-      "Clouds with depth that drift with the wind, light with the sun and close over in a storm, in place of the painted cloud layer (modern lighting, open skies). Turn off if the frame rate drops outdoors.")
-    check("breath", "Breath in the Cold",
-      "While snow falls or lies on the ground, and always in frozen zones such as Everfrost and the Velious wastes, people and creatures near you breathe out puffs of mist, quicker when they run. Uses the actor particle density.")
-    slider("tree_detail", "Tree Detail Distance", 50, 200, pct,
-      "How far a texture pack's generated trees keep their full and middle detail. Lower is faster; further trees turn to simpler ones sooner.")
-    slider("flag_sway", "Flag Movement", 0, 200, pct,
-      "How far flags on poles ripple in the wind (modern lighting). 100% is normal; 0% keeps them still.")
-    slider("flag_sway_speed", "Flag Speed", 0, 200, pct,
-      "How fast flags on poles ripple (modern lighting). 100% is normal; a storm still hurries them.")
-    slider("banner_sway", "Banner Movement", 0, 200, pct,
-      "How far banners and flags hanging from a bar sway in the wind (modern lighting). 100% is normal; 0% keeps them still. They never swing into the wall behind them, and move less indoors.")
-    slider("banner_sway_speed", "Banner Speed", 0, 200, pct,
-      "How fast hanging banners sway (modern lighting). 100% is normal; a storm still hurries them.")
-    check("ground_npcs", "Ground Floating NPCs",
-      "Draws an NPC the server left standing in the air on the ground below it (up to 50 units). Flying and levitating NPCs stay up.")
-    ticks("bloom", "Bloom", function(t) return pct(t * 5) end, "A glow around bright lights and the sun.")
-    ticks("view_distance", "View Distance", function(t) return string.format("%.2fx", 1 + t * 0.25) end,
-      "How far the modern lighting draws, times the original's distance.")
-    ticks("clip_plane", "Far Clip Plane", function(t) return pct(t * 100 // 20) end,
-      "The original's view distance setting (the classic lighting draws this far; modern multiplies it).")
-  end)
-  -- Hailstone's grass: Close and Far have the same rows in the same order, then what one of them alone has.
-  local function units(v) return string.format("%d units", v) end
-  local function degrees(v) return string.format("%d degrees", v) end
-  section("Grass - All", function()
-    -- The presets: each sets every grass slider but Flora Distance; Custom once one is moved off them.
-    local tweaks = API.settings.OptionChoices("grass_tweaks")
-    if tweaks ~= nil and #tweaks > 0 then
-      combo("grass_tweaks", "Grass Preset", tweaks,
-        "Sets the sliders of all four Grass groups together, all but Flora Distance. Default is full grass near you that gets thinner and taller further out. Old is as much grass as there was before these sliders, which is faster. Moving a slider makes it Custom, and choosing Custom later brings your own settings back.")
-      if API.settings.Option("grass_slope_waits") == 1 then applyNote("where the grass grows") end
-    end
-    check("grass", "Radial Flora",
-      "Grass, flowers and ferns on the newer zones' open ground, and Hailstone's grass on classic zones such as East Commonlands (/showgrass).")
-    slider("flora_distance", "Flora Distance", 400, 2400, units,
-      "How far round the camera shrubs, flowers, ferns and the newer zones' own plants are drawn. Past 400 units they thin out with distance. Further is slower. Hailstone's grass has its own: End Distance under Grass - Far.")
-    slider("night_life", "Fireflies and Wisps", 0, 200, pct,
-      "How many groups of fireflies and will-o-wisps gather over the grass outdoors on clear nights, and how many are in each (modern lighting). The nearest groups light the ground faintly. 0% is none.")
-    slider("grass_blade_width", "Blade Width", 25, 300, pct,
-      "How wide each blade of Hailstone's grass is, near and far. Wider covers more of the ground.")
-    slider("grass_face", "Face Camera", 0, 100, pct,
-      "How far the blades of Hailstone's grass turn their flat side to the camera, which makes it look fuller (modern lighting). 0% is not at all.")
-    slider("grass_moss_height", "Moss Grass Height", 25, 100, pct,
-      "How tall Hailstone's grass stands on moss, next to its height on other ground. Only the Ruined City of Dranik, the Bloodfields and the Causeway say where their moss is. 100% is as tall as the rest; shorter shows more of the ground.")
-    slider("grass_fade_amount", "Fade Out Amount", 0, 100, pct,
-      "How far the grass shrinks into the ground at End Distance (Grass - Far) and past Slope Fade Distance, and the other plants at the edge of Flora Distance. 100% is all the way, so none appears suddenly as you move. 0% turns the fade off: grass keeps its full height all the way, and appears at the edge as you move.")
-    if API.settings.Option("grass_fade_amount") ~= 0 then
-      slider("grass_fade_length", "Fade Out Length", 0, 100, function(v)
-          return string.format("%d%% (%d units)", v, (API.settings.Option("grass_far_end") or 0) * v // 100)
-        end,
-        "How far before End Distance (Grass - Far) the fade starts, as a share of that distance (the units shown). Other plants take the same share of Flora Distance. 20% is normal; 100% starts it right by you.")
-    end
-    slider("grass_slope_limit", "Slope Limit", 45, 90, degrees,
-      "The steepest ground that grows grass on the classic zones. 45 is each zone's own limit; higher grows it on steeper hills and cliffs too, which is slower.")
-    if API.settings.Option("grass_slope_waits") == 1 then applyNote("where the grass grows") end
-    slider("grass_slope_start", "Slope Start Angle", 0, 80, degrees,
-      "How steep the ground must be before Slope Thickness and Slope Lean begin. Both grow gradually from there. Lower thickens gentler slopes too, which is slower.")
-    slider("grass_slope_thickness", "Slope Thickness", 0, 1000, pct,
-      "How much more of Hailstone's grass grows on slopes, so they look covered: a little from Slope Start Angle, steadily more the steeper the ground. It adds to what the close and far Grass Density grow. 0% is none; higher is thicker and slower.")
-    slider("grass_lean", "Slope Lean", -300, 300, pct,
-      "How far the blades of Hailstone's grass lean on slopes. It starts at Slope Start Angle and goes by the slope: the steeper, the closer they lie to it. Over 0% they lean uphill, under 0% they hang downhill, and 0% is upright.")
-    if API.settings.Option("grass_fade_amount") ~= 0 then
-      slider("grass_slope_fade", "Slope Fade Distance", 0, 1000, units,
-        "How far from your character the grass that Slope Thickness adds stays at full height. It shrinks away over Slope Fade Length past that. Higher is slower.")
-      slider("grass_slope_fade_length", "Slope Fade Length", 0, 500, units,
-        "How far past Slope Fade Distance the grass that Slope Thickness adds takes to shrink away. 0 ends it at once.")
-    end
-  end)
-  section("Grass - Close", function()
-    slider("grass_density", "Grass Density", 25, 300, pct,
-      "How thick Hailstone's grass on the classic zones grows round your character, out to Grass Distance. Lower is sparser and faster; higher is thicker and slower.")
-    slider("grass_length", "Grass Length", 25, 200, pct,
-      "How long the blades of Hailstone's grass are round your character, out to Grass Distance. 100% is each zone's normal length.")
-    slider("grass_full_distance", "Grass Distance", 40, 200, units,
-      "How far the close grass keeps its full thickness and length, counted from your character. From there it changes gradually into the far grass. Further is slower.")
-  end)
-  section("Grass - Far", function()
-    slider("grass_density_far", "Grass Density", 0, 300, pct,
-      "How thick Hailstone's grass is from Start Distance on. It is never thicker than the close grass. 0% grows none out there. Lower is sparser and faster; higher is thicker and slower.")
-    slider("grass_length_far", "Grass Length", 25, 200, pct,
-      "How long the blades of Hailstone's grass are from Start Distance on. 100% is each zone's normal length.")
-    slider("grass_far_start", "Start Distance", 50, 600, units,
-      "How far from your character the close grass has fully changed into the far grass. It is always a little further out than the close Grass Distance. Further is thicker and slower.")
-    slider("grass_far_end", "End Distance", 50, 2400, units,
-      "How far from your character Hailstone's grass is drawn at all. Nearer is faster. Past 1,200 units it uses wider, sparser squares. Flora Distance is for the other plants and does not change it.")
-    slider("grass_far_widening", "Blade Widening", 0, 200, pct,
-      "How much wider the blades get with distance, to cover for there being fewer. 100% is normal, up to 2.3 times as wide; 0% keeps them as wide as near you.")
-    check("grass_wide_squares", "Wide Squares",
-      "Draws fewer squares of the far grass and makes each one wider to fill the gaps. Off keeps every square as it is near you, out to 1,200 units, which is thicker and slower the further End Distance is.")
-    if API.settings.Option("grass_wide_squares") == 1 then slider("grass_wide_start", "Wide Squares Start", 50, 1100, units,
-      "How far from your character the squares start to widen. They are twice as wide 120 units past it, and four times by twice as far as that. Nearer is faster.") end
-    check("grass_far_plain", "Flat Blades",
-      "Thins the far grass a second time and turns each tuft into one flat blade. Off keeps full tufts at this Grass Density all the way out, which is slower.")
-    if API.settings.Option("grass_far_plain") == 1 then slider("grass_plain_distance", "Flat Blades Distance", 60, 1700, units,
-      "How far from your character all the grass has become flat blades. It changes gradually from Start Distance to here, and is always a little further out than that. Nearer is faster.") end
-  end)
-  section("Grass - Above", function()
-    slider("grass_fill", "Fill Amount", 0, 700, pct,
-      "How much new grass grows in round your character as you zoom out and look down, in a circle that widens with the zoom, so less bare ground shows. First person has none. 0% is none; higher is thicker and slower.")
-    slider("grass_fill_angle", "Fill Start Angle", 0, 80, degrees,
-      "How far down the camera must look before the fill starts: 0 is level, 90 straight down. From there it grows to all of Fill Amount looking nearly straight down. Lower fills in sooner, which is slower.")
-    slider("grass_fill_size", "Fill Size", 25, 400, pct,
-      "How large the filled circle round your character is. It widens as you zoom out: 100% is one and a half times the zoom. Larger is slower.")
-    slider("grass_fill_zoom", "Fill Full Zoom", 1, 60, units,
-      "How far you must zoom out for all of Fill Amount to have grown in. Lower fills in sooner.")
-  end)
-  section("Lighting", function()
+-- The lighting mode and what goes for the whole picture; the shadows; the sliders the Light Tweaks preset sets
+-- (app/light_tweaks.h); then what lights characters alone.
+local function lightingPanel()
+  panel("Lighting", function()
     combo("lighting", "Lighting", { "Classic (Low)", "Smooth Classic (Medium)", "Modern (High)" },
       "Classic: the original game's look. Smooth Classic: the same light worked out per pixel, with soft highlights in flames. Modern: per-pixel sun, shadows and haze.")
     combo("tonemap", "Tone Map", { "Automatic", "None", "AgX", "ACES" },
@@ -1442,112 +1127,88 @@ local function graphicsTab()
       "The overall scene brightness before the tone map, in stops.")
     check("color_grade", "Colour Grade",
       "A subtle grade by the time of day, the weather and the zone's mood (modern lighting).")
-    -- Hailstone's light presets: each sets the sliders below together; Custom once one is moved off them.
-    local tweaks = API.settings.OptionChoices("light_tweaks")
-    if tweaks ~= nil and #tweaks > 0 then
-      combo("light_tweaks", "Light Tweaks", tweaks,
-        "Sets the light sliders below together (modern lighting). Default puts them back to normal; the others are tuned looks. Moving a slider makes it Custom.")
-    end
-    slider("ambient_light", "Ambient Light", 0, 100, pct,
-      "The soft fill light that keeps nights and dungeons readable, and the glow of the haze in the dark (modern lighting). 100% is normal; at 0% only the sun, the moon, torches, lamps and spells light the world, so a moonless night or an unlit corridor is dark.")
-    slider("baked_lamp_light", "Baked Lamp Light", 0, 300, pct,
-      "How strong a zone's lamps are (modern lighting): the glow they leave on the walls at night and indoors, and the light they cast on characters walking past. 100% is normal; lower makes lamp-lit rooms darker; higher lets the lamps light them up to three times as much.")
-    slider("lamp_light_distance", "Lamp Light Distance", 100, 1500, function(v) return string.format("%d units", v) end,
-      "How far from the camera a zone's lamps light characters and objects (modern lighting). The walls are lit everywhere; past this, people walking under a lamp are not. Further is slower in zones with many lamps.")
-    slider("carried_light", "Carried Light", 0, 300, pct,
-      "How bright torches, lanterns and other carried lights are, yours and everyone else's (modern lighting). 100% is normal; 0% turns them off.")
-    slider("carried_light_reach", "Carried Light Reach", 25, 200, pct,
-      "How far carried lights reach, yours and everyone else's (modern lighting). 100% is normal: a torch about 65 units, the brightest lights about 135.")
-    slider("carried_light_stacking", "Carried Light Stacking", 0, 100, pct,
-      "Where several carried lights overlap, how much the others add to the brightest (modern lighting). At 0%, the default, a crowd of torches lights no more than the brightest one; at 100% they all add up.")
-    slider("character_effect_lights", "Character Effect Lights", 0, 32, function(v) return string.format("%d", v) end,
-      "How many glowing effects on characters and their weapons light the ground round them (modern lighting): the strongest near the camera. 32 is the default; fewer is faster in a crowd such as a busy Bazaar, and 0 turns their light off.")
-    slider("armor_min_brightness", "Armor Minimum Brightness", 0, 50, pct,
-      "How dark worn armour may look, as a share of white: a piece shown darker gets just enough extra light to reach it, keeping its colour and pattern; skin and faces stay as they are. Dark dyes read nearly black in dim places; 15% to 30% keeps them readable. 0% (the default) is off.")
-    slider("dye_boost", "Dye Boost", 0, 100, pct,
-      "Brightens the darkest armour dyes, keeping their colour, up to this share of mid grey. 0% (the default) shows every dye as the server sends it.")
-    slider("infravision_strength", "Infravision Strength", 0, 100, pct,
-      "How much infravision brightens the dark. 100% is the original game's; 0% is as without it.")
-    slider("ultravision_strength", "Ultravision Strength", 0, 100, pct,
-      "How much ultravision brightens the dark. 100% is the original game's; 0% is as without it.")
+    ticks("bloom", "Bloom", function(t) return pct(t * 5) end, "A glow around bright lights and the sun.")
+    check("ray_light", "Ray-traced indirect lighting",
+      "Traces rays round the camera to work out how light bounces off the scenery, in place of the usual estimate. Experimental: it takes longer to load, more graphics memory and more work each frame. Requires modern lighting and Vulkan ray queries. Off by default for every preset. Applies with Apply or at the next start.")
+    -- eqclient.ini's MultiPassLighting: the zone's geometry alone, never a character (render/zone_build.cpp).
+    check("MultiPassLighting", "Multi-pass Lighting (restart)",
+      "The zone's own lights also shade its ground and walls. Shared by all characters. Restart Hailstone to apply.")
+  end, function()
+    panel("Lighting - Shadows", function()
+      combo("shadows", "Shadows", { "Off", "Low", "Medium", "High" },
+        "Sun and moon shadows (modern lighting). Higher is sharper and slower.")
+      combo("light_shadows", "Point Light Shadows", { "Off", "1", "2", "3", "4", "5", "6", "7", "8" },
+        "How many nearby lights can cast shadows at once in Modern lighting, including carried lights and spells.")
+      check("shadow_keep", "Keep Sun Shadows",
+        "The sun's shadows are redrawn when something in them changes (modern lighting). Applies at once.")
+      slider("shadow_clip_plane", "Shadow Clip Plane", 0, 100,
+        function(v) return string.format("%d (%d units)", v, v * 5 + 10) end,
+        "How far from the camera characters cast shadows (the original's advanced display setting; /shadows on <n>).")
+      check("ao", "Ambient Occlusion", "Soft contact shadows where surfaces meet (modern lighting).")
+      check("ao_half", "Half-Size Ambient Occlusion",
+        "Works out the contact shadows at half size: faster at high resolutions, and a little softer (modern lighting).")
+    end)
+    panel("Lighting - Tweaks", function()
+      -- Hailstone's light presets: each sets the sliders below together; Custom once one is moved off them.
+      local tweaks = API.settings.OptionChoices("light_tweaks")
+      if tweaks ~= nil and #tweaks > 0 then
+        combo("light_tweaks", "Light Tweaks", tweaks,
+          "Sets the light sliders below together (modern lighting). Default puts them back to normal; the others are tuned looks. Moving a slider makes it Custom.")
+      end
+      slider("ambient_light", "Ambient Light", 0, 100, pct,
+        "The soft fill light that keeps nights and dungeons readable, and the glow of the haze in the dark (modern lighting). 100% is normal; at 0% only the sun, the moon, torches, lamps and spells light the world, so a moonless night or an unlit corridor is dark.")
+      slider("baked_lamp_light", "Baked Lamp Light", 0, 300, pct,
+        "How strong a zone's lamps are (modern lighting): the glow they leave on the walls at night and indoors, and the light they cast on characters walking past. 100% is normal; lower makes lamp-lit rooms darker; higher lets the lamps light them up to three times as much.")
+      slider("lamp_light_distance", "Lamp Light Distance", 100, 1500, function(v) return string.format("%d units", v) end,
+        "How far from the camera a zone's lamps light characters and objects (modern lighting). The walls are lit everywhere; past this, people walking under a lamp are not. Further is slower in zones with many lamps.")
+      slider("carried_light", "Carried Light", 0, 300, pct,
+        "How bright torches, lanterns and other carried lights are, yours and everyone else's (modern lighting). 100% is normal; 0% turns them off.")
+      slider("carried_light_reach", "Carried Light Reach", 25, 200, pct,
+        "How far carried lights reach, yours and everyone else's (modern lighting). 100% is normal: a torch about 65 units, the brightest lights about 135.")
+      slider("carried_light_stacking", "Carried Light Stacking", 0, 100, pct,
+        "Where several carried lights overlap, how much the others add to the brightest (modern lighting). At 0%, the default, a crowd of torches lights no more than the brightest one; at 100% they all add up.")
+      slider("infravision_strength", "Infravision Strength", 0, 100, pct,
+        "How much infravision brightens the dark. 100% is the original game's; 0% is as without it.")
+      slider("ultravision_strength", "Ultravision Strength", 0, 100, pct,
+        "How much ultravision brightens the dark. 100% is the original game's; 0% is as without it.")
+    end)
+    panel("Lighting - Character", function()
+      slider("character_effect_lights", "Character Effect Lights", 0, 32, function(v) return string.format("%d", v) end,
+        "How many glowing effects on characters and their weapons light the ground round them (modern lighting): the strongest near the camera. 32 is the default; fewer is faster in a crowd such as a busy Bazaar, and 0 turns their light off.")
+      slider("armor_min_brightness", "Armor Minimum Brightness", 0, 50, pct,
+        "How dark worn armour may look, as a share of white: a piece shown darker gets just enough extra light to reach it, keeping its colour and pattern; skin and faces stay as they are. Dark dyes read nearly black in dim places; 15% to 30% keeps them readable. 0% (the default) is off.")
+      slider("dye_boost", "Dye Boost", 0, 100, pct,
+        "Brightens the darkest armour dyes, keeping their colour, up to this share of mid grey. 0% (the default) shows every dye as the server sends it.")
+    end)
   end)
-  section("Camera", function()
+end
+
+local function cameraPanel()
+  panel("Camera", function()
+    fieldOfView()
+    shoulderOffset()
     slider("max_camera_distance", "Max Camera Zoom", 10, 150, function(v) return string.format("%d units", v) end,
       "How far the mouse wheel zooms the camera out behind you. The default is 60.")
-  end)
-  -- Texture packs (display.texture_folder): a folder of the Hailstone folder's textures/, such as an HD pack built by
-  -- Hailstone Texture Studio (a tool add-on, docs/addons.md), read at the next start.
-  local pack = API.settings.Option("texture_pack")
-  if pack ~= nil then
-    packAtStart = packAtStart or pack
-    section("Textures", function()
-      row("Texture Pack", "Replacement textures from a folder of Hailstone's textures folder. Off: the game's own.",
-        function()
-          local choices = API.settings.OptionChoices("texture_pack")
-          if ui.BeginCombo("##texture_pack", choices[pack + 1] or "A folder of its own") then
-            for i, name in ipairs(choices) do
-              if ui.Selectable(name, i == pack + 1) then setOption("texture_pack", i - 1) end
-            end
-            ui.EndCombo()
-          end
-        end, "texture_pack")
-      if pack ~= packAtStart then note("Restart the game to change the texture pack.") end
-      if search == "" then
-        ui.TableNextRow()
-        ui.TableNextColumn()
-        ui.TableNextColumn()
-        local studio = API.settings.Option("texture_studio")
-        if studio == 1 then
-          if ui.Button("Texture Studio...", 0, 0) then API.settings.SetOption("texture_studio", 1) end
-          tip("Builds an HD texture pack from your own game files on your graphics card (a program of its own).")
-        elseif studio == 2 then
-          ui.TextDisabled("Texture Studio is switched off in Add-ons: switch it on there to start it.")
-        else
-          ui.TextDisabled("Texture Studio builds HD packs: install it from Add-ons on the login screen.")
-        end
-      end
+  end, function()
+    if API.settings.Option("camera_fade_enabled") == nil then return end
+    panel("Camera - Obstruction Fading", function()
+      check("camera_fade_enabled", "Fade Obstructions",
+        "Fade models that block your view. In first person, only nearby allies and companions can fade, "
+        .. "and only if you turn on their options below. Fading keeps your click-through settings.")
+      check("camera_fade_equipment", "Your Equipment",
+        "Fade your weapons, shield or attached helmet when they block the view.")
+      check("camera_fade_self", "Your Character", "Fade your character when the third-person camera gets very close.")
+      check("camera_fade_allies", "Group and Raid",
+        "Fade other players in your group or raid. Enemies and your current target stay visible.")
+      check("camera_fade_pets", "Pets and Mercenaries",
+        "Fade your own pets and mercenaries and those of your group or raid. Your current target stays visible.")
+      slider("camera_fade_minimum", "Minimum Opacity", 5, 80, pct,
+        "How much of an obstruction remains visible at full fade. Lower values make it easier to see through.")
     end)
-  end
-  -- Animation packs (display.animation_packs, one pack here): a folder of the Hailstone folder's animations/, used at
-  -- once (the models already built read it again; each animation changes as it next starts). Several packs, a path
-  -- or a folder that is gone show as hailstone.ini's own and stay until another choice is made.
-  local anim = API.settings.Option("animation_pack")
-  section("Animations", function()
-    if anim ~= nil then
-      row("Animation Pack", "Replacement animations from a folder of Hailstone's animations folder. Off: the game's own.",
-        function()
-          local choices = API.settings.OptionChoices("animation_pack")
-          if ui.BeginCombo("##animation_pack", choices[anim + 1] or "Set in hailstone.ini") then
-            for i, name in ipairs(choices) do
-              if ui.Selectable(name, i == anim + 1) and i ~= anim + 1 then setOption("animation_pack", i - 1) end
-            end
-            ui.EndCombo()
-          end
-        end, "animation_pack")
-    end
-    -- display.head_tracking (render/head_look.h), Hailstone's own.
-    check("head_tracking", "Head Tracking",
-      "Characters and creatures turn their heads toward whom they look at: you at your target, your target at its "
-        .. "target (or at you), your pet at its target.")
-    check("npc_looks", "NPCs Look at You",
-      "With Head Tracking on, NPCs that are not fighting look at you when you stand close in front of them.")
   end)
-  -- The scene behind character select (display.select_scene): Hailstone's, the original's, then each of select-scenes/.
-  local scene = API.settings.Option("select_scene")
-  if scene ~= nil then
-    section("Character Select", function()
-      row("Scene", "The scene behind character select and creation, and your character on the login screen. Install more from Add-ons.",
-        function()
-          local choices = API.settings.OptionChoices("select_scene")
-          if ui.BeginCombo("##select_scene", choices[scene + 1] or "Missing: Hailstone") then
-            for i, name in ipairs(choices) do
-              if ui.Selectable(name, i == scene + 1) then setOption("select_scene", i - 1) end
-            end
-            ui.EndCombo()
-          end
-        end, "select_scene")
-    end)
-  end
+end
+
+local function restoreGraphics()
   if search == "" and ui.Button("Restore Default Graphics", 0, 0) then
     -- (anti-aliasing and the lighting mode stay as they are)
     setOption("view_distance", 6)
@@ -1569,6 +1230,427 @@ local function graphicsTab()
     if API.settings.Option("night_life") ~= nil then setOption("night_life", 100) end
     if API.settings.Option("grass_tweaks") ~= nil then setOption("grass_tweaks", 0) end
   end
+end
+
+local function graphicsTab()
+  -- 0 Low, 1 Medium, 2 High (render/graphics_tier.h): what the first start picked for this computer.
+  local tier = API.settings.Option("gpu_tier")
+  panel("Graphics", function()
+    if tier ~= nil then
+      local tierName = ({ [0] = "Low", [1] = "Medium", [2] = "High" })[tier] or "High"
+      row("Detect", "Sets the graphics this computer's graphics card and processor suit, as the first start did: "
+          .. tierName .. " here (Low also uses the classic lighting, without upscaling or radial flora). Anti-aliasing and the upscaler change the next time the game starts.", function()
+        if ui.Button("Use " .. tierName .. " for This Computer", 0, 0) then setOption("detect_graphics", 1) end
+      end, "detect_graphics")
+    end
+  end, function()
+    panel("Graphics - Anti-aliasing & Upscaling", function()
+      combo("msaa", "Anti-aliasing", { "Off", "2x MSAA", "4x MSAA", "SMAA" },
+        "MSAA smooths edges by drawing extra samples of every pixel; it takes effect with Apply or the next time the game starts. "
+          .. "SMAA smooths the edges it finds in the finished picture: much cheaper, but it can miss very thin lines "
+          .. "and texture detail. With modern lighting (Vulkan) it also calms far buildings and ground while you move, for "
+          .. "a little more GPU time and graphics memory. Switching between Off and SMAA applies at once.")
+      if aaNeedsRestart(API.settings.Option("msaa")) then
+        applyNote("anti-aliasing")
+      end
+      -- 0 Off, -1 Fast (Vulkan only), 1 FSR 1, 2 Temporal, 3 FSR 3.1, then 4 on the renderer's own (MetalFX) and the
+      -- upscaler add-ons installed (render/temporal.h upscaler_choice); every one from 2 on is temporal.
+      if (upscalerAtStart or 0) >= 2 then
+        note("The temporal upscalers smooth edges themselves: MSAA and SMAA are off while one is on.")
+      end
+      local fastUpscale = API.settings.Option("fast_upscale") == 1
+      local upscalers = { "Off", "AMD FSR 1", "Temporal (TAA)", "AMD FSR 3.1" }
+      local upscalerValues = { 0, 1, 2, 3 }
+      if fastUpscale then
+        table.insert(upscalers, 2, "Fast")
+        table.insert(upscalerValues, 2, -1)
+      end
+      local providerValue = 4 -- render/temporal.h kFirstProviderChoice
+      for _, name in ipairs(API.settings.OptionChoices("upscaler_providers") or {}) do
+        upscalers[#upscalers + 1] = name
+        upscalerValues[#upscalerValues + 1] = providerValue
+        providerValue = providerValue + 1
+      end
+      -- One paragraph for each choice, in the list's order.
+      local upscalerHelp = "Off: Draws the 3D world at full size with no upscaling and no Frame Generation."
+        .. (fastUpscale and "\n\nFast: Fastest but least pretty upscale. For very low end computers." or "")
+        .. "\n\nAMD FSR 1: Sharpens each frame on its own, below a render scale of 100."
+        .. "\n\nTemporal (TAA): Hailstone's own. Builds a smooth picture over several frames at every render scale and replaces MSAA."
+        .. "\n\nAMD FSR 3.1: AMD's. Also builds a smooth picture over several frames at every render scale and replaces MSAA."
+        .. "\n\nMetalFX: Apple's, with the Metal renderer on a Mac."
+        .. "\n\nAdd-ons: Upscalers installed as add-ons work as FSR 3.1 does. One the graphics card cannot run falls back to FSR 3.1."
+        .. (fastUpscale and "\n\nOff, Fast and AMD FSR 1 switch at once. The others take effect with Apply or the next time the game starts."
+          or "\n\nTakes effect with Apply or the next time the game starts.")
+      combo("upscaler", "Upscaler", upscalers, upscalerHelp, upscalerValues)
+      local upscaler = API.settings.Option("upscaler")
+      local active = API.settings.Option("active_upscaler")
+      if active and active ~= upscaler then
+        local activeName = "an add-on"
+        for i, v in ipairs(upscalerValues) do if v == active then activeName = upscalers[i] end end
+        note("Currently running " .. activeName)
+      end
+      -- Off, Fast and FSR 1 draw the same way (all Fsr1), so a change between them needs no restart.
+      if upscaler ~= nil and upscalerAtStart ~= nil and upscaler ~= upscalerAtStart
+          and (upscaler >= 2 or upscalerAtStart >= 2) then
+        applyNote("the upscaler")
+      end
+      -- A Low computer (render/graphics_tier.h): FSR 3.1 and frame generation cost more than they give back there.
+      if tier == 0 and (upscaler == 3 or API.settings.Option("frame_gen") == 1) then
+        note("AMD FSR 3.1 and Frame Generation are slow on this computer's graphics: Off or AMD FSR 1 is faster here.")
+      end
+      -- Off draws at full size without frame generation: the settings below would do nothing.
+      local off = upscaler == 0
+      -- The usual presets (render/temporal.h UpscaleQuality), each a render scale; Custom is the slider's own.
+      local temporal = (upscalerAtStart or 0) >= 2
+      if not off then
+        combo("upscale_quality", "Upscale Quality",
+          { temporal and "Native AA" or "Native (no anti-aliasing)", "Quality", "Balanced", "Performance",
+            "Ultra Performance", "Custom" },
+          "Native draws the 3D world at full size (with Temporal or FSR 3.1 that is anti-aliasing alone). Quality, Balanced, Performance and Ultra Performance draw it at 67, 59, 50 and 33 % and upscale it: lower is faster and softer. Custom is the Render Scale below.")
+        -- Frame generation needs a temporal upscaler running: one chosen but not yet started shows it with a note.
+        if temporal or (upscaler or 0) >= 2 then
+          check("frame_gen", "Frame Generation",
+            "Shows a frame made between each two the game draws, from their motion: smoother movement on a high refresh rate screen. The game then draws at most half the refresh rate, keeps vertical sync on and reacts a little later. Needs a temporal upscaler: Temporal, AMD FSR 3.1, MetalFX or an add-on's.")
+          if not temporal and API.settings.Option("frame_gen") == 1 then
+            note("Frame Generation starts when the new upscaler does, after Apply or a restart.")
+          end
+        end
+        slider("render_scale", "Render Scale", 33, 100, pct,
+          "Draws the 3D world at this share of its size and upscales it. Lower is faster and softer; the interface stays sharp.")
+        if (API.settings.Option("render_scale") or 100) < 100 or temporal then
+          ticks("sharpness", "Upscale Sharpening", function(t) return pct(t * 5) end,
+            "How much the upscaled picture is sharpened.")
+        end
+      end
+    end)
+    -- The rendering preset, then the choices it makes where they are left at "Preset" (render/render_quality.h).
+    panel("Graphics - Rendering Effects", function()
+      combo("render_preset", "Rendering preset", { "Original", "Economy", "Balanced", "Cinematic" },
+        "Sets the nine effects below together, wherever they are left at \"Preset\". Original: none of them. Economy: character streaming and distant animation LOD, which save work. Balanced: Economy with Horizon AO and material detail. Cinematic: all of them except distant animation LOD; the slowest preset. Applies with Apply or at the next start.")
+      combo("actor_stream", "Character streaming", { "Preset", "Off", "On" },
+        "Loads the full-size character textures of a texture pack only for characters near you, which saves graphics memory. Does nothing without such a pack. \"Preset\" follows the rendering preset. Applies with Apply or at the next start.")
+      combo("animation_lod", "Distant animation LOD", { "Preset", "Off", "On" },
+        "Characters far from you change their pose less often, down to about 15 times a second, which saves work in crowds. They still move and turn every frame. \"Preset\" follows the rendering preset. Applies with Apply or at the next start.")
+      combo("horizon_ao", "Horizon AO", { "Preset", "Off", "On" },
+        "A more exact way to work out Ambient Occlusion's soft contact shadows. Needs Ambient Occlusion on and modern lighting. \"Preset\" follows the rendering preset. Applies with Apply or at the next start.")
+      combo("indirect_light", "Indirect light", { "Preset", "Off", "On" },
+        "Light bounces off nearby surfaces and carries some of their color onto what is around them, and short contact shadows fall away from the sun or moon (modern lighting). It only knows what is on the screen. \"Preset\" follows the rendering preset. Applies with Apply or at the next start.")
+      combo("planar_water", "Water reflections", { "Preset", "Off", "On" },
+        "Calm water mirrors the scenery around it, even some that is outside the view (modern lighting). \"Preset\" follows the rendering preset. Applies with Apply or at the next start.")
+      combo("light_shafts", "Cloud shadows and shafts", { "Preset", "Off", "On" },
+        "Clouds cast drifting shadows on the ground, and shafts of light show through gaps in the scenery (modern lighting). \"Preset\" follows the rendering preset. Applies with Apply or at the next start.")
+      combo("world_light", "Local lighting and soft shadows", { "Preset", "Off", "On" },
+        "Characters and doors near you take on the light and color of the spot they stand in, and sun shadows get softer the further they fall from what casts them (modern lighting). With Colour Grade on, dark interiors can look a little brighter. \"Preset\" follows the rendering preset. Applies with Apply or at the next start.")
+      combo("world_fx", "Mist and world interactions", { "Preset", "Off", "On" },
+        "Drifting mist and dust, footprints in snow and wet ground, ripples in water, grass pressed down underfoot, and more variety in the grass and ground (modern lighting). \"Preset\" follows the rendering preset. Applies with Apply or at the next start.")
+      combo("surface_detail", "Material and foliage detail", { "Preset", "Off", "On" },
+        "The ground shows finer detail that repeats less, plants glow with the sun behind them, and shiny materials reflect the sky (modern lighting). \"Preset\" follows the rendering preset. Applies with Apply or at the next start.")
+    end)
+    -- Hailstone: particle sets (docs/graphics.md "Particle sets"): each row has a Solo, a Group and a Raid choice; the
+    -- client uses the set that matches the player's grouping (a raid over a group), and a Group or Raid choice left at
+    -- "Same as solo" follows the Solo one.
+    panel("Graphics - Particles", function()
+      slider("SpellParticleOpacity", "Spell Opacity (restart)", 0, 100, pct, "How solid spell particles look: lower is more see-through, and 0% hides them. Shared by all characters. Restart Hailstone to apply.")
+      slider("ActorParticleOpacity", "Actor Opacity (restart)", 0, 100, pct, "How solid the particles of creatures and glowing weapons look: lower is more see-through, and 0% hides them. Shared by all characters. Restart Hailstone to apply.")
+      local DENSITIES = { "Off", "Low", "Medium", "High" }
+      local SET_CHOICES = { "Same as solo", "Off", "Low", "Medium", "High" }
+      local SETS = { { key = nil, label = "Solo" }, { key = "group", label = "Group" }, { key = "raid", label = "Raid" } }
+      local inForce = API.settings.Option("particle_set") -- 0 solo, 1 group, 2 raid; nil: no sets
+      local gap = 6 * U
+      local function columnWidth() return (ui.GetContentRegionAvail() - 2 * gap) / 3 end
+      local function pick(id, choices, v, w)
+        ui.SetNextItemWidth(w)
+        if ui.BeginCombo("##" .. id, choices[v + 1] or tostring(v)) then
+          for i, c in ipairs(choices) do
+            if ui.Selectable(c .. "##" .. i, i - 1 == v) then setOption(id, i - 1) end
+          end
+          ui.EndCombo()
+        end
+      end
+      local function sets(name, label, tooltip)
+        if inForce == nil then return combo(name, label, DENSITIES, tooltip) end
+        local solo = API.settings.Option(name)
+        if solo == nil then
+          lastRowShown = false
+          return
+        end
+        row(label, tooltip, function()
+          local w = columnWidth()
+          pick(name, DENSITIES, solo, w)
+          for s = 2, 3 do
+            local id = SETS[s].key .. "." .. name
+            ui.SameLine(0, gap)
+            pick(id, SET_CHOICES, API.settings.Option(id) or 0, w)
+          end
+        end, name)
+      end
+      if inForce ~= nil and search == "" then
+        row("Particle Set", "Solo, in a group, in a raid: the client switches as you join or leave a group or raid, a "
+          .. "raid first. A Group or Raid choice left at \"Same as solo\" follows the Solo one.", function()
+          local w = columnWidth()
+          for s, set in ipairs(SETS) do
+            if s > 1 then ui.SameLine(0, gap) end
+            local text = s == inForce + 1 and (set.label .. " (now)") or set.label
+            if s == inForce + 1 then
+              local a = C.accent
+              ui.TextColored(a[1], a[2], a[3], a[4], text)
+            else
+              ui.TextDisabled(text)
+            end
+            ui.SameLine(0, 0)
+            ui.Dummy(math.max(0, w - ui.CalcTextSize(text)), 0)
+          end
+        end)
+      end
+      sets("spell_particle_density", "Spell Particle Density", "How many particles spells give off.")
+      -- Hailstone: whose spells, each on top of the spell density (the original's "On For" filter is not offered).
+      sets("spell_particles_self", "Your Spell Particles",
+        "Spells you cast and spells that land on you, on top of the spell particle density.")
+      sets("spell_particles_players", "Other Players' Spell Particles",
+        "Spells other players cast, on top of the spell particle density.")
+      sets("spell_particles_npcs", "NPC Spell Particles",
+        "Spells NPCs cast, pets and mercenaries included, on top of the spell particle density.")
+      check("spell_crowd_limit", "Thin Crowded Spell Effects",
+        "When very many spell effects cover the screen at once, as in a raid, the largest ones show fewer particles, so "
+          .. "the screen does not turn white or black. Spells you or your pets cast and smaller effects stay whole.")
+      sets("environment_particle_density", "Environment Particle Density",
+        "How many particles the zone's clouds give off: torches, braziers, smoke and mist (/particledensity, which "
+          .. "changes the set in use).")
+      sets("actor_particle_density", "Actor Particle Density", "How many particles creatures and glowing weapons give off.")
+    end)
+    panel("Graphics - View Distance", function()
+      ticks("view_distance", "View Distance", function(t) return string.format("%.2fx", 1 + t * 0.25) end,
+        "How far the modern lighting draws, times the original's distance.")
+      ticks("clip_plane", "Far Clip Plane", function(t) return pct(t * 100 // 20) end,
+        "The original's view distance setting (the classic lighting draws this far; modern multiplies it).")
+      slider("tree_detail", "Tree Detail Distance", 50, 200, pct,
+        "How far a texture pack's generated trees keep their full and middle detail. Lower is faster; further trees turn to simpler ones sooner.")
+      check("distance_blur", "Distance Blur", "Softens the far distance a little (modern lighting).")
+    end)
+    -- What costs or saves frame time with the picture meant to stay the same, or nearly.
+    panel("Graphics - Performance", function()
+      combo("gpu_culling", "GPU culling", { "Adaptive", "CPU", "GPU" }, "Adaptive: the GPU skips scenery hidden behind other scenery, where that saves time. It needs modern lighting, the depth pre-pass and single-sample depth; without them the CPU draws as usual. Applies with Apply or at the next start.", { 2, 1, 3 })
+      check("depth_prepass", "Depth Pre-pass",
+        "Draws the zone's shapes once without lighting first, then lights only what is in front, so surfaces hidden behind others are not lit (modern lighting). Applies at once, so you can compare.")
+      combo("zone_light", "Coarse Lamp Light", { "Off", "Automatic, fine (2 x 1)", "Automatic (2 x 2)" },
+        "Works out the light of lamps, torches and spells on the zone at a coarser rate where many lamps shine, " ..
+        "and leaves views with few lamps as they are; sunlight and textures stay sharp, so it saves GPU time in lit " ..
+        "cities with a difference that is hard to see. Needs modern lighting, the depth pre-pass, MSAA off and a GPU " ..
+        "with variable-rate shading; works with SMAA and every upscaler. Applies at once.")
+      combo("actor_lamps", "Character Lamp Light", { "Exact", "Fast" },
+        "Exact: every zone lamp lit at every pixel of a character. Fast: lamps far from a character and without " ..
+        "a shadow are worked out once per character; slightly faster, a small change to the picture " ..
+        "(modern lighting). Applies at once.")
+    end)
+  end)
+  -- Hailstone's grass: Close and Far have the same rows in the same order, then what one of them alone has.
+  local function units(v) return string.format("%d units", v) end
+  local function degrees(v) return string.format("%d degrees", v) end
+  panel("Environment", function()
+    check("horizon_hills", "Horizon Hills",
+      "Land, hills and mountains past the edges of outdoor zones, in the zone's own ground, so the world does not end in haze (modern lighting; scenery only).")
+    check("zone_fog", "Zone Edge Fog",
+      "A fog bank on the ground past the edges of outdoor zones, so the world fades into mist at a zone line instead of ending; the far mountains rise out of it (modern lighting).")
+    check("volumetric_clouds", "Volumetric Clouds",
+      "Clouds with depth that drift with the wind, light with the sun and close over in a storm, in place of the painted cloud layer (modern lighting, open skies). Turn off if the frame rate drops outdoors.")
+    slider("night_life", "Fireflies and Wisps", 0, 200, pct,
+      "How many groups of fireflies and will-o-wisps gather over the grass outdoors on clear nights, and how many are in each (modern lighting). The nearest groups light the ground faintly. 0% is none.")
+    check("breath", "Breath in the Cold",
+      "While snow falls or lies on the ground, and always in frozen zones such as Everfrost and the Velious wastes, people and creatures near you breathe out puffs of mist, quicker when they run. Uses the actor particle density.")
+  end, function()
+    panel("Environment - Grass", nil, function()
+      panel("Grass - All", function()
+        -- The presets: each sets every grass slider but Flora Distance; Custom once one is moved off them.
+        local tweaks = API.settings.OptionChoices("grass_tweaks")
+        if tweaks ~= nil and #tweaks > 0 then
+          combo("grass_tweaks", "Grass Preset", tweaks,
+            "Sets the sliders of all four Grass groups together, all but Flora Distance. Default is full grass near you that gets thinner and taller further out. Old is as much grass as there was before these sliders, which is faster. Moving a slider makes it Custom, and choosing Custom later brings your own settings back.")
+          if API.settings.Option("grass_slope_waits") == 1 then applyNote("where the grass grows") end
+        end
+        check("grass", "Radial Flora",
+          "Grass, flowers and ferns on the newer zones' open ground, and Hailstone's grass on classic zones such as East Commonlands (/showgrass).")
+        slider("flora_distance", "Flora Distance", 400, 2400, units,
+          "How far round the camera shrubs, flowers, ferns and the newer zones' own plants are drawn. Past 400 units they thin out with distance. Further is slower. Hailstone's grass has its own: End Distance under Grass - Far.")
+        slider("grass_blade_width", "Blade Width", 25, 300, pct,
+          "How wide each blade of Hailstone's grass is, near and far. Wider covers more of the ground.")
+        slider("grass_face", "Face Camera", 0, 100, pct,
+          "How far the blades of Hailstone's grass turn their flat side to the camera, which makes it look fuller (modern lighting). 0% is not at all.")
+        slider("grass_moss_height", "Moss Grass Height", 25, 100, pct,
+          "How tall Hailstone's grass stands on moss, next to its height on other ground. Only the Ruined City of Dranik, the Bloodfields and the Causeway say where their moss is. 100% is as tall as the rest; shorter shows more of the ground.")
+        slider("grass_fade_amount", "Fade Out Amount", 0, 100, pct,
+          "How far the grass shrinks into the ground at End Distance (Grass - Far) and past Slope Fade Distance, and the other plants at the edge of Flora Distance. 100% is all the way, so none appears suddenly as you move. 0% turns the fade off: grass keeps its full height all the way, and appears at the edge as you move.")
+        if API.settings.Option("grass_fade_amount") ~= 0 then
+          slider("grass_fade_length", "Fade Out Length", 0, 100, function(v)
+              return string.format("%d%% (%d units)", v, (API.settings.Option("grass_far_end") or 0) * v // 100)
+            end,
+            "How far before End Distance (Grass - Far) the fade starts, as a share of that distance (the units shown). Other plants take the same share of Flora Distance. 20% is normal; 100% starts it right by you.")
+        end
+        slider("grass_slope_limit", "Slope Limit", 45, 90, degrees,
+          "The steepest ground that grows grass on the classic zones. 45 is each zone's own limit; higher grows it on steeper hills and cliffs too, which is slower.")
+        if API.settings.Option("grass_slope_waits") == 1 then applyNote("where the grass grows") end
+        slider("grass_slope_start", "Slope Start Angle", 0, 80, degrees,
+          "How steep the ground must be before Slope Thickness and Slope Lean begin. Both grow gradually from there. Lower thickens gentler slopes too, which is slower.")
+        slider("grass_slope_thickness", "Slope Thickness", 0, 1000, pct,
+          "How much more of Hailstone's grass grows on slopes, so they look covered: a little from Slope Start Angle, steadily more the steeper the ground. It adds to what the close and far Grass Density grow. 0% is none; higher is thicker and slower.")
+        slider("grass_lean", "Slope Lean", -300, 300, pct,
+          "How far the blades of Hailstone's grass lean on slopes. It starts at Slope Start Angle and goes by the slope: the steeper, the closer they lie to it. Over 0% they lean uphill, under 0% they hang downhill, and 0% is upright.")
+        if API.settings.Option("grass_fade_amount") ~= 0 then
+          slider("grass_slope_fade", "Slope Fade Distance", 0, 1000, units,
+            "How far from your character the grass that Slope Thickness adds stays at full height. It shrinks away over Slope Fade Length past that. Higher is slower.")
+          slider("grass_slope_fade_length", "Slope Fade Length", 0, 500, units,
+            "How far past Slope Fade Distance the grass that Slope Thickness adds takes to shrink away. 0 ends it at once.")
+        end
+      end)
+      panel("Grass - Close", function()
+        slider("grass_density", "Grass Density", 25, 300, pct,
+          "How thick Hailstone's grass on the classic zones grows round your character, out to Grass Distance. Lower is sparser and faster; higher is thicker and slower.")
+        slider("grass_length", "Grass Length", 25, 200, pct,
+          "How long the blades of Hailstone's grass are round your character, out to Grass Distance. 100% is each zone's normal length.")
+        slider("grass_full_distance", "Grass Distance", 40, 200, units,
+          "How far the close grass keeps its full thickness and length, counted from your character. From there it changes gradually into the far grass. Further is slower.")
+      end)
+      panel("Grass - Far", function()
+        slider("grass_density_far", "Grass Density", 0, 300, pct,
+          "How thick Hailstone's grass is from Start Distance on. It is never thicker than the close grass. 0% grows none out there. Lower is sparser and faster; higher is thicker and slower.")
+        slider("grass_length_far", "Grass Length", 25, 200, pct,
+          "How long the blades of Hailstone's grass are from Start Distance on. 100% is each zone's normal length.")
+        slider("grass_far_start", "Start Distance", 50, 600, units,
+          "How far from your character the close grass has fully changed into the far grass. It is always a little further out than the close Grass Distance. Further is thicker and slower.")
+        slider("grass_far_end", "End Distance", 50, 2400, units,
+          "How far from your character Hailstone's grass is drawn at all. Nearer is faster. Past 1,200 units it uses wider, sparser squares. Flora Distance is for the other plants and does not change it.")
+        slider("grass_far_widening", "Blade Widening", 0, 200, pct,
+          "How much wider the blades get with distance, to cover for there being fewer. 100% is normal, up to 2.3 times as wide; 0% keeps them as wide as near you.")
+        check("grass_wide_squares", "Wide Squares",
+          "Draws fewer squares of the far grass and makes each one wider to fill the gaps. Off keeps every square as it is near you, out to 1,200 units, which is thicker and slower the further End Distance is.")
+        if API.settings.Option("grass_wide_squares") == 1 then slider("grass_wide_start", "Wide Squares Start", 50, 1100, units,
+          "How far from your character the squares start to widen. They are twice as wide 120 units past it, and four times by twice as far as that. Nearer is faster.") end
+        check("grass_far_plain", "Flat Blades",
+          "Thins the far grass a second time and turns each tuft into one flat blade. Off keeps full tufts at this Grass Density all the way out, which is slower.")
+        if API.settings.Option("grass_far_plain") == 1 then slider("grass_plain_distance", "Flat Blades Distance", 60, 1700, units,
+          "How far from your character all the grass has become flat blades. It changes gradually from Start Distance to here, and is always a little further out than that. Nearer is faster.") end
+      end)
+      panel("Grass - Above", function()
+        slider("grass_fill", "Fill Amount", 0, 700, pct,
+          "How much new grass grows in round your character as you zoom out and look down, in a circle that widens with the zoom, so less bare ground shows. First person has none. 0% is none; higher is thicker and slower.")
+        slider("grass_fill_angle", "Fill Start Angle", 0, 80, degrees,
+          "How far down the camera must look before the fill starts: 0 is level, 90 straight down. From there it grows to all of Fill Amount looking nearly straight down. Lower fills in sooner, which is slower.")
+        slider("grass_fill_size", "Fill Size", 25, 400, pct,
+          "How large the filled circle round your character is. It widens as you zoom out: 100% is one and a half times the zoom. Larger is slower.")
+        slider("grass_fill_zoom", "Fill Full Zoom", 1, 60, units,
+          "How far you must zoom out for all of Fill Amount to have grown in. Lower fills in sooner.")
+      end)
+    end)
+    panel("Environment - Flags & Banners", function()
+      slider("flag_sway", "Flag Movement", 0, 200, pct,
+        "How far flags on poles ripple in the wind (modern lighting). 100% is normal; 0% keeps them still.")
+      slider("flag_sway_speed", "Flag Speed", 0, 200, pct,
+        "How fast flags on poles ripple (modern lighting). 100% is normal; a storm still hurries them.")
+      slider("banner_sway", "Banner Movement", 0, 200, pct,
+        "How far banners and flags hanging from a bar sway in the wind (modern lighting). 100% is normal; 0% keeps them still. They never swing into the wall behind them, and move less indoors.")
+      slider("banner_sway_speed", "Banner Speed", 0, 200, pct,
+        "How fast hanging banners sway (modern lighting). 100% is normal; a storm still hurries them.")
+    end)
+  end)
+  -- Texture packs (display.texture_folder): a folder of the Hailstone folder's textures/, such as an HD pack built by
+  -- Hailstone Texture Studio (a tool add-on, docs/addons.md), read at the next start.
+  local pack = API.settings.Option("texture_pack")
+  if pack ~= nil then
+    packAtStart = packAtStart or pack
+    panel("Textures", function()
+      row("Texture Pack", "Replacement textures from a folder of Hailstone's textures folder. Off: the game's own.",
+        function()
+          local choices = API.settings.OptionChoices("texture_pack")
+          if ui.BeginCombo("##texture_pack", choices[pack + 1] or "A folder of its own") then
+            for i, name in ipairs(choices) do
+              if ui.Selectable(name, i == pack + 1) then setOption("texture_pack", i - 1) end
+            end
+            ui.EndCombo()
+          end
+        end, "texture_pack")
+      if pack ~= packAtStart then note("Restart the game to change the texture pack.") end
+      check("relief", "Ground Relief",
+        "Texture packs built with photo ground and maps give the ground depth up close: stones and grass clumps hide one another and cast small shadows (modern lighting). Applies at once.")
+      if search == "" then
+        ui.TableNextRow()
+        ui.TableNextColumn()
+        ui.TableNextColumn()
+        local studio = API.settings.Option("texture_studio")
+        if studio == 1 then
+          if ui.Button("Texture Studio...", 0, 0) then API.settings.SetOption("texture_studio", 1) end
+          tip("Builds an HD texture pack from your own game files on your graphics card (a program of its own).")
+        elseif studio == 2 then
+          ui.TextDisabled("Texture Studio is switched off in Add-ons: switch it on there to start it.")
+        else
+          ui.TextDisabled("Texture Studio builds HD packs: install it from Add-ons on the login screen.")
+        end
+      end
+    end)
+  end
+  panel("Character & NPC", function()
+    check("ground_npcs", "Ground Floating NPCs",
+      "Draws an NPC the server left standing in the air on the ground below it (up to 50 units). Flying and levitating NPCs stay up.")
+    -- The character's choice overrides the initial Hero's Forge mask.
+    combo("hero_forge_armor", "Hero's Forge Armor",
+      { "None", "Me", "My Group", "My Raid", "All PCs", "Me + NPCs", "Group + NPCs", "Raid + NPCs", "All" },
+      "Whose Hero's Forge armor is shown. Changes at once.")
+  end, function()
+    -- Animation packs (display.animation_packs, one pack here): a folder of the Hailstone folder's animations/, used at
+    -- once (the models already built read it again; each animation changes as it next starts). Several packs, a path
+    -- or a folder that is gone show as hailstone.ini's own and stay until another choice is made.
+    local anim = API.settings.Option("animation_pack")
+    panel("Character & NPC - Animations", function()
+      if anim ~= nil then
+        row("Animation Pack", "Replacement animations from a folder of Hailstone's animations folder. Off: the game's own.",
+          function()
+            local choices = API.settings.OptionChoices("animation_pack")
+            if ui.BeginCombo("##animation_pack", choices[anim + 1] or "Set in hailstone.ini") then
+              for i, name in ipairs(choices) do
+                if ui.Selectable(name, i == anim + 1) and i ~= anim + 1 then setOption("animation_pack", i - 1) end
+              end
+              ui.EndCombo()
+            end
+          end, "animation_pack")
+      end
+      -- display.head_tracking (render/head_look.h), Hailstone's own.
+      check("head_tracking", "Head Tracking",
+        "Characters and creatures turn their heads toward whom they look at: you at your target, your target at its "
+          .. "target (or at you), your pet at its target.")
+      check("npc_looks", "NPCs Look at You",
+        "With Head Tracking on, NPCs that are not fighting look at you when you stand close in front of them.")
+    end)
+    panel("Character & NPC - Models (restart)", function()
+      local restart = "Shared by all characters. Restart Hailstone to apply."
+      local models = { "Old Models", "New Models" }
+      combo("UseLuclinElementals", "Elementals", models, "Old Models: every elemental has the same body, colored by its element. New Models: each element has a body of its own. " .. restart)
+      combo("AllLuclinPcModelsOff", "Player Models", models,
+        "Old Models: the original game's player models. New Models: the more detailed ones that came with Shadows of Luclin, by your choices below. Old Models overrides those choices without clearing them. " .. restart, { 1, 0 })
+      if API.settings.Option("AllLuclinPcModelsOff") == 0 then
+        local each = "Which model characters of this race and sex have: the original one (Old Models) or the more detailed one (New Models). " .. restart
+        for _, race in ipairs({ "Human", "Barbarian", "Erudite", "Wood Elf", "High Elf", "Dark Elf", "Half Elf",
+                                "Dwarf", "Troll", "Ogre", "Halfling", "Gnome", "Iksar", "Vah Shir" }) do
+          local key = "UseLuclin" .. race:gsub(" ", "")
+          combo(key .. "Male", race .. " Male", models, each)
+          combo(key .. "Female", race .. " Female", models, each)
+        end
+      end
+    end)
+    -- The scene behind character select (display.select_scene): Hailstone's, the original's, then each of select-scenes/.
+    local scene = API.settings.Option("select_scene")
+    if scene ~= nil then
+      panel("Character & NPC - Select Screen", function()
+        row("Scene", "The scene behind character select and creation, and your character on the login screen. Install more from Add-ons.",
+          function()
+            local choices = API.settings.OptionChoices("select_scene")
+            if ui.BeginCombo("##select_scene", choices[scene + 1] or "Missing: Hailstone") then
+              for i, name in ipairs(choices) do
+                if ui.Selectable(name, i == scene + 1) then setOption("select_scene", i - 1) end
+              end
+              ui.EndCombo()
+            end
+          end, "select_scene")
+      end)
+    end
+  end)
 end
 
 -- ---------------------------------------------------------------- Individual Sounds
@@ -1739,8 +1821,8 @@ local function audioTab()
     check("mute", "Mute All Sound", "Silences music and sounds without changing the volumes.")
     check("mute_in_background", "Mute in Background",
       "Silences music and sounds while another window has the focus (a Hailstone option).")
-    slider("master", "Master Volume", 0, 100, pct)
-    slider("music", "Music", 0, 100, pct)
+    slider("master", "Master Volume", 0, 100, pct, "The volume of everything you hear: the music and every sound.")
+    slider("music", "Music", 0, 100, pct, "The volume of the game's music.")
     slider("effects", "Sound Effects", 0, 100, pct, "Spells, combat and the world's sounds.")
     slider("npc_hits", "NPC Hit Sounds", 0, 100, pct,
       "NPCs being hit, blocking and dodging, on top of Sound Effects (a Hailstone option).")
@@ -1927,7 +2009,7 @@ local function controlsTab()
     check("mouse_wheel_zoom", "Mouse Wheel Zoom", "The mouse wheel moves the camera in and out.")
     check("mouse_look", "Mouse Look", "Holding the right mouse button turns the view.")
     check("look_spring", "Look Spring", "The view springs back level when you move.")
-    check("mouse_turn_zoom", "Turn Zoom Camera", "Toggle this to enable or disable zoom camera turning.")
+    check("mouse_turn_zoom", "Turn Zoom Camera", "Holding the left mouse button also turns the camera while it is zoomed out behind your character.")
     check("mouse_right_handed", "Right-handed Mouse", "Off: the mouse's left and right buttons are swapped.")
     slider("mouse_sensitivity", "Mouse Sensitivity", 0, 20, nil, "How far the view turns for a mouse movement.")
     if API.spells and API.spells.ClickCasting then
@@ -2251,23 +2333,25 @@ local function addonsPage()
 end
 
 -- ---------------------------------------------------------------- window
-local WINDOW_SECTIONS = { Window = true, ["Frame Rates"] = true }
-local RENDER_SECTIONS = { Particles = true, Picture = true, ["Character Models and Lighting (restart)"] = true }
+local WINDOW_SECTIONS = { Window = true, Picture = true, ["Frame Rates"] = true }
 local HUD_SECTIONS = { Interface = true, ["Idle fading"] = true, ["Offscreen Group Indicators"] = true,
   ["Target Ring"] = true, Windows = true }
 local CHARACTER_SECTIONS = { Character = true, Combat = true, Items = true, Purchases = true,
   ["Mercenaries and Offline Mode"] = true, ["Movement and Clicking"] = true }
 local SOCIAL_SECTIONS = { Social = true, Mail = true }
-local CAMERA_SECTIONS = { View = true, ["Isometric Camera"] = true }
+local CAMERA_SECTIONS = { ["Isometric Camera"] = true }
 local ACCESS_SECTIONS = { Accessibility = true }
 
 local function graphicsPage()
   rememberGraphicsStart()
   graphicsPreset()
   drawSections(displayTab, WINDOW_SECTIONS)
+  lightingPanel()
+  cameraPanel()
+  graphicsTab()
   local stream = API.settings.Option("streamer_supported")
   if stream ~= nil then
-    section("Streamer Mode (Vulkan only)", function()
+    panel("Streamer Mode (Vulkan only)", function()
       if stream == 0 then
         row("Stream output", "Streamer Mode requires Vulkan.", function()
           ui.TextWrapped("Available in the main client running Vulkan.")
@@ -2287,26 +2371,7 @@ local function graphicsPage()
       note("720p and 1080p are maximum sizes. Native uses the game's full resolution and can slow the game the most.")
     end)
   end
-  if API.settings.Option("camera_fade_enabled") ~= nil then
-    section("Camera Obstruction Fading", function()
-      check("camera_fade_enabled", "Fade Obstructions",
-        "Fade models that block your view. In first person, only nearby allies and companions can fade, "
-        .. "and only if you turn on their options below. Fading keeps your click-through settings.")
-      check("camera_fade_equipment", "Your Equipment",
-        "Fade your weapons, shield or attached helmet when they block the view.")
-      check("camera_fade_self", "Your Character", "Fade your character when the third-person camera gets very close.")
-      check("camera_fade_allies", "Group and Raid",
-        "Fade other players in your group or raid. Enemies and your current target stay visible.")
-      check("camera_fade_pets", "Pets and Mercenaries",
-        "Fade your own pets and mercenaries and those of your group or raid. Your current target stays visible.")
-      slider("camera_fade_minimum", "Minimum Opacity", 5, 80, pct,
-        "How much of an obstruction remains visible at full fade. Lower values make it easier to see through.")
-    end)
-  end
-  if search ~= "" or ui.CollapsingHeader("Advanced rendering") then
-    graphicsTab()
-    drawSections(displayTab, RENDER_SECTIONS)
-  end
+  restoreGraphics()
 end
 
 local function interfacePage()
@@ -2626,9 +2691,9 @@ end
 
 local PAGES = {
   { "Graphics & Display", "Graphics", graphicsPage, group = "Client", target = "section:display",
-    extraTarget = "section:graphics", help = "Window mode, frame rates and rendering quality" },
+    extraTarget = "section:graphics", help = "Window mode, frame rates, lighting, camera and rendering quality" },
   { "Interface", "Interface", interfacePage, help = "HUD, nameplates, layouts and tooltips" },
-  { "Controls", "Controls", controlsPage, help = "Mouse, camera and keyboard bindings" },
+  { "Controls", "Controls", controlsPage, help = "Mouse, isometric camera and keyboard bindings" },
   { "Audio", "Audio", audioTab, help = "Volume, individual sounds and effects" },
   { "Accessibility", "Accessibility", accessibilityPage, help = "Shared across all characters" },
   { "Gameplay", "General", function() drawSections(generalTab, CHARACTER_SECTIONS) end, group = "In Game",
@@ -2784,7 +2849,7 @@ local function pages()
   if canApply then
     if ui.Button("Apply", 72 * U, 28 * U) then API.settings.SetOption("apply_graphics", 1) end
     if ui.IsItemHovered(ui.HoveredFlags.DelayShort) then
-      ui.SetTooltip("Makes the renderer again with the anti-aliasing, upscaler and Advanced rendering settings changed since the game started, all at once, behind a loading screen.")
+      ui.SetTooltip("Makes the renderer again with the anti-aliasing, upscaler, effects and ray-traced lighting settings changed since the game started, all at once, behind a loading screen.")
     end
     ui.SameLine()
   end

@@ -468,9 +468,9 @@ stays refused as in RoF2. Off, every hot button is refused in both cases as in R
 | Screenshot | Num - | |
 
 From first person or the centered view behind you, press **F9** once for the right shoulder and again for
-the left. The next press goes to overhead. **Options > Controls > View > Shoulder Offset** adjusts both sides.
-At 0% the cycle skips both shoulders. The six original views (first person, overhead, chase, user 1, user 2
-and tether) also have individual keys to bind.
+the left. The next press goes to overhead. **Options > Graphics & Display > Camera > Shoulder Offset** (Gamepad:
+**Options > Camera**) adjusts both sides. At 0% the cycle skips both shoulders. The six original views (first
+person, overhead, chase, user 1, user 2 and tether) also have individual keys to bind.
 
 ### Windows and actions
 

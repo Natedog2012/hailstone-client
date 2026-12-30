@@ -1567,7 +1567,7 @@ TEST_CASE("UI packs: leadership names follow received ranks, purchases and train
     }
 }
 
-TEST_CASE("UI packs (modern): the Options window offers textures and upscalers under Advanced rendering") {
+TEST_CASE("UI packs (modern): the Options window offers textures and upscalers in panels of their own") {
     fs::path src = fs::path(__FILE__).parent_path().parent_path() / "ui" / "modern";
     hailstone::test::ScratchDir dir_scratch("ui_pack_textures_test");
     fs::path dir = dir_scratch.path();
@@ -1615,7 +1615,7 @@ TEST_CASE("UI packs (modern): the Options window offers textures and upscalers u
             end
             ui.CollapsingHeader = function(label, ...)
                 local expanded = header(label, ...)
-                if label == "Advanced rendering" then record(label) end
+                if label == "Textures" or label:find("^Graphics") then record(label) end
                 return expanded
             end
             ui.Button = function(label, ...)
@@ -1653,13 +1653,171 @@ TEST_CASE("UI packs (modern): the Options window offers textures and upscalers u
         click("Undo Preset");
         CHECK(settings == high);
         REQUIRE(luaL_dostring(L, "assert(not restart)") == LUA_OK);
-        click("Advanced rendering");
-        CHECK(asked.contains("texture_pack"));
+        CHECK_FALSE(asked.contains("texture_studio"));
+        CHECK_FALSE(listed.contains("upscaler_providers"));
+        click("Textures"); // (the lower one first: a panel opened moves those under it)
+        CHECK(listed.contains("texture_pack"));
         CHECK(asked.contains("texture_studio")); // the Texture Studio button is offered
+        click("Graphics");
+        CHECK_FALSE(listed.contains("upscaler_providers")); // in a sub panel
+        click("Graphics - Anti-aliasing & Upscaling");
         // The Upscaler choices go on with the upscaler add-ons installed, one of them chosen.
         CHECK(asked.contains("upscaler"));
         CHECK(listed.contains("upscaler_providers"));
         CHECK(ImGui::FindWindowByName("UI errors") == nullptr);
+    }
+    ImGui::DestroyContext(ctx);
+}
+
+// Graphics & Display: each part a panel of its own, closed at first; a part of a part ("Lighting - Tweaks") only in its
+// open parent; a search looks into them all, open or not.
+TEST_CASE("UI packs (modern): the Options window's graphics settings are in panels, with sub panels") {
+    fs::path src = fs::path(__FILE__).parent_path().parent_path() / "ui" / "modern";
+    hailstone::test::ScratchDir dir_scratch("ui_pack_graphics_panels_test");
+    fs::path dir = dir_scratch.path();
+    fs::create_directories(dir / "game");
+    fs::copy(src, dir / "modern", fs::copy_options::recursive);
+    ImGuiContext* ctx = ImGui::CreateContext();
+    ImGui::GetIO().IniFilename = nullptr;
+    ImGui::GetIO().BackendFlags |= ImGuiBackendFlags_RendererHasTextures; // 1.92: the atlas is built by NewFrame
+    {
+        Session s(dir, "modern");
+        s.host.find_option = [](std::string_view) -> std::optional<int> { return 0; };
+        s.host.option_choices = [](std::string_view) { return std::vector<std::string>{"Default"}; };
+        lua_State* L = s.lua.state();
+        REQUIRE(s.lua.set_setting("options.section", "Graphics"));
+        // `forced`: the panels held open. `order`: the last frame's panels; `inside`: the panel each row was drawn in;
+        // `left`: where each row's label starts.
+        REQUIRE(luaL_dostring(L, R"lua(
+            forced, order, inside, headings, query, panelNow = {}, {}, {}, {}, "", nil
+            left = {}
+            local header, wrapped, separator, input = ui.CollapsingHeader, ui.TextWrapped, ui.SeparatorText,
+                ui.InputTextWithHint
+            ui.CollapsingHeader = function(label, ...)
+                order[#order + 1] = label
+                local open = header(label, ...)
+                if forced[label] then open = true end
+                panelNow = open and label or nil
+                return open
+            end
+            ui.TextWrapped = function(label, ...)
+                inside[label] = panelNow or "none"
+                wrapped(label, ...)
+                left[label] = ui.GetItemRect()
+            end
+            ui.SeparatorText = function(label, ...)
+                headings[label] = true
+                return separator(label, ...)
+            end
+            ui.InputTextWithHint = function(label, ...)
+                local value, changed = input(label, ...)
+                if label == "##optionssearch" then return query, value ~= query end
+                return value, changed
+            end
+            hs.ShowWindow("OptionsWindow", true)
+        )lua") == LUA_OK);
+        auto run = [&](const char* code) {
+            const int rc = luaL_dostring(L, code);
+            const std::string error = rc == LUA_OK ? "" : lua_tostring(L, -1);
+            INFO(error);
+            REQUIRE(rc == LUA_OK);
+        };
+        auto frame = [&](const char* setup) {
+            run(setup);
+            s.frames(3);
+            run("order, inside, headings, panelNow = {}, {}, {}, nil");
+            s.frames(1);
+            CHECK(ImGui::FindWindowByName("UI errors") == nullptr);
+        };
+        frame("");
+        run(R"lua(
+            local all = table.concat(order, "|")
+            assert(all == "Lighting|Camera|Graphics|Environment|Textures|Character & NPC|Streamer Mode (Vulkan only)", all)
+            assert(headings["Window"] and headings["Picture"] and headings["Frame Rates"])
+            assert(inside["Brightness"] == "none") -- always shown, in no panel
+            assert(not headings["Lighting"])
+            assert(not inside["Ambient Light"] and not inside["Shadows"])
+        )lua");
+        frame("forced = { Lighting = true, Graphics = true, Environment = true, "
+              "['Environment - Grass'] = true, ['Character & NPC'] = true, Camera = true }");
+        run(R"lua(
+            local all = table.concat(order, "|")
+            assert(all == "Lighting|Lighting - Shadows|Lighting - Tweaks|Lighting - Character|"
+                .. "Camera|Camera - Obstruction Fading|Graphics|Graphics - Anti-aliasing & Upscaling|"
+                .. "Graphics - Rendering Effects|Graphics - Particles|Graphics - View Distance|"
+                .. "Graphics - Performance|Environment|Environment - Grass|Grass - All|Grass - Close|"
+                .. "Grass - Far|Grass - Above|Environment - Flags & Banners|Textures|Character & NPC|"
+                .. "Character & NPC - Animations|Character & NPC - Models (restart)|Character & NPC - Select Screen|"
+                .. "Streamer Mode (Vulkan only)", all)
+            assert(inside["Multi-pass Lighting (restart)"] == "Lighting")
+            assert(inside["Bloom"] == "Lighting" and inside["Ray-traced indirect lighting"] == "Lighting")
+            assert(inside["Fireflies and Wisps"] == "Environment" and inside["Horizon Hills"] == "Environment")
+            assert(inside["Ground Floating NPCs"] == "Character & NPC" and inside["Hero's Forge Armor"] == "Character & NPC")
+            assert(inside["Max Camera Zoom"] == "Camera" and inside["Field of View"] == "Camera")
+            assert(inside["Shoulder Offset"] == "Camera")
+            assert(not inside["Ambient Light"] and not inside["Fade Obstructions"])
+        )lua");
+        frame(R"lua(
+            forced = setmetatable({}, { __index = function() return true end }) -- every panel open
+        )lua");
+        run(R"lua(
+            -- a panel's rows stand further in than those in no panel, and a sub panel's further still
+            assert(left["Tone Map"] > left["Brightness"], left["Tone Map"])
+            assert(left["Ambient Light"] > left["Tone Map"] and left["Max Camera Zoom"] == left["Tone Map"])
+            assert(left["Banner Speed"] == left["Ambient Light"] and left["Blade Widening"] > left["Banner Speed"])
+            assert(inside["Shadows"] == "Lighting - Shadows" and inside["Ambient Occlusion"] == "Lighting - Shadows")
+            assert(inside["Light Tweaks"] == "Lighting - Tweaks")
+            assert(inside["Ultravision Strength"] == "Lighting - Tweaks")
+            assert(inside["Dye Boost"] == "Lighting - Character")
+            assert(inside["Upscaler"] == "Graphics - Anti-aliasing & Upscaling")
+            assert(inside["Rendering preset"] == "Graphics - Rendering Effects")
+            assert(inside["Water reflections"] == "Graphics - Rendering Effects")
+            assert(inside["Spell Particle Density"] == "Graphics - Particles")
+            assert(inside["Far Clip Plane"] == "Graphics - View Distance")
+            assert(inside["GPU culling"] == "Graphics - Performance")
+            assert(inside["Blade Widening"] == "Grass - Far")
+            assert(inside["Banner Speed"] == "Environment - Flags & Banners")
+            assert(inside["Ground Relief"] == "Textures")
+            assert(inside["Head Tracking"] == "Character & NPC - Animations")
+            assert(inside["Player Models"] == "Character & NPC - Models (restart)")
+            assert(inside["Scene"] == "Character & NPC - Select Screen")
+            assert(inside["Fade Obstructions"] == "Camera - Obstruction Fading")
+        )lua");
+        frame("forced, query = {}, 'ambient light'");
+        run(R"lua(
+            assert(#order == 0, table.concat(order, "|"))
+            assert(inside["Ambient Light"] and headings["Lighting - Tweaks"])
+        )lua");
+        frame("query = 'blade widening'");
+        run(R"lua(assert(inside["Blade Widening"] and headings["Grass - Far"] and not headings["Lighting"]))lua");
+        // Every row in a panel has a tooltip, and one that says more than when a change applies.
+        frame(R"lua(
+            forced, query = setmetatable({}, { __index = function() return true end }), ""
+            tips = {}
+            local wrapped, text = ui.TextWrapped, ui.Text
+            local tipRow, tipping
+            ui.TextWrapped = function(label, ...)
+                tipRow = label
+                return wrapped(label, ...)
+            end
+            ui.IsItemHovered = function() return true end
+            ui.BeginTooltip = function() tipping = true return true end
+            ui.EndTooltip = function() tipping = false end
+            ui.Text = function(label, ...)
+                if tipping then tips[tipRow] = label return end
+                return text(label, ...)
+            end
+        )lua");
+        run(R"lua(
+            for label, where in pairs(inside) do
+                if where ~= "none" and label ~= "Available in the main client running Vulkan." then
+                    local tip = tips[label]
+                    assert(tip and tip ~= "", label .. " has no tooltip")
+                    assert(not tip:find("^Applies with") and not tip:find("^Shared by all"), label)
+                end
+            end
+            assert(tips["Rendering preset"]:find("Cinematic:", 1, true))
+        )lua");
     }
     ImGui::DestroyContext(ctx);
 }
@@ -1724,7 +1882,10 @@ TEST_CASE("UI packs (modern): the Options window's Upscaler lists Fast where Vul
             ui.IsItemHovered = function() return true end
             local header = ui.CollapsingHeader
             ui.CollapsingHeader = function(label, ...)
-                if label == "Advanced rendering" then header(label, ...) return true end
+                if label == "Graphics" or label == "Graphics - Anti-aliasing & Upscaling" then
+                    header(label, ...)
+                    return true
+                end
                 return header(label, ...)
             end
             hs.ShowWindow("OptionsWindow", true)
@@ -1847,7 +2008,10 @@ TEST_CASE("UI packs (modern): the Options window's Upscaler leaves Fast out wher
             ui.IsItemHovered = function() return true end
             local header = ui.CollapsingHeader
             ui.CollapsingHeader = function(label, ...)
-                if label == "Advanced rendering" then header(label, ...) return true end
+                if label == "Graphics" or label == "Graphics - Anti-aliasing & Upscaling" then
+                    header(label, ...)
+                    return true
+                end
                 return header(label, ...)
             end
             hs.ShowWindow("OptionsWindow", true)
@@ -1874,7 +2038,7 @@ TEST_CASE("UI packs (modern): the Options window's Upscaler leaves Fast out wher
     ImGui::DestroyContext(ctx);
 }
 
-TEST_CASE("UI packs (modern): the Options window's Animation Pack picks one pack, under Advanced rendering") {
+TEST_CASE("UI packs (modern): the Options window's Animation Pack picks one pack, in the Character & NPC - Animations panel") {
     fs::path src = fs::path(__FILE__).parent_path().parent_path() / "ui" / "modern";
     hailstone::test::ScratchDir dir_scratch("ui_pack_animation_pack_test");
     fs::path dir = dir_scratch.path();
@@ -1902,13 +2066,16 @@ TEST_CASE("UI packs (modern): the Options window's Animation Pack picks one pack
         };
         lua_State* L = s.lua.state();
         REQUIRE(s.lua.set_setting("options.section", "Graphics"));
-        // Advanced rendering open; the combo's preview recorded, and once asked, opened with "mine" clicked.
+        // The Character & NPC - Animations panel open; the combo's preview recorded, and once asked, opened with "mine" clicked.
         REQUIRE(luaL_dostring(L, R"lua(
             previews, pick = {}, nil
             local header, begin, finish, selectable = ui.CollapsingHeader, ui.BeginCombo, ui.EndCombo, ui.Selectable
             local faked = false
             ui.CollapsingHeader = function(label, ...)
-                if label == "Advanced rendering" then header(label, ...) return true end
+                if label == "Character & NPC" or label == "Character & NPC - Animations" then
+                    header(label, ...)
+                    return true
+                end
                 return header(label, ...)
             end
             ui.BeginCombo = function(id, preview, ...)
@@ -1972,13 +2139,16 @@ TEST_CASE("UI packs (modern): the Options window picks the character select scen
         };
         lua_State* L = s.lua.state();
         REQUIRE(s.lua.set_setting("options.section", "Graphics"));
-        // Advanced rendering open; the combo's preview recorded, and once asked, opened with "mine" clicked.
+        // The Character & NPC - Select Screen panel open; the combo's preview recorded, and once asked, opened with "mine" clicked.
         REQUIRE(luaL_dostring(L, R"lua(
             previews, pick = {}, nil
             local header, begin, finish, selectable = ui.CollapsingHeader, ui.BeginCombo, ui.EndCombo, ui.Selectable
             local faked = false
             ui.CollapsingHeader = function(label, ...)
-                if label == "Advanced rendering" then header(label, ...) return true end
+                if label == "Character & NPC" or label == "Character & NPC - Select Screen" then
+                    header(label, ...)
+                    return true
+                end
                 return header(label, ...)
             end
             ui.BeginCombo = function(id, preview, ...)
@@ -2043,7 +2213,7 @@ TEST_CASE("UI packs (modern): the Options window's Particles rows have a Solo, G
         };
         lua_State* L = s.lua.state();
         REQUIRE(s.lua.set_setting("options.section", "Graphics"));
-        // Advanced rendering open; each combo's preview and the in-use set's label recorded; once asked, the raid
+        // The Graphics - Particles panel open; each combo's preview and the in-use set's label recorded; once asked, the raid
         // combo opened with "Same as solo" clicked.
         REQUIRE(luaL_dostring(L, R"lua(
             previews, coloured, pick = {}, {}, nil
@@ -2053,7 +2223,10 @@ TEST_CASE("UI packs (modern): the Options window's Particles rows have a Solo, G
             local wrapped, checkbox = ui.TextWrapped, ui.Checkbox
             local faked = false
             ui.CollapsingHeader = function(label, ...)
-                if label == "Advanced rendering" then header(label, ...) return true end
+                if label == "Graphics" or label == "Graphics - Particles" then
+                    header(label, ...)
+                    return true
+                end
                 return header(label, ...)
             end
             ui.BeginCombo = function(id, preview, ...)
@@ -4068,7 +4241,7 @@ TEST_CASE("UI packs (modern): Options global search edits settings and finds nat
     run(R"lua(assert(headings["Cursor"] and labels["Find My Cursor"] and not labels["Con Labels"]))lua");
     run("writeShoulder = true");
     search("shoulder offset");
-    run(R"lua(assert(labels["Shoulder Offset"] and headings["View"]))lua");
+    run(R"lua(assert(labels["Shoulder Offset"] and headings["Camera"]))lua");
     CHECK(shoulder_offset == 0);
     run("resetShoulder = true");
     s.frames(2);

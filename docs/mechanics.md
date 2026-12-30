@@ -280,8 +280,8 @@ sweep a 0.25 sphere from the player's eye toward the camera's intended position 
 - **Toggle camera view** (TOGGLECAM, F9 by default) cycles first person → right shoulder → left shoulder →
   overhead → chase → user 1 → user 2 → tether → first person. From centered wheel-follow it goes to the right
   shoulder, and from isometric to overhead. FIRST_PERSON_CAMERA .. TETHER_CAMERA still pick their original views.
-- **Shoulder Offset** under Options > Controls > View (Gamepad: Options > Camera) sets the sideways distance as
-  a percentage of the zoom distance, saved per character as `display.shoulder_offset` (0–40%, default 25%).
+- **Shoulder Offset** under Options > Graphics & Display > Camera (Gamepad: Options > Camera) sets the
+  sideways distance as a percentage of the zoom distance, saved per character as `display.shoulder_offset` (0–40%, default 25%).
   Zero skips both shoulders for the original cycle and centers an active shoulder view. The offset follows the
   camera's horizontal right axis. A single sweep from the eye tests the full diagonal, including the offset.
 - Both shoulders use wheel-follow mouse look and zoom. From first person they start 8 units back and remember
