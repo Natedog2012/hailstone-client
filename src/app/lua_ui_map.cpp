@@ -1454,7 +1454,6 @@ struct MapMarkers {
     std::vector<GroundMark> ground;
     std::vector<MapFilterLine> lines;
     std::vector<MapFilterCircle> circles;
-    int layer = 0;
 };
 
 // How long a map keeps the places of the spawns it marks before it looks them up again. The map itself, the player,
@@ -1478,7 +1477,6 @@ struct MapKeepKey {
     std::array<std::optional<ActorRef>, game::kGroupSlots> group{};
     const mq::MapFilters* filters = nullptr;
     std::uint64_t filters_revision = 0;
-    int active_layer = 0;
     bool grouped = false, hooks = false, npc_level = false;
     int player_level = 0; // the consider colours
     std::int32_t pvp_rules = 0;
@@ -1641,7 +1639,6 @@ const MapMarkers& map_markers(UiHost& h, MapState& s, MapViewIndex view, float r
     const bool was_valid = std::exchange(keep.valid, false); // until this collection ends well
     mq::MapFilters* const filters = h.map_filters;
     if (!h.conn || (filters && filters->vanilla_mode())) return none;
-    const int active_layer = s.view.active_layer;
     const bool show_group = s.view.show_group;
     collecting = true;
     struct Finish { ~Finish() { collecting = false; } } finish;
@@ -1721,7 +1718,6 @@ const MapMarkers& map_markers(UiHost& h, MapState& s, MapViewIndex view, float r
         key.group = group_actors;
         key.filters = filters;
         key.filters_revision = filters ? filters->revision() : 0;
-        key.active_layer = active_layer;
         key.grouped = grouped;
         key.hooks = hooks;
         key.npc_level = npc_level;
@@ -1795,7 +1791,6 @@ const MapMarkers& map_markers(UiHost& h, MapState& s, MapViewIndex view, float r
         };
         MapMarkers out = std::move(keep.marks); // (its lists keep their memory from draw to draw)
         keep.marks = {};
-        out.layer = active_layer;
         out.group.clear();
         out.circles.clear();
         out.custom.resize(keep.custom);
@@ -1864,7 +1859,6 @@ const MapMarkers& map_markers(UiHost& h, MapState& s, MapViewIndex view, float r
             if (filtered && (admitted_visible || filtered->is_target())) {
                 game::MapSpawnMark m;
                 m.rgb = filtered->rgb;
-                m.layer = active_layer;
                 m.label = std::move(filtered->label);
                 out.filtered.push_back({actor, {}, std::move(m), place_of(candidate, *live),
                                         filtered->marker_filter, filtered->is_target(), npc_allowed, from_index});
@@ -1880,7 +1874,6 @@ const MapMarkers& map_markers(UiHost& h, MapState& s, MapViewIndex view, float r
                 if (!in_view(at)) continue;
                 game::MapSpawnMark mark;
                 mark.rgb = filters->state(mq::MapFilter::Ground).rgb;
-                mark.layer = active_layer;
                 mark.label = mq::MapFilters::ground_label(object);
                 out.ground.push_back({object.drop_id, object, std::move(mark), at});
             }
@@ -1988,10 +1981,11 @@ const MapMarkers& map_markers(UiHost& h, MapState& s, MapViewIndex view, float r
     }
 }
 
-// A mark as the view shows its labels: on a shown layer and, with the height filter, near the player's feet.
+// A mark shows whichever map layers are on, a plugin's too (its MapSpawnMark::layer hides nothing): the layer switches
+// are for the map's own lines and labels. With the height filter or Auto Z's hiding, only near the player's feet.
 template <typename T>
 bool mark_shown(const game::MapView& v, const T& m, std::optional<float> feet) {
-    return v.layer_shown(m.mark.layer) && v.z_shown(m.at.z, m.at.z, feet);
+    return v.z_shown(m.at.z, m.at.z, feet);
 }
 
 // A screen rectangle's four numbers from argument i on, as floats (true), or false when one is not a number or lies
@@ -2241,22 +2235,20 @@ int DrawMap(lua_State* L) {
         line(a.x, a.y, b.x, b.y, color(v.current_color));
     }
     // /mapfilter's vectors, markers and target line, then its radius circles.
-    if (v.layer_shown(markers.layer)) {
-        for (const auto& overlay : markers.lines) {
-            if (!v.z_shown(overlay.start.z, overlay.end.z, feet)) continue;
-            glm::vec2 a = T(overlay.start.x, overlay.start.y), b = T(overlay.end.x, overlay.end.y);
-            line(a.x, a.y, b.x, b.y, faded(color(overlay.rgb, 0xff), v.z_fade(overlay.start.z, overlay.end.z, feet)));
-        }
-        for (const auto& circle : markers.circles) {
-            if (!v.z_shown(circle.center.z, circle.center.z, feet)) continue;
-            const ImU32 col = faded(color(circle.rgb, 0xff), v.z_fade(circle.center.z, feet));
-            for (int i = 0; i < kMapCircleSegments; ++i) {
-                const float a = static_cast<float>(i) * kMapCircleStep * kMapDegreesToRadians;
-                const float b = static_cast<float>(i + 1) * kMapCircleStep * kMapDegreesToRadians;
-                const glm::vec2 p = T(circle.center.x + std::cos(a) * circle.radius, circle.center.y + std::sin(a) * circle.radius);
-                const glm::vec2 q = T(circle.center.x + std::cos(b) * circle.radius, circle.center.y + std::sin(b) * circle.radius);
-                line(p.x, p.y, q.x, q.y, col);
-            }
+    for (const auto& overlay : markers.lines) {
+        if (!v.z_shown(overlay.start.z, overlay.end.z, feet)) continue;
+        glm::vec2 a = T(overlay.start.x, overlay.start.y), b = T(overlay.end.x, overlay.end.y);
+        line(a.x, a.y, b.x, b.y, faded(color(overlay.rgb, 0xff), v.z_fade(overlay.start.z, overlay.end.z, feet)));
+    }
+    for (const auto& circle : markers.circles) {
+        if (!v.z_shown(circle.center.z, circle.center.z, feet)) continue;
+        const ImU32 col = faded(color(circle.rgb, 0xff), v.z_fade(circle.center.z, feet));
+        for (int i = 0; i < kMapCircleSegments; ++i) {
+            const float a = static_cast<float>(i) * kMapCircleStep * kMapDegreesToRadians;
+            const float b = static_cast<float>(i + 1) * kMapCircleStep * kMapDegreesToRadians;
+            const glm::vec2 p = T(circle.center.x + std::cos(a) * circle.radius, circle.center.y + std::sin(a) * circle.radius);
+            const glm::vec2 q = T(circle.center.x + std::cos(b) * circle.radius, circle.center.y + std::sin(b) * circle.radius);
+            line(p.x, p.y, q.x, q.y, col);
         }
     }
     // The find path, from the player to its last point and on to the destination, with an X there; else a failed
@@ -2544,26 +2536,24 @@ void draw_zone_view(MapState& s, UiHost& h, const ZoneView& zv) {
                 seg(zv.P(line->start.x, line->start.y), zv.P(line->end.x, line->end.y), color(kHighlight), w + 1.0f);
     }
     if (v.line_active) seg(zv.P(v.current_point.x, v.current_point.y), here, ink(v.current_color), w);
-    if (v.layer_shown(markers.layer)) {
-        for (const auto& overlay : markers.lines) {
-            if (out_of_reach(overlay.start, overlay.end)) continue;
-            if (r > 0.0f && overlay.mark_at && !inside(zv.P(overlay.mark_at->x, overlay.mark_at->y))) continue;
-            if (!v.z_shown(overlay.start.z, overlay.end.z, feet)) continue;
-            seg(zv.P(overlay.start.x, overlay.start.y), zv.P(overlay.end.x, overlay.end.y),
-                faded(color(overlay.rgb, 255), v.z_fade(overlay.start.z, overlay.end.z, feet)), w);
-        }
-        for (const auto& circle : markers.circles) {
-            const glm::vec3 lo = circle.center - glm::vec3(circle.radius, circle.radius, 0.0f);
-            const glm::vec3 hi = circle.center + glm::vec3(circle.radius, circle.radius, 0.0f);
-            if (out_of_reach(lo, hi)) continue;
-            if (!v.z_shown(circle.center.z, circle.center.z, feet)) continue;
-            const ImU32 col = faded(color(circle.rgb, 255), v.z_fade(circle.center.z, feet));
-            for (int i = 0; i < kMapCircleSegments; ++i) {
-                const float a = static_cast<float>(i) * kMapCircleStep * kMapDegreesToRadians;
-                const float b = static_cast<float>(i + 1) * kMapCircleStep * kMapDegreesToRadians;
-                seg(zv.P(circle.center.x + std::cos(a) * circle.radius, circle.center.y + std::sin(a) * circle.radius),
-                    zv.P(circle.center.x + std::cos(b) * circle.radius, circle.center.y + std::sin(b) * circle.radius), col, w);
-            }
+    for (const auto& overlay : markers.lines) {
+        if (out_of_reach(overlay.start, overlay.end)) continue;
+        if (r > 0.0f && overlay.mark_at && !inside(zv.P(overlay.mark_at->x, overlay.mark_at->y))) continue;
+        if (!v.z_shown(overlay.start.z, overlay.end.z, feet)) continue;
+        seg(zv.P(overlay.start.x, overlay.start.y), zv.P(overlay.end.x, overlay.end.y),
+            faded(color(overlay.rgb, 255), v.z_fade(overlay.start.z, overlay.end.z, feet)), w);
+    }
+    for (const auto& circle : markers.circles) {
+        const glm::vec3 lo = circle.center - glm::vec3(circle.radius, circle.radius, 0.0f);
+        const glm::vec3 hi = circle.center + glm::vec3(circle.radius, circle.radius, 0.0f);
+        if (out_of_reach(lo, hi)) continue;
+        if (!v.z_shown(circle.center.z, circle.center.z, feet)) continue;
+        const ImU32 col = faded(color(circle.rgb, 255), v.z_fade(circle.center.z, feet));
+        for (int i = 0; i < kMapCircleSegments; ++i) {
+            const float a = static_cast<float>(i) * kMapCircleStep * kMapDegreesToRadians;
+            const float b = static_cast<float>(i + 1) * kMapCircleStep * kMapDegreesToRadians;
+            seg(zv.P(circle.center.x + std::cos(a) * circle.radius, circle.center.y + std::sin(a) * circle.radius),
+                zv.P(circle.center.x + std::cos(b) * circle.radius, circle.center.y + std::sin(b) * circle.radius), col, w);
         }
     }
     lap.mark("map filter geometry", "map view labels, path, compass");
@@ -2793,9 +2783,9 @@ int DrawMinimap(lua_State* L) {
 }
 
 // scale, cx, cy = hs.DrawZoneMap(x0, y0, x1, y1, zoom [, cx, cy [, labels [, hovered [, selectLabel [, selectCentre]]]]])   -- the map in that
-// rectangle, north up: zoom 1 fits the whole zone (its lines' extent), more zooms in around (cx, cy), a point in map
-// units (default: the zone's middle). Hailstone: `hovered` (the pointer is on the canvas) shows, with labels off, the
-// label of a plugin mark that asks for it. Returns the screen pixels per map unit and the zone's middle (for panning
+// rectangle, north up: zoom 1 fits the whole zone (its lines' extent, hidden layers' too), more zooms in
+// around (cx, cy), a point in map units (default: the zone's middle). Hailstone: `hovered` (the pointer is
+// on the canvas) shows, with labels off, the label of a plugin mark that asks for it. Returns the screen pixels per map unit and the zone's middle (for panning
 // and centring), and with the player: its map position. With selectLabel true on a hovered left-button release in the
 // current zone while the map toolbar is open, select the saved label under the pointer, or clear the selection if none is hit.
 // selectCentre picks on the active layer at the centre instead, a label with labels on or a line with labels off.
@@ -2811,9 +2801,11 @@ int DrawZoneMap(lua_State* L) {
     if (!h.in_game || x1 <= x0 || y1 <= y0) return 0;
     auto feet = s.feet_z(h);
     glm::vec2 lo(FLT_MAX), hi(-FLT_MAX);
-    // Keep the same centre and scale as the player changes floors with Auto Z.
+    // Keep the same centre and scale as the player changes floors with Auto Z, or hides a layer: many zones have all
+    // their lines in the base layer, and the view must not jump when it goes. The original's fit (set_zone_extents)
+    // does not read the layer filter either.
     for (const auto& l : v.lines) {
-        if (!v.layer_shown(l.layer) || !v.passes_height_filter(l.start.z, l.end.z, feet)) continue;
+        if (!v.passes_height_filter(l.start.z, l.end.z, feet)) continue;
         lo = glm::min(lo, glm::min(glm::vec2(l.start), glm::vec2(l.end)));
         hi = glm::max(hi, glm::max(glm::vec2(l.start), glm::vec2(l.end)));
     }

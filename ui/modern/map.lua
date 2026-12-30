@@ -11,6 +11,7 @@
 --   * Auto Z (hs.MapAutoZ): the arrow sets the ranges above and below you and whether other floors fade or hide,
 --     here and on the minimap;
 --   * Map Pack switches which folder supplies the map, minimap and zone map;
+--   * Layers shows or hides the map's four layers, and picks the one new lines and labels go on;
 --   * the cursor's location (as /loc gives it) and its distance from you, under the map;
 --   * your zone's exits (hs.ZoneExits: where each zone line leads), and a route followed (lib/atlas.lua) as a banner
 --     with the next zone and "Walk there";
@@ -20,7 +21,7 @@
 --     guildmasters, other services and the server's points of interest, nearest first, with a search and a filter
 --     per kind; a row clicked targets the NPC and centres the map on it, "Show path" draws the glowing guide path to
 --     it, "Walk there" walks you there (the navigator), and the NPCs button marks the listed NPCs on the map.
--- The map's own editing (lines, labels, layers) is the classic map toolbar's: "Edit" opens it.
+-- The map's own editing (lines, labels, clearing a layer) is the classic map toolbar's: "Edit" opens it.
 local API = hs.UI
 local hud = dofile("lib/hud.lua")
 local W = dofile("lib/widgets.lua")
@@ -167,6 +168,35 @@ local function mapPack(x, y, s)
   return true
 end
 
+-- The map's four layers (the original's Visible and Active rows): each shown or hidden, and the one new lines and
+-- labels go on. As in the original the base map is not offered for editing.
+local LAYERS = {
+  { "Base", "MVW_Layer0Button" },
+  { "1", "MVW_Layer1Button", "MVW_Layer1ActiveButton", "##editlayer1" },
+  { "2", "MVW_Layer2Button", "MVW_Layer2ActiveButton", "##editlayer2" },
+  { "3", "MVW_Layer3Button", "MVW_Layer3ActiveButton", "##editlayer3" },
+}
+local function layerShown(layer) return select(2, API.windows.ChildState(WINDOW, layer[2])) == true end
+local function layersMenu(s)
+  ui.TextDisabled("Show")
+  for _, layer in ipairs(LAYERS) do
+    local _, changed = ui.Checkbox(layer[1] .. "##showlayer", layerShown(layer))
+    if changed then API.windows.ClickChild(WINDOW, layer[2], "left") end
+  end
+  ui.Separator()
+  ui.TextDisabled("Edit on")
+  local ex, ey = ui.GetCursorScreenPos()
+  for i = 2, #LAYERS do
+    local layer = LAYERS[i]
+    local _, active = API.windows.ChildState(WINDOW, layer[3])
+    if drawToolButton(layer[4], ex + (i - 2) * 34 * s, ey, 30 * s, s, layer[1], active,
+        "New lines and labels go on this layer") then
+      if not active then API.windows.ClickChild(WINDOW, layer[3], "left") end
+      if not layerShown(layer) then API.windows.ClickChild(WINDOW, layer[2], "left") end -- edits stay in sight
+    end
+  end
+end
+
 local function mapControls(x, y, s, showPack, showTrail)
   local rowY = y + TOOL_H * s
   local hasPack = showPack and mapPack(x, rowY, s)
@@ -179,13 +209,24 @@ local function mapControls(x, y, s, showPack, showTrail)
     end
     controlsX = controlsX + 132 * s
   end
+  if showPack then -- the zone view: the World atlas has no layers
+    if toolButton("##layers", controlsX, rowY, 76 * s, s, "Layers  v", false,
+        "Show or hide the map's layers, here and on the minimap") then
+      ui.OpenPopup("##layersmenu")
+    end
+    if ui.BeginPopup("##layersmenu") then
+      layersMenu(s)
+      ui.EndPopup()
+    end
+    controlsX = controlsX + 82 * s
+  end
   local present = MC.Sync(M.view)
   if present and toolButton("##mapcontrols", controlsX, rowY, 112 * s, s, "Map controls", MC.Open(),
       "Controls supplied by installed addons") then
     MC.Toggle(M.view)
   end
   MC.Draw(M.view)
-  return (hasPack or showTrail or present) and 34 or 0
+  return (showPack or present) and 34 or 0
 end
 
 local function markersPage(x, y, w, h, s, list, px, py, own)

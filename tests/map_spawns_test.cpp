@@ -1640,19 +1640,50 @@ TEST_CASE("Map pace: a new target, filter, colour, zone and vanilla mode show at
     }
 }
 
+TEST_CASE("Map layers: hiding the only layer with lines keeps the zone map's centre and scale") {
+    MarkerRig r({}, false, true);
+    constexpr ImU32 kLine = IM_COL32(0, 255, 0, 0);
+    const std::string draw = "scale, mx, my = hs.DrawZoneMap(0, 0, 600, 500, 1)";
+    CHECK(marked_vertices(r.L, draw, kLine) > 0);
+    const auto scale = global_number(r.L, "scale"), mx = global_number(r.L, "mx"), my = global_number(r.L, "my");
+    REQUIRE(r.api->click_child("MapViewWnd", "MVW_Layer0Button"));
+    CHECK(marked_vertices(r.L, draw, kLine) == 0);
+    CHECK(global_number(r.L, "scale") == scale);
+    CHECK(global_number(r.L, "mx") == mx);
+    CHECK(global_number(r.L, "my") == my);
+    REQUIRE(r.api->click_child("MapViewWnd", "MVW_Layer0Button"));
+    CHECK(marked_vertices(r.L, draw, kLine) > 0);
+    CHECK(global_number(r.L, "scale") == scale);
+}
+
+TEST_CASE("Map layers: spawn marks and their filter lines show with every layer hidden") {
+    for (const bool plugin : {false, true}) for (const auto& draw : kMapDraws) {
+        CAPTURE(plugin);
+        CAPTURE(draw);
+        auto filter = std::make_shared<MarkerFilter>();
+        filter->marks = plugin; // the plugin's own mark, else /mapfilter's
+        PacedRig r(filter);
+        if (plugin) r.filters.set_enabled(mq::MapFilter::Npc, false);
+        else r.filters.set_enabled(mq::MapFilter::Vector, true);
+        const int shown = r.count(draw);
+        CHECK(shown > 0);
+        for (int layer = 0; layer < 4; ++layer)
+            REQUIRE(r.api->click_child("MapViewWnd", "MVW_Layer" + std::to_string(layer) + "Button"));
+        CHECK(r.count(draw) == shown);
+    }
+}
+
 TEST_CASE("Map pace: another layer, another map and the labels show at once") {
     PacedRig r;
     const std::string zone_map = kMapDraws[1], unlabelled = "hs.UI.map.DrawZone(0, 0, 600, 500, 1, 0, 0, false)";
     const int with_label = r.count(zone_map);
     CHECK(r.count(unlabelled) < with_label);
     CHECK(r.count(zone_map) == with_label);
-    // The marks are on the active layer: hidden with it, back with a shown one.
+    // The layers are the map's own: whichever is active or hidden, the marks stay.
     REQUIRE(r.api->click_child("MapViewWnd", "MVW_Layer1ActiveButton"));
-    CHECK(r.count(zone_map) > 0);
+    CHECK(r.count(zone_map) == with_label);
     REQUIRE(r.api->click_child("MapViewWnd", "MVW_Layer1Button"));
-    CHECK(r.count(zone_map) == 0);
-    REQUIRE(r.api->click_child("MapViewWnd", "MVW_Layer0ActiveButton"));
-    CHECK(r.count(zone_map) > 0);
+    CHECK(r.count(zone_map) == with_label);
     REQUIRE(luaL_dostring(r.L, "hs.ShowZoneMap('qeynos')") == LUA_OK);
     for (const auto& draw : kMapDraws) CHECK(r.count(draw) == 0);
 }
