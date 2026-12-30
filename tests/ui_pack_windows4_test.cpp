@@ -1580,9 +1580,11 @@ TEST_CASE("UI packs (modern): the Options window offers textures and upscalers i
         Session s(dir, "modern");
         std::set<std::string> asked;
         const std::map<std::string_view, int> high{
-            {"shadows", 2}, {"msaa", 2}, {"ao", 1}, {"distance_blur", 1}, {"view_distance", 6}};
+            {"shadows", 2}, {"msaa", 2}, {"ao", 1}, {"view_distance", 6},
+            {"indirect_light", 2}, {"planar_water", 2}, {"world_fx", 2}};
         const std::map<std::string_view, int> low{
-            {"shadows", 0}, {"msaa", 0}, {"ao", 0}, {"distance_blur", 0}, {"view_distance", 2}};
+            {"shadows", 0}, {"msaa", 0}, {"ao", 0}, {"view_distance", 2},
+            {"indirect_light", 1}, {"planar_water", 1}, {"world_fx", 1}};
         auto settings = high;
         s.host.find_option = [&](std::string_view o) -> std::optional<int> {
             asked.insert(std::string(o));
@@ -1738,6 +1740,30 @@ TEST_CASE("UI packs (modern): the Options window's graphics settings are in pane
             assert(not headings["Lighting"])
             assert(not inside["Ambient Light"] and not inside["Shadows"])
         )lua");
+        // The Graphics Preset box is as tall as what is in it, whatever the window's width.
+        auto preset_box = [] {
+            for (ImGuiWindow* w : ImGui::GetCurrentContext()->Windows)
+                if (w->WasActive && std::string_view(w->Name).find("##graphics-presets") != std::string_view::npos) return w;
+            return static_cast<ImGuiWindow*>(nullptr);
+        };
+        REQUIRE(preset_box());
+        float last_width = 0.0f, last_height = 0.0f;
+        for (const float width : {1100.0f, 760.0f, 560.0f}) {
+            CAPTURE(width);
+            ImGui::SetWindowSize(preset_box()->RootWindow, ImVec2(width, 700.0f));
+            s.frames(4);
+            const ImGuiWindow* box = preset_box();
+            REQUIRE(box);
+            CHECK(box->ScrollMax.y == 0.0f);
+            CHECK_FALSE(box->ScrollbarY);
+            CHECK(box->Size.y == doctest::Approx(box->ContentSize.y + 2 * box->WindowPadding.y).epsilon(0.02));
+            if (last_width > 0.0f) {
+                CHECK(box->Size.x < last_width);
+                CHECK(box->Size.y >= last_height); // (narrower: the text takes as many rows or more)
+            }
+            last_width = box->Size.x;
+            last_height = box->Size.y;
+        }
         frame("forced = { Lighting = true, Graphics = true, Environment = true, "
               "['Environment - Grass'] = true, ['Character & NPC'] = true, Camera = true }");
         run(R"lua(

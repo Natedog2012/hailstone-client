@@ -69,7 +69,8 @@ picture so that an old frame cannot reappear over black.
 
 ## Renderer modules
 
-The client loads a renderer module before it opens its window. The default is `renderers/hailstone_vulkan`.
+The client loads a renderer module before it opens its window. The default is
+`renderers/hailstone_dx12` on Windows and `renderers/hailstone_vulkan` everywhere else.
 The client itself links no Vulkan code. Three more libraries go with it: `hailstone_runtime` (the asset readers and other
 services both sides use, so there is one copy of their state) and `imgui`, beside the program, and SDL3.
 
@@ -77,7 +78,10 @@ services both sides use, so there is one copy of their state) and `imgui`, besid
   version line it was compiled with (`cmake/BuildInfo.cmake`: the version, the commit and `-dirty`), and
   `render::load_renderer` refuses a module, or a runtime library, whose line differs. Two builds of one commit with
   different uncommitted changes have the same line; a build always makes both, so mix nothing by hand.
-- **Choosing.** `--renderer NAME`, else `display.renderer` in `hailstone.ini` (shared by all characters), else `vulkan`.
+- **Choosing.** `--renderer NAME`, else `display.renderer` in `hailstone.ini` (shared by all characters), else the
+  default (`render::kDefaultRenderer`): `dx12` on Windows, `vulkan` elsewhere. Where the default's module is not
+  installed, Vulkan draws without a notice. The viewers (`--zone`, `--model`) take Vulkan when nothing is saved, on
+  every platform. Streamer Mode, ray-traced lighting, the Fast upscaler and the upscaler add-ons need Vulkan.
   The setting is under Settings on the login screen (More options on the gamepad pack) and in the display options, and
   applies at the next start. It lists the modules that are installed, and is hidden while that is Vulkan alone. In
   the world, Options then offers **Restart** (the gamepad pack's "Change the renderer" row), which warns first, in a
@@ -85,7 +89,7 @@ services both sides use, so there is one copy of their state) and `imgui`, besid
   saved server, account and the password saved in the system keyring, and enters the world as the same character,
   as a box set's windows start; with no saved password, or after a launcher ticket, it stops at the login screen. A
   box set's window does not offer it (its launcher starts it again).
-- **Falling back.** When another renderer is asked for and its module is missing or refused, or its window or device cannot start
+- **Falling back.** When another renderer than Vulkan is asked for, or is the default, and its module is missing or refused, or its window or device cannot start
   (`render::RendererStartError`), the client uses Vulkan, logs why and says so on the login screen. The setting is left
   as it is. When the Vulkan module cannot be used, the start
   fails with a message that says to unpack the whole download again.
@@ -95,9 +99,9 @@ Two kinds of renderer:
 
 | | Exports | Draws |
 | --- | --- | --- |
-| `vulkan` (default) | `hailstone_scene`, `src/render/scene_abi.h` | The whole scene: its passes are C++ classes the client shares |
+| `vulkan` (default but on Windows) | `hailstone_scene`, `src/render/scene_abi.h` | The whole scene: its passes are C++ classes the client shares |
 | `metal` (Apple Silicon, experimental) | `hailstone_scene` | The same scene and passes, encoded with Metal |
-| `dx12` (Windows, experimental) | `hailstone_draws`, `src/render/rhi.h` | One list of draws a frame, behind a C interface |
+| `dx12` (Windows, its default) | `hailstone_draws`, `src/render/rhi.h` | One list of draws a frame, behind a C interface |
 | `opengl` (experimental) | the same | The same list |
 
 The parts:
@@ -309,6 +313,10 @@ What the module holds on the card (`rhi::Device::memory`, `rhi::Memory`) shows i
 Behind the loading screen the host names what the zone may draw later (`rhi::Effects::warm`, `render::module_warm`): the reflection where it has water, the sun's atlas where it needs one, the lamps' shadows and Coarse Lamp Light. The module makes their targets and pipelines then (`DX12: made ahead behind the loading screen`), not on their first frame in play, where each took 2 to 3 ms. A prepare of 2 ms or more (the module's own frame section "module prepare") is logged with its parts and the GPU waits in it, at most once a second: `DX12: prepare 3.09 ms, GPU waits 1 (2.80 ms): actors 2.85 ...`. A wait for the whole queue costs about a GPU frame, so it is the first thing to look for.
 
 A new `rhi` field or call raises `rhi::kVersion`.
+
+`rhi::Device::adapter` names the graphics card, its kind, maker and memory, for "Detected settings". Direct3D 12 fills it
+from DXGI; OpenGL leaves it out, so a first start with OpenGL detects nothing and the next start with another renderer
+does.
 
 ### OpenGL
 
@@ -572,6 +580,16 @@ sync on and off.
 ## Experimental rendering options
 
 Both UI packs offer a rendering preset and individual overrides in Display. Restart to apply changes.
+Until you pick a preset or an effect, each effect has its default for the computer's tier ("Detected settings",
+`render::tier_quality_choice`):
+
+| Effect | Low, Medium | High |
+| --- | --- | --- |
+| Distant animation LOD | On | On |
+| Water reflections, Indirect light, Mist and world interactions | Off | On |
+| The other five | The preset's, so Off | The preset's, so Off |
+
+An effect you set keeps your choice. Once a preset is saved, it decides every effect left at "Preset".
 The original preset keeps the experiments off. Presets leave the existing lighting mode, MSAA, depth prepass,
 ambient occlusion, clouds and upscaler choices alone.
 
@@ -587,11 +605,11 @@ In the configuration, `display.render_preset` accepts 0 through 3 in that order.
 lighting, the depth prepass and single-sample depth; without one of them the CPU path runs. The other `display.` keys take 0 for preset, 1 for off
 and 2 for on. They are `actor_stream`, `animation_lod`, `horizon_ao`, `indirect_light`, `planar_water`,
 `light_shafts` (including cloud shadows), `surface_detail` (including plants and characters), `world_light`
-and `world_fx`. Only Cinematic enables the last two by default.
+and `world_fx`. Of the presets, only Cinematic enables the last two.
 The broker requires a separate process and session credentials. No preset starts it.
 
 Environment settings override those choices. The standalone viewer takes none of them from the configuration, only
-from the environment; without `HAILSTONE_GPU_CULL` it culls as the game does by default, Adaptive (`0` CPU, `1` GPU,
+from the environment, so these effects are off there; without `HAILSTONE_GPU_CULL` it culls as the game does by default, Adaptive (`0` CPU, `1` GPU,
 `auto` Adaptive). Set `0` to repeat the measurements below that name CPU culling.
 For a comparison on Linux with a local game folder, use the same camera and time for each run.
 
@@ -2455,8 +2473,8 @@ Checked: `EQPlayer::TriggerSpellEffect`.
 
 Hailstone's own (the original has one spell density and an "On For" filter, SpellParticleCastFilter, which this
 client does not read): the Options window's Particles section has three Off / Low / Medium / High choices, scaling
-spell particle density for stages played from then on (`display.spell_particles_self`, `_players`, `_npcs`; High when
-unset).
+spell particle density for stages played from then on (`display.spell_particles_self`, `_players`, `_npcs`; Medium
+when unset).
 
 Yours are those you cast or that land on you; others go by the caster's kind (pets and mercenaries included), or the
 struck spawn's when the caster is unknown.
@@ -2478,9 +2496,20 @@ density, and the three spell densities by caster) can differ by the player's gro
 particles than a group (`game/particle_sets.h`).
 
 - **The sets.** Solo is the normal settings (`display.spell_particle_density` and the rest). The Group and Raid sets
-  hold an entry per setting, `display.group.<setting>` and `display.raid.<setting>`, a choice 0..3 (Off, Low, Medium,
-  High). A setting with no entry ("Same as solo") follows the solo value, so a player who sets no entries sees no
-  change.
+  hold an entry per setting, `display.group.<setting>` and `display.raid.<setting>`: 0..3 (Off, Low, Medium, High),
+  or -1 for "Same as solo". A setting with no entry has its set's default.
+- **Defaults** (`kSoloParticleDefaults`, `kGroupParticleDefaults`, `kRaidParticleDefaults`):
+
+  | | Solo | Group | Raid |
+  |---|---|---|---|
+  | Spell density | Medium | Medium | Off |
+  | Your, other players' and NPCs' spells | Medium | Medium | Off |
+  | Environment density | High | High | High |
+  | Actor density | Medium | High | Off |
+
+  The original's own default is full density for all of them. The three densities that `eqclient.ini` has
+  (`SpellParticleDensity`, `EnvironmentParticleDensity`, `ActorParticleDensity`, imported as `initial.Defaults.<key>`)
+  come before the Solo defaults.
 - **Which set is in use.** In a raid, the Raid set; else in a group (a mercenary counts), the Group set; else Solo. The
   client checks each frame in the world and applies a set only when it changes (logged as `particles: the raid set`);
   out of the world it is Solo. Densities scale what is emitted from then on, so a group that disbands just before
@@ -2490,7 +2519,7 @@ particles than a group (`game/particle_sets.h`).
   the set in use, above the six rows it governs. A change to the set in use applies at once.
 - **`/particledensity`** changes the environment density of the set in use, so in a raid it leaves the solo value.
 - **For UI packs** (`hs.Option` / `hs.SetOption`): the plain names (`spell_particle_density`, ...) are the solo
-  choices 0..3; `group.<setting>` and `raid.<setting>` are 0 for "Same as solo" (the key removed) and 1..4 for Off ..
+  choices 0..3; `group.<setting>` and `raid.<setting>` are 0 for "Same as solo" (saved as -1) and 1..4 for Off ..
   High; `particle_set` (read only) is the set in use, 0 Solo, 1 Group, 2 Raid.
 - Like the other `display.*` keys, the sets are the character's own once it enters the world
   ([layout.md](layout.md#a-characters-settings)).
@@ -2601,9 +2630,9 @@ Flora Distance was the lawn's reach too before Far End Distance. A character's s
 | the other finer ones | as listed above | the same |
 | Close Grass Length, Far Grass Length | 109 %, 147 % | 100 %, 100 % |
 | Slope Limit | 70 degrees | 45 degrees |
-| Slope Thickness | 1,000 % | 0 % |
+| Slope Thickness | 525 % | 0 % |
 | Slope Fade Distance | 106 | 130 |
-| Slope Lean | -69 % | 0 % |
+| Slope Lean | 75 % | 0 % |
 | Fill Amount | 74 % | 0 % |
 | Fill Start Angle | 22 degrees | 45 degrees |
 | Face Camera | 100 % | 0 % |
@@ -2742,7 +2771,7 @@ there.
   goes as much of the way from upright to lying along the ground as the ground has gone from 20 degrees to 90: 9
   degrees on a slope of 30, 16 on 45 and 14 on 70, which leaves 51, 29 and 6 degrees between blade and ground. 300 %
   lies along anything over 43 degrees. Under 0 % they turn downhill by that share of 90 degrees instead, at most 50
-  degrees past square to the ground: at the default -69 %, 21 degrees on a slope of 60 and 35 on 70. The root stays upright.
+  degrees past square to the ground: at -69 %, 21 degrees on a slope of 60 and 35 on 70. The root stays upright.
   A blade that leans uphill and would bend into the ground lies on it (`lawn_slope_rest`). Upright blades on a steep
   slope show an eye over it only their tips and the ground between them.
 - **Thickness.** A square seen from above holds more ground the steeper it is. A steep patch is drawn up to seven times
@@ -5394,7 +5423,7 @@ bloom and upscalers, so they all see the fogged picture.
 
 At 2560 x 1440 (RX 9060 XT, zone viewer, 2026-12, before the march was limited to where the fog can be) the march costs 0.25 ms in qeytoqrg and 0.39 ms in qeynos2, and the blend over the scene 0.05 to 0.07 ms. The full-size march it replaced cost 0.97 and 1.54 ms. The performance window shows them as "zone fog (half size)" and "zone fog (over the scene)".
 
-`display.zone_fog` (Options, Zone Edge Fog) turns it off; the viewer takes `--no-zone-fog`, and logs the field and the
+`display.zone_fog` (Options, Zone Edge Fog) turns it on, off by default; the viewer shows it unless it takes `--no-zone-fog`, and logs the field and the
 distance past the zone's terrain at the camera.
 
 ## Smoothed ground
@@ -6166,7 +6195,7 @@ all but 2 %, a partial one lose some. The CPU side is in `tests/plate_test_test.
 ## Detected settings
 
 The first start fits the graphics to the computer (`render/graphics_tier.h`). Before the settings are first read, the
-GPU in use and the CPU are sorted into a tier:
+GPU in use and the CPU are sorted into a tier (with Vulkan, Metal and Direct3D 12; OpenGL does not name the GPU):
 
 | | Tier |
 |---|---|
@@ -6192,7 +6221,7 @@ Options > Graphics & Display notes that FSR 3.1 and frame generation are slow.
 | `display.msaa` | 1 | (default) |
 | `display.smaa` | off | (default: SMAA) |
 | `display.ao` | 0 | 0 |
-| `display.distance_blur` | 0 | (default) |
+| `display.distance_blur` | 0 | (default: off) |
 | `display.view_distance` | 1.5 | 2.0 |
 | `display.light_shadows` | 0 | 4 |
 | `display.render_scale` | (default) | (default) |
@@ -6211,6 +6240,11 @@ Options > Graphics & Display notes that FSR 3.1 and frame generation are slow.
 | `display.lighting` | classic | (kept) |
 | `display.grass` | 0 (Radial Flora off) | (kept) |
 | `display.relief` | 0 | (default) |
+| `display.animation_lod` | (default: on) | (default: on) |
+| `display.indirect_light`, `display.planar_water`, `display.world_fx` | (default: off) | (default: off) |
+
+High turns on the last three as well ("Experimental rendering options"), and so do the Options window's High and Ultra
+presets; its Low and Medium turn them off. Which tier can afford them is a guess: their cost was not measured by tier.
 
 The tier is written only to a new install's `hailstone.ini` (one with no `display.` key yet). An existing install
 keeps its settings. Either way the tier is saved as `display.gpu_tier`, and detection does not run again while that
@@ -6248,7 +6282,7 @@ labels.
 | `display.upscaler` | off, fsr1, fast, taa, fsr3, metalfx or an add-on's name | off | note 2; start-up (off, fsr1 and fast switch at once) |
 | `display.frame_gen` | true, false | false | a frame made between each two real ones (Frame generation); only with a temporal `display.upscaler`; forces vertical sync, holds the game to half the refresh; applied at once |
 | `display.sharpness` | 0 .. 1 | 0.5 | RCAS sharpening: FSR 1's and Fast's below a render scale of 100, after the temporal upscaler or FSR 3.1 at every scale; 0 none |
-| `display.tonemap` | auto, none, agx, aces, soft | auto | auto: AgX (a little extra saturation) for modern, soft for smooth classic (Smooth classic lighting), none for classic |
+| `display.tonemap` | auto, none, agx, aces, soft | none | the viewers without `--tonemap` use auto; auto: AgX (a little extra saturation) for modern, soft for smooth classic (Smooth classic lighting), none for classic |
 | `display.exposure` | EV | 0 | scene scaled by 2^EV before the tonemap |
 | `display.shadows` | 0, 256 .. 8192 | 2048 | texels per side of each shadow cascade; 0 off; modern only |
 | `display.light_shadows` | 0 .. 8 | 8 | lights that cast shadows (Light shadows: the zone's, the carried light, spells); 0 off; modern only |
@@ -6265,11 +6299,12 @@ labels.
 | `display.zone_light` | off, 1x1, 2x1, 2x2 | 2x2 | zone's own light in a pass of its own at this shading rate, the sun and textures at full rate (Coarse Lamp Light: Off, Automatic, fine (2 x 1), Automatic (2 x 2); client 2x2 by default, viewer off, a saved value kept; automatic rates run it only where it pays; 1x1 for comparing, not offered); applied at once; needs the depth pre-pass, MSAA off and a GPU with fragment shading rate; any upscaler; modern only; viewer `--zone-light` |
 | `display.actor_lamps` | exact, fast | fast | zone lamps on characters: every lamp at every pixel, or the far lamps without a shadow summed once per character and frame, the near and shadowed ones per pixel (Character Lamp Light); applied at once; modern only; viewer `--actor-lamps` |
 | `display.shadow_keep` | 0, 1 | 1 | the sun cascades kept between frames, drawn when their picture changes ("Culling: kept sun cascades"; Keep Sun Shadows); from the next frame; viewer `--no-shadow-keep` |
-| `display.distance_blur` | 0, 1 | 1 | far distance's slight blur; modern only |
+| `display.max_camera_distance` | 10 .. 250 | 150 | how far the mouse wheel zooms the camera out, in units (Max Camera Zoom) |
+| `display.distance_blur` | 0, 1 | 0 | far distance's slight blur; modern only |
 | `display.select_scene` | hailstone, original, a folder of `select-scenes/` | hailstone | the scene behind character select; at once |
 | `display.horizon_hills` | 0, 1 | 1 | land round an outdoor zone past its edges (Horizon hills); modern only; viewer `--no-horizon` |
 | `display.relief` | 0, 1 | 1 | a texture pack's height maps drawn in relief (Ground Relief, "Relief"); modern only; switched at once; viewer `--no-relief` |
-| `display.zone_fog` | 0, 1 | 1 | fog bank on the ground past an outdoor zone's edge (Zone edge fog, Zone Edge Fog); modern only; viewer `--no-zone-fog` |
+| `display.zone_fog` | 0, 1 | 0 | fog bank on the ground past an outdoor zone's edge (Zone edge fog, Zone Edge Fog); modern only; viewer `--no-zone-fog` |
 | `display.volumetric_clouds` | 0, 1 | 1 | clouds marched through the air over plain skies, replacing the painted cloud layer and patches (Volumetric Clouds); modern only; viewer `--no-clouds` |
 | `display.breath` | 0, 1 | 1 | spawns near the camera breathe out puffs of mist while snow falls or lies ("Particles: breath in the cold"; Breath in the Cold); every lighting mode |
 | `display.spell_crowd_limit` | 0, 1 | 1 | crowded spell effects are thinned so the screen does not turn white or black ("Particles: crowded spell effects"; Thin Crowded Spell Effects); both lighting modes; Vulkan, Direct3D 12, OpenGL and the browser, not the Metal module |
@@ -6326,8 +6361,8 @@ labels.
 | `display.grass_density_far` | percent, 0 .. 300 | 87 | how thick it is where it has thinned out (Far Grass Density) |
 | `display.grass_full_distance` | units, 40 .. 200 | 40 | how far the lawn stands whole before it thins (`FloraSelection::set_full_distance`) |
 | `display.grass_slope_limit` | degrees, 45 .. 90 | 70 | the steepest ground that grows grass (Slope Limit): 45 each rules file's own `max_slope`, more in its place; taken when the zone loads, or by Apply |
-| `display.grass_lean` | percent, -300 .. 300 | -69 | how far the lawn's blades lean uphill with the slope, under 0 downhill (Slope Lean; `render::LawnLook`) |
-| `display.grass_slope_thickness` | percent, 0 .. 1000 | 1000 | how much more lawn slopes get, from Slope Start Angle up (Slope Thickness) |
+| `display.grass_lean` | percent, -300 .. 300 | 75 | how far the lawn's blades lean uphill with the slope, under 0 downhill (Slope Lean; `render::LawnLook`) |
+| `display.grass_slope_thickness` | percent, 0 .. 1000 | 525 | how much more lawn slopes get, from Slope Start Angle up (Slope Thickness) |
 | `display.grass_fade_amount` | percent, 0 .. 100 | 100 | how much of their height the grass and plants have lost at the edge of Flora Distance, 0 no fade (Fade Out Amount; `render::GrassFade`) |
 | `display.grass_fade_length` | percent, 0 .. 100 | 0 | how much of Far End Distance (Flora Distance for other plants) the fade takes (Fade Out Length) |
 | `display.grass_slope_fade` | units, 0 .. 1000 | 106 | how far from the player the grass Slope Thickness adds stands whole, gone 120 units past it (Slope Fade Distance; `render::lawn_layer_fade`) |

@@ -1,6 +1,15 @@
 # Changelog
 
 ## Unreleased
+- New default settings. Anything you have set yourself stays as it is; a setting you never touched changes to its new default, on existing installs too.
+  - **Max Camera Zoom** is 150 units (was 60) and goes up to 250 (was 150).
+  - **Distance Blur** and **Zone Edge Fog** are off, and **Tone Map** is **None**.
+  - **Distant animation LOD** is on. **Water reflections**, **Indirect light** and **Mist and world interactions** are on where Hailstone rates the computer High, until you pick a rendering preset. The High and Ultra graphics presets now turn those three on, and Low and Medium turn them off. The presets leave Distance Blur alone.
+  - Particles: spells and creatures give off fewer when you are alone (Medium), and in a raid only the environment's show. Densities in your `eqclient.ini` still count when you are alone. A Group or Raid choice you had left at **Same as solo** takes the new default; choose **Same as solo** again to go back.
+  - Grass on slopes: **Slope Lean** is 75% (was -69%) and **Slope Thickness** 525% (was 1000%).
+  - The minimap turns with you, in both UI packs.
+  - Windows: **Direct3D 12** draws the game unless you have chosen a renderer. Streamer Mode, ray-traced lighting, the Fast upscaler and upscaler add-ons need Vulkan, under **Renderer** in the settings.
+- A first start with Direct3D 12 now fits the graphics settings to the computer, as with Vulkan, and **Use ... for This Computer** in Options works with it.
 - Modern's **Options → Graphics & Display** is easier to find your way in. **Advanced rendering** is gone: Lighting, Camera, Graphics, Environment, Textures, Character & NPC and Streamer Mode are each a panel you open on its own, with sub panels such as **Lighting - Tweaks**, **Graphics - Particles** and **Camera - Obstruction Fading**. Brightness, contrast and gamma are always in view under Window. Lighting now has the shadows, ambient occlusion, bloom, ray-traced and multi-pass lighting. **Graphics** (was Quality) has anti-aliasing and upscaling, rendering effects, particles, view distance and performance. The new **Environment** has the four Grass groups, hills, fog, clouds, fireflies, breath, flags and banners. Ground Relief is under Textures. **Character & NPC** has animations, player models, the character select scene, Ground Floating NPCs and Hero's Forge Armor. Field of View and Shoulder Offset are under **Camera**; they and Hero's Forge Armor were under Controls. Your settings stay as they are.
 - Modern Options: settings that had no explanation now say what they do when you point at them, such as the rendering preset and its nine effects, ray-traced lighting, particle opacity, the character models, volumes and Click Through.
 - Scripts: `${FindItem[...]}`, `${FindItemCount[...]}` and `${Me.ItemReady[...]}` now find an augment in an item inside a bag, and `${FindItemBank[...]}` and `${FindItemBankCount[...]}` one in an item inside a banked bag, as MacroQuest's do. Counts can be higher than before. `FindItem` and `Me.ItemReady` look at the cursor first.

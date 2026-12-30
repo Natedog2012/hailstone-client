@@ -1279,7 +1279,7 @@ TEST_CASE("Minimap: idle fading follows movement, zone and map choices, ignoring
     REQUIRE(r.lua->set_setting("minimap.range", "150"));
     check(2, visible);
     check(10, idle);
-    REQUIRE(r.lua->set_setting("minimap.rotate", "1"));
+    REQUIRE(r.lua->set_setting("minimap.rotate", "0"));
     check(2, visible);
     check(10, idle);
     REQUIRE(r.lua->set_setting("hud.idleFade.Minimap", "Custom"));

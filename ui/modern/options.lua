@@ -662,9 +662,9 @@ local function displayTab()
       end, "resolution")
     end
     combo("renderer", "Renderer", API.settings.OptionChoices("renderer"),
-      "What draws the game. Changing it takes a restart: Restart, below, closes the game and starts it again with the "
-      .. "new one. Metal uses the full scene on supported Macs. Experimental renderers differ in features such as "
-      .. "ray tracing and upscaling. If one cannot start, Hailstone uses Vulkan.")
+      "What draws the game: Direct3D 12 by default on Windows, Vulkan elsewhere. Changing it takes a restart: Restart, below, closes the game and starts it again with the "
+      .. "new one. Metal uses the full scene on supported Macs. Streamer Mode, ray-traced lighting, the Fast upscaler and "
+      .. "upscaler add-ons need Vulkan. If one cannot start, Hailstone uses Vulkan.")
     combo("vsync", "Vertical Sync", { "Off", "On", "Adaptive" },
       "On: no tearing, the frame rate follows the monitor. Off: lowest latency, may tear. "
       .. "Adaptive: syncs, but tears instead of stuttering when a frame is late (where the driver supports it).")
@@ -992,12 +992,19 @@ end
 -- ---------------------------------------------------------------- Graphics
 -- Quality presets: each sets the costlier settings together; "Custom" when the settings match none.
 local PRESETS = {
-  { name = "Low", shadows = 0, light_shadows = 0, msaa = 0, ao = 0, distance_blur = 0, view_distance = 2 },
-  { name = "Medium", shadows = 1, light_shadows = 4, msaa = 3, ao = 0, distance_blur = 1, view_distance = 4 },
-  { name = "High", shadows = 2, light_shadows = 8, msaa = 3, ao = 1, distance_blur = 1, view_distance = 6 },
-  { name = "Ultra", shadows = 3, light_shadows = 8, msaa = 2, ao = 1, distance_blur = 1, view_distance = 12 },
+  { name = "Low", shadows = 0, light_shadows = 0, msaa = 0, ao = 0, view_distance = 2,
+    indirect_light = 1, planar_water = 1, world_fx = 1 },
+  { name = "Medium", shadows = 1, light_shadows = 4, msaa = 3, ao = 0, view_distance = 4,
+    indirect_light = 1, planar_water = 1, world_fx = 1 },
+  { name = "High", shadows = 2, light_shadows = 8, msaa = 3, ao = 1, view_distance = 6,
+    indirect_light = 2, planar_water = 2, world_fx = 2 },
+  { name = "Ultra", shadows = 3, light_shadows = 8, msaa = 2, ao = 1, view_distance = 12,
+    indirect_light = 2, planar_water = 2, world_fx = 2 },
 }
-local PRESET_KEYS = { "shadows", "light_shadows", "msaa", "ao", "distance_blur", "view_distance" }
+-- (The last three are rendering effects, 1 Off and 2 On: a new install has them on where its computer is High,
+-- render::tier_quality_choice.)
+local PRESET_KEYS = { "shadows", "light_shadows", "msaa", "ao", "view_distance", "indirect_light", "planar_water",
+  "world_fx" }
 
 local presetValues = {}
 local function currentPreset()
@@ -1016,7 +1023,8 @@ local upscalerAtStart -- so does the upscaler
 local graphicsMade -- Option "graphics_applied": the renderer made again (Apply, or its undoing) since these were read
 local packAtStart -- so does the texture pack
 local undoPreset
-local presetHelp = "Sets shadows, anti-aliasing, ambient occlusion, distance blur and view distance together."
+local presetHelp = "Sets shadows, anti-aliasing, ambient occlusion and view distance together. High and Ultra "
+  .. "also turn on indirect light, water reflections, and mist and world interactions."
 
 -- The Anti-aliasing choices: 0 Off, 1 2x MSAA, 2 4x MSAA, 3 SMAA (app/anti_aliasing_option.h). Off and SMAA both
 -- draw with one sample, so only a change of the sample count waits for Apply or a restart; SMAA applies at once.
@@ -1087,6 +1095,10 @@ local function presetButtons(selected)
   if not selected then ui.TextDisabled("Custom settings") end
 end
 
+-- The preset box's height: what its text and buttons took when last drawn, so it fits them at any width, font and
+-- language. Without a scroll bar the width does not depend on it, so the next frame has it right.
+local presetBoxHeight
+
 local function graphicsPreset()
   if search ~= "" then
     if searchMatch("Graphics Preset", presetHelp) then
@@ -1099,17 +1111,22 @@ local function graphicsPreset()
   end
   local selected = currentPreset()
   local f = C.frame
-  local width = ui.GetContentRegionAvail()
-  local height = (width < 390 * U and 105 or 88) * U
-  if width < 301 * U then height = height + 36 * U end
-  if not selected then height = height + 19 * U end
   ui.PushStyleColor(ui.Col.ChildBg, f[1], f[2], f[3], f[4])
-  local visible = ui.BeginChild("##graphics-presets", 0, height, true)
+  local visible = ui.BeginChild("##graphics-presets", 0, presetBoxHeight or 120 * U, true,
+    ui.WindowFlags.NoScrollbar | ui.WindowFlags.NoScrollWithMouse)
   ui.PopStyleColor()
   if visible then
+    local _, padding = ui.GetCursorPos()
+    local _, top = ui.GetWindowPos()
     ui.Text("Graphics Preset")
     ui.TextWrapped(presetHelp)
     presetButtons(selected)
+    local _, _, _, bottom = ui.GetItemRect()
+    local height = math.ceil(bottom - top + padding)
+    if height ~= presetBoxHeight then
+      presetBoxHeight = height
+      ui.Invalidate()
+    end
   end
   ui.EndChild()
   ui.Spacing()
@@ -1187,8 +1204,8 @@ local function cameraPanel()
   panel("Camera", function()
     fieldOfView()
     shoulderOffset()
-    slider("max_camera_distance", "Max Camera Zoom", 10, 150, function(v) return string.format("%d units", v) end,
-      "How far the mouse wheel zooms the camera out behind you. The default is 60.")
+    slider("max_camera_distance", "Max Camera Zoom", 10, 250, function(v) return string.format("%d units", v) end,
+      "How far the mouse wheel zooms the camera out behind you. The default is 150.")
   end, function()
     if API.settings.Option("camera_fade_enabled") == nil then return end
     panel("Camera - Obstruction Fading", function()
@@ -1215,17 +1232,22 @@ local function restoreGraphics()
     setOption("exposure", 10)
     setOption("ao", 1)
     if API.settings.Option("ao_half") ~= nil then setOption("ao_half", 1) end
-    setOption("distance_blur", 1)
+    setOption("distance_blur", 0)
+    if API.settings.Option("zone_fog") ~= nil then setOption("zone_fog", 0) end
+    if API.settings.Option("animation_lod") ~= nil then
+      -- (what a High computer's new install has)
+      for _, key in ipairs({ "animation_lod", "indirect_light", "planar_water", "world_fx" }) do setOption(key, 2) end
+    end
     if API.settings.Option("ray_light") ~= nil then setOption("ray_light", 0) end
     if API.settings.Option("color_grade") ~= nil then setOption("color_grade", 1) end
     setOption("shadows", 2)
     if API.settings.Option("light_shadows") ~= nil then setOption("light_shadows", 8) end
-    setOption("tonemap", 0)
+    setOption("tonemap", 1)
     setOption("clip_plane", 15)
     if API.settings.Option("bloom") ~= nil then setOption("bloom", 10) end
     if API.settings.Option("render_scale") ~= nil then setOption("render_scale", 100) end
     if API.settings.Option("sharpness") ~= nil then setOption("sharpness", 10) end
-    setOption("max_camera_distance", 60)
+    setOption("max_camera_distance", 150)
     if API.settings.Option("flora_distance") ~= nil then setOption("flora_distance", 400) end
     if API.settings.Option("night_life") ~= nil then setOption("night_life", 100) end
     if API.settings.Option("grass_tweaks") ~= nil then setOption("grass_tweaks", 0) end
@@ -1326,7 +1348,7 @@ local function graphicsTab()
     -- The rendering preset, then the choices it makes where they are left at "Preset" (render/render_quality.h).
     panel("Graphics - Rendering Effects", function()
       combo("render_preset", "Rendering preset", { "Original", "Economy", "Balanced", "Cinematic" },
-        "Sets the nine effects below together, wherever they are left at \"Preset\". Original: none of them. Economy: character streaming and distant animation LOD, which save work. Balanced: Economy with Horizon AO and material detail. Cinematic: all of them except distant animation LOD; the slowest preset. Applies with Apply or at the next start.")
+        "Sets the nine effects below together, wherever they are left at \"Preset\". Original: none of them. Economy: character streaming and distant animation LOD, which save work. Balanced: Economy with Horizon AO and material detail. Cinematic: all of them except distant animation LOD; the slowest preset. Until you pick a preset, distant animation LOD is on, and indirect light, water reflections, and mist and world interactions are on where the computer is rated High. Applies with Apply or at the next start.")
       combo("actor_stream", "Character streaming", { "Preset", "Off", "On" },
         "Loads the full-size character textures of a texture pack only for characters near you, which saves graphics memory. Does nothing without such a pack. \"Preset\" follows the rendering preset. Applies with Apply or at the next start.")
       combo("animation_lod", "Distant animation LOD", { "Preset", "Off", "On" },
