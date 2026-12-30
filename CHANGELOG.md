@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Scripts: `${FindItem[...]}`, `${FindItemCount[...]}` and `${Me.ItemReady[...]}` now find an augment in an item inside a bag, and `${FindItemBank[...]}` and `${FindItemBankCount[...]}` one in an item inside a banked bag, as MacroQuest's do. Counts can be higher than before. `FindItem` and `Me.ItemReady` look at the cursor first.
 - In Chat Window Manager → Filters, select a window and enable **Ignore background tabs** to keep background messages from revealing the window or extending its visible time. Unread indicators still work. By default, messages in any tab reveal the window.
 - Standard names and all custom nameplate layouts, including Classic, can fade while idle. Set **Nameplate Manager → Standard Names → Idle fading** and choose **Apply draft**. Custom nameplates can stay disabled.
 - Modern's F11 Network Bar and minimap follow **Options → Interface → Idle fading**. Right-click the bar or Alt+right-click the minimap to change its settings. The minimap's lines and markers fade with the frame, and moving brings it back while **Show on change** is on.
