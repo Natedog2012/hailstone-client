@@ -43,7 +43,7 @@ inline constexpr std::uint32_t kNameplateMezzed = 0x04;
 // How a spawn shows on the game's maps when an extension shows it (ServerExtension::map_spawn).
 struct MapSpawnMark {
     std::uint32_t rgb = 0xffffff;
-    int layer = 0;     // the map's layer 0..3
+    int layer = 0;     // the map's layer 0..3, as the plugin answers; the maps show the mark whichever are on
     std::string label; // "" the dot alone
     bool hover_label = false;
 };

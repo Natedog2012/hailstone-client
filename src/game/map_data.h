@@ -154,7 +154,7 @@ public:
     // A layer's file text (MapViewMap_SaveLayerFile @0x6cc710 / SaveEx): its lines then its labels, newest first.
     std::string layer_text(int layer) const;
 
-    // Fitting the map uses only the original layer and height filters. Drawing and picking also apply Auto Z.
+    // Fitting the map uses only the original height filter. Drawing and picking also apply the layers and Auto Z.
     bool layer_shown(int layer) const { return layer >= 0 && layer < 4 && (layer_filter & (1 << layer)); }
     bool passes_height_filter(float a, float b, std::optional<float> feet) const;
     bool z_shown(float a, float b, std::optional<float> feet) const;

@@ -723,7 +723,7 @@ typedef struct HailstoneMerchantSellContext {
 typedef struct HailstoneMapSpawn {
     uint32_t size;
     uint32_t color; /* 0xRRGGBB */
-    int32_t layer;  /* the map's layer 0..3: its layer switches hide it */
+    int32_t layer;  /* the map's layer 0..3; kept for the record: a mark shows whichever layers are on */
     char label[64]; /* shown as the map shows its labels; "" the dot alone */
     /* HAILSTONE_MAP_SPAWN_HOVER_LABEL shows the label on zone-map hover with Labels off.
      * Only write flags when the caller supplies the 80-byte record. */
