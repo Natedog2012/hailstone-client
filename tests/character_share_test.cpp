@@ -359,7 +359,7 @@ TEST_CASE("shared character cache: next_zone keeps what was handed out since the
     auto model = std::make_shared<const CharacterModel>();
     auto mesh = std::make_shared<const CharacterMesh>();
     auto names = std::make_shared<const std::vector<std::string>>();
-    cache.models.emplace("HUM", SharedCharacterCache::Entry<std::shared_ptr<const CharacterModel>>{model, names, 1});
+    cache.models.emplace("ORC", SharedCharacterCache::Entry<std::shared_ptr<const CharacterModel>>{model, names, 1});
     cache.owners[model.get()] = {names, nullptr};
     cache.dresses.emplace(std::pair{model.get(), std::string("key")},
                           SharedCharacterCache::Entry<std::shared_ptr<const CharacterMesh>>{mesh, names, 1});
@@ -372,7 +372,7 @@ TEST_CASE("shared character cache: next_zone keeps what was handed out since the
     CHECK(cache.dresses.size() == 1);
     CHECK(cache.items.size() == 1);
 
-    cache.models.at("HUM").used = 2; // the model handed out in zone 2, its dress and the item not
+    cache.models.at("ORC").used = 2; // the model handed out in zone 2, its dress and the item not
     cache.next_zone();
     CHECK(cache.models.size() == 1);
     CHECK(cache.dresses.empty());
@@ -382,6 +382,26 @@ TEST_CASE("shared character cache: next_zone keeps what was handed out since the
     cache.next_zone(); // nothing handed out in zone 3
     CHECK(cache.models.empty());
     CHECK(cache.owners.empty());
+}
+
+TEST_CASE("shared character cache: next_zone keeps the players' models, but not their unused looks") {
+    SharedCharacterCache cache;
+    auto model = std::make_shared<const CharacterModel>();
+    auto mesh = std::make_shared<const CharacterMesh>();
+    auto names = std::make_shared<const std::vector<std::string>>();
+    cache.models.emplace("HUM", SharedCharacterCache::Entry<std::shared_ptr<const CharacterModel>>{model, names, 0});
+    cache.owners[model.get()] = {names, nullptr};
+    // A race whose model did not build has nothing to keep.
+    cache.models.emplace("HUF", SharedCharacterCache::Entry<std::shared_ptr<const CharacterModel>>{nullptr, names, 0});
+    cache.dresses.emplace(std::pair{model.get(), std::string("key")},
+                          SharedCharacterCache::Entry<std::shared_ptr<const CharacterMesh>>{mesh, names, 1});
+    cache.owners[mesh.get()] = {names, model.get()};
+    for (int zone = 0; zone < 3; ++zone) cache.next_zone();
+    REQUIRE(cache.models.size() == 1);
+    CHECK(cache.models.at("HUM").value == model);
+    CHECK(cache.dresses.empty());
+    CHECK(cache.owners.size() == 1);
+    CHECK(cache.owners.contains(model.get()));
 }
 
 TEST_CASE("shared character cache: libraries of two zones hand out the same global models and appearances" *
@@ -1134,6 +1154,44 @@ TEST_CASE("models ahead: one a spawn wears counts as worn, one nobody wears goes
     const auto next = cache.library_for_zone(game, "third");
     CHECK(next->shares(worn.get()));
     CHECK_FALSE(next->shares(last_zones.get()));
+}
+
+TEST_CASE("models ahead: the players' models built beside one scene are there in every later zone") {
+    test::ScratchDir dir("chr-ahead-players");
+    const auto write = [&](const char* name, const std::vector<std::byte>& bytes) {
+        std::ofstream(dir.path() / name, std::ios::binary)
+            .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    };
+    write("global_chr.s3d", archive_bytes("global_chr.s3d", {"HUM", "ELF", "ORC"}, {"a.bmp"}, std::byte{1}));
+    write("third_chr.s3d", archive_bytes("third_chr.s3d", {"HUM"}, {}, std::byte{3})); // a zone with its own human
+    GameDir game(dir.path());
+    CharacterArchiveCache cache(false);
+    const auto scene = cache.library_for_zone(game, "scene");
+    CHECK(scene->build_ahead("HUM"));
+    CHECK_FALSE(scene->build_ahead("HUM")); // at hand
+    ModelsAhead builder;
+    builder.start(scene, {"HUM", "ELF", "ORC"}, ModelsAhead::Pace::Gentle);
+    builder.finish();
+    const auto human = scene->model("HUM"); // the picked character; nobody wears the others
+    REQUIRE(human);
+
+    const auto first = cache.prepare(game, "first");
+    CHECK_FALSE(first->build_ahead("HUM"));
+    CHECK_FALSE(first->build_ahead("ELF"));
+    CHECK(first->build_ahead("ORC")); // no player's model, and nobody wore it: gone with the scene
+    const auto use = first->finish_ahead();
+    CHECK(use.worn == 0);
+    CHECK(use.unworn == 1); // ORC; the players' stay and are not counted
+    CHECK(first->model("HUM") == human);
+    const auto elf = first->model("ELF");
+
+    const auto third = cache.library_for_zone(game, "third");
+    CHECK(third->model("HUM") != human); // the zone's own
+    const auto fourth = cache.library_for_zone(game, "fourth");
+    CHECK(fourth->model("HUM") == human); // unworn for a zone
+    CHECK(fourth->model("ELF") == elf);
+    cache.clear();
+    CHECK(cache.library_for_zone(game, "fifth")->model("HUM") != human);
 }
 
 TEST_CASE("models ahead: held, the builder begins nothing until it is released, and a held one can be stopped") {

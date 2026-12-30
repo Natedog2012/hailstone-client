@@ -3281,11 +3281,19 @@ The models are built then (`display.models_ahead`, on by default; `assets/models
 
 - which ones: those worn at the last visits, from `cache/models/<server>/<zone>.txt`. It holds model codes (`HUM`) and
   how many visits ago each was worn, nothing about who wore them. A code not worn for three visits leaves the list.
-  Without a list (the first visit, or a damaged file) nothing is built ahead;
+  After them come the playable races' models, both genders (`game::player_model_codes`), that are not there yet; at a
+  first visit, or with a damaged file, these alone;
 - once the last zone is unloaded, the next zone's character library is made
   (`CharacterArchiveCache::prepare`) and one thread builds the list. It stops when the zone's renderer is made: from
   there the spawns ask for what is missing. At a login this begins when world names the zone server, beside character
-  select's scene, unless the server has files of its own, which are checked first and may replace the zone's;
+  select's scene, unless the server has files of its own that may change a model
+  (`assets::may_change_character_files`), which are checked first and may replace the zone's;
+- the players' models are begun earlier, once the login screen's or character select's scene is up
+  (`ClientApp::start_player_models`), and go on through the login. They stay in the shared cache from then on
+  (`SharedCharacterCache::next_zone`), worn or not. A server whose files change no model (a zone's environment emitters,
+  spell and text tables, maps, music) leaves them, and the open character archives, as they are; for another they are
+  read again at the login, so nothing is begun before it. Settings of the character's own that name another animation
+  pack have them built again;
 - when the loading screen goes, the zone's library lets go of the models nobody wore and the list is written again.
   An EQG model built new for this zone stays in the shared EQG store through the next zone change and is dropped at
   the one after; one the last zone had already goes at the next change (unless asked for or still held). The log says
@@ -6283,7 +6291,7 @@ labels.
 | `display.round_trunks` | 0, 1 | 1 on Ultra, else 0 | experimental rounding of classic bark geometry with smoothed ground, zone load, viewer `--round-trunks` |
 | `display.wall_bevels` | 0, 1 | 1 on Ultra, else 0 | experimental vertical corner bevels with smoothed ground, applied on zone load, viewer `--wall-bevels` |
 | `zone.load_ahead` | 0, 1 | 1 | the next zone prepared while the server moves the player (The next zone ahead); next zone change; viewer `--zone-ahead MS` |
-| `display.models_ahead` | 0, 1 | 1 | a zone's character models of the last visits built while the server moves the player (Models ahead); next zone change |
+| `display.models_ahead` | 0, 1 | 1 | a zone's character models of the last visits built while the server moves the player, and the players' models from the login screen on (Models ahead); next zone change |
 | `display.smooth_ground` | 0, 1 | 1 | classic zone's ground drawn smooth and curved (Smoothed ground); zone load; viewer `--no-smooth-ground` |
 | `display.tree_detail` | 50 to 200 | 100 | how far replacement models (generated trees) keep nearer levels of detail, % of their own distances (Tree Detail Distance); viewer `--tree-detail` |
 | `display.flag_sway` | 0 .. 200 | 100 | how far flags on poles ripple in the wind, percent (Flag Movement; "Wind"); 0 still; modern only |

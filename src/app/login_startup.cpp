@@ -141,6 +141,13 @@ LoginAssetSettings login_asset_settings(const Config& config, const AddonSwitche
     return settings;
 }
 
+std::string animation_addon_versions(const std::vector<InstalledAddon>& installed) {
+    std::string out;
+    for (const auto& a : installed)
+        if (a.kind == AddonKind::Animation && addon_enabled(a)) out += a.name + ' ' + a.version + '\n';
+    return out;
+}
+
 void apply_login_animation_packs(const LoginAssetSettings& settings) {
     assets::set_animation_packs(settings.animations);
     assets::set_animation_pack_keys(settings.keys);
@@ -160,7 +167,9 @@ EarlyLoginStart early_login_start(const ClientOptions& opts, Config& config, con
                                   core::WorkerPool* workers, LoginScenePrep& prep) {
     EarlyLoginStart out;
     // The add-on switches are read before the window as before, now early enough for the scene candidates.
-    addons = addon_switches(platform::data_dir(), read_installed_addons(platform::data_dir()));
+    const auto installed = read_installed_addons(platform::data_dir());
+    addons = addon_switches(platform::data_dir(), installed);
+    out.animation_addons = animation_addon_versions(installed);
     core::set_workers(workers);
     log::info("worker threads: {}", workers ? workers->workers() : 0);
 

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <charconv>
+#include <chrono>
 #include <exception>
 #include <utility>
 
@@ -73,18 +74,19 @@ std::vector<ListedModel> next_model_list(const std::vector<ListedModel>& last, c
     return out;
 }
 
-void ModelsAhead::start(std::shared_ptr<const CharacterLibrary> library, std::vector<std::string> codes) {
+void ModelsAhead::start(std::shared_ptr<const CharacterLibrary> library, std::vector<std::string> codes, Pace pace) {
     stop();
     if (!library || codes.empty()) return;
     stopping_.store(false, std::memory_order_relaxed);
-    thread_ = std::thread([this, library = std::move(library), codes = std::move(codes)] {
+    thread_ = std::thread([this, library = std::move(library), codes = std::move(codes), pace] {
         const platform::CrashStack crash_stack; // a report even when the stack runs out
         platform::name_thread("models ahead");
         for (const auto& code : codes) {
             held_.wait(true);
             if (stopping_.load(std::memory_order_relaxed)) return;
             try {
-                library->build_ahead(code);
+                if (library->build_ahead(code) && pace == Pace::Gentle)
+                    std::this_thread::sleep_for(std::chrono::milliseconds(2)); // the mutex is not fair
             } catch (const std::exception& e) {
                 log::warn("character model {} ahead: {}", code, e.what()); // built when a spawn asks, as ever
             }
