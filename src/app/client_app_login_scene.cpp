@@ -122,9 +122,11 @@ void ClientApp::prepare_login_scene(const LoginSceneWish& wish) {
 }
 
 LoginSceneRequest ClientApp::login_scene_request() const {
-    return login_scene_request_for(game_, login_scene_overlay_, login_scene_zones_, login_scene_look_, config_,
-                                   world_objects_ && !world_objects_->has_object_index(),
-                                   characters_.loaded() ? &characters_ : nullptr);
+    LoginSceneRequest in = login_scene_request_for(game_, login_scene_overlay_, login_scene_zones_, login_scene_look_,
+                                                   config_, world_objects_ && !world_objects_->has_object_index(),
+                                                   characters_.loaded() ? &characters_ : nullptr);
+    in.server_characters = overlay_characters_;
+    return in;
 }
 
 void ClientApp::take_login_scene_files(LoginSceneFiles files) {
@@ -133,12 +135,12 @@ void ClientApp::take_login_scene_files(LoginSceneFiles files) {
     if (files.changed) {
         game_.take_overlay(files.game);
         asset_only_ = std::move(files.only);
-        models_ahead_.stop();
-        characters_.clear();
-        actor_kept_.reset();
+        // As LoginScenePrep decides it: the archives it was given are kept on both sides, or on neither.
+        if (overlay_characters_ || files.characters) forget_characters();
         if (world_objects_) world_objects_->reset_game_files();
     }
     overlay_loaded_ = overlay_loaded_ || files.any;
+    overlay_characters_ = files.characters || (overlay_characters_ && !files.changed);
     login_scene_zone_pending_ = !login_scene_zones_.empty();
 }
 
@@ -270,6 +272,7 @@ void ClientApp::step_login_scene_load(const LoginSceneWish& wish) {
             login_scene_load_ = LoginSceneLoad::None;
             login_scene_gate_.loaded(true);
             login_scene_loaded_ = true;
+            start_player_models();
             lap.mark("login scene: character");
             break;
         }

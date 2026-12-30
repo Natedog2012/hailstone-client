@@ -452,19 +452,33 @@ void ClientApp::start_models_ahead(const std::string& zone) {
     // A zone still shown keeps its library: its renderer asks it at the unload what the next one may keep. Character
     // select's scene is still there at a login, but asks for one player's meshes only (unload_zone holds the builder).
     if ((actor_library_ && !pre_game_loaded_) || !display_.can_build_scene()) return;
-    // A login to a server with files of its own checks them before the zone loads, and may replace the zone's archives:
-    // they are not opened before that (Windows does not replace a mapped file).
-    if (overlay_loaded_ && conn_ && conn_->state() != net::ConnectionState::Zoning) return;
+    // A login to a server with character files of its own checks them before the zone loads, and may replace the zone's
+    // archives: they are not opened before that (Windows does not replace a mapped file). A server whose files change
+    // no model has none to replace; one that sends its first has all of this dropped (reload_server_files).
+    if (overlay_characters_ && conn_ && conn_->state() != net::ConnectionState::Zoning) return;
     std::vector<std::string> codes;
     for (auto& m : read_model_list(zone)) codes.push_back(std::move(m.code));
-    if (codes.empty()) return; // the first visit: the models are built as the spawns ask
+    const std::size_t listed = codes.size(); // none at the first visit
+    // Then the players' models not there yet; those that are cost a lookup.
+    for (const auto code : game::player_model_codes())
+        if (std::ranges::find(codes, code) == codes.end()) codes.emplace_back(code);
     models_ahead_.stop(); // an earlier zone's: prepare() takes the lock it builds under
     try {
-        log::info("models ahead: {} for {}", codes.size(), zone);
+        log::info("models ahead: {} for {}, then the players' others", listed, zone);
         models_ahead_.start(characters_.prepare(game_, zone), std::move(codes));
     } catch (const std::exception& e) {
         log::warn("models ahead: {}: {}", zone, e.what()); // load_zone makes the library then
     }
+}
+
+void ClientApp::start_player_models() {
+    if (!config_.get_bool("display.models_ahead", true) || !actor_library_) return;
+    // A login to such a server reads the archives again. A native scene's library shares nothing with the next one.
+    if (overlay_characters_ || (zone_ && zone_->native_world)) return;
+    const auto& players = game::player_model_codes();
+    log::info("models ahead: the players' {}", players.size());
+    models_ahead_.start(actor_library_, std::vector<std::string>(players.begin(), players.end()),
+                        assets::ModelsAhead::Pace::Gentle);
 }
 
 void ClientApp::finish_models_ahead() {
@@ -542,12 +556,6 @@ void ClientApp::set_dressing_behind_loading_screen(bool behind) {
     using render::ActorRenderer;
     actor_renderer_->set_build_budget_ms(behind ? ActorRenderer::kLoadingBuildBudgetMs : ActorRenderer::kBuildBudgetMs);
     actor_renderer_->set_dress_helpers(behind);
-}
-
-void ClientApp::update_character_file_room() {
-    using assets::wld::WldFile;
-    const auto room = character_file_room(screen_ == Screen::Loading, zone_settling());
-    if (room != WldFile::retain_budget()) WldFile::set_retain_budget(room);
 }
 
 void ClientApp::tell_play_section() {
@@ -665,13 +673,14 @@ void ClientApp::update_zone_settle() {
         log::info("memory model breakdown: animation/skeleton {:.2f} MiB, geometry/materials {:.2f} MiB, other {:.2f} MiB",
                   double(caches.model_animation_bytes) / mib, double(caches.model_geometry_bytes) / mib,
                   double(caches.model_other_bytes) / mib);
+        if (const auto kept = assets::kept_pack_clips(); kept.files)
+            log::info("memory animation packs: {} clips of {} files kept for the next zones, {:.2f} MiB (what the models "
+                      "above use included)", kept.clips, kept.files, double(kept.bytes) / mib);
         log::info("memory EQG sources: {} meshes, {} unique geometry sets {:.2f} MiB",
                   caches.eqg_mesh_files, caches.eqg_geometry_sets, double(caches.eqg_geometry_bytes) / mib);
     }
-    // The loading screen's larger room for decoded character files goes first, then all the load left free goes back
-    // to the system. Here, as it holds the heap's locks for some milliseconds: nobody sees them behind the loading
-    // screen.
-    update_character_file_room();
+    // All the load left free goes back to the system. Here, as it holds the heap's locks for some milliseconds:
+    // nobody sees them behind the loading screen.
     return_load_memory();
     loading_since_.reset();
     // The zone-in clocks (the input script's, the test drivers') start as the world shows.

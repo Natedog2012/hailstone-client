@@ -768,6 +768,11 @@ std::vector<std::string> zone_character_archives(const GameDir& game, std::strin
 // such a file is an S3D when file.s3d exists.
 bool chr_txt_entry_is_s3d(const GameDir& game, std::string_view code, std::string_view file);
 
+// Whether a file of a server's assets folder (its name relative to the folder) may change what a CharacterLibrary
+// reads. False only for files known to hold none of it: spell, text and skill tables, a zone's environment emitters,
+// maps, music and sounds. Anything else counts, so an unknown file costs a reload and never shows a wrong model.
+bool may_change_character_files(std::string_view relative);
+
 class EqgCharacterStore;
 class ModelArchiveStore;
 class SharedCharacterCache;
@@ -981,12 +986,14 @@ public:
     // Models built before a spawn asks for them (assets/models_ahead.h). build_ahead builds and caches one that is
     // not here yet, without counting it as worn: model() does that when a spawn first asks. finish_ahead, once the
     // zone's spawns have their models, lets go of those nobody asked for, except what the last zone had already
-    // (the shared cache drops that at the next zone change, as ever). The EQG store keeps
+    // (the shared cache drops that at the next zone change, as ever) and the players' models, which the shared cache
+    // keeps (SharedCharacterCache::next_zone). The EQG store keeps
     // those built new here longer: through the next zone change, to the one after.
-    void build_ahead(std::string_view code) const;
+    // build_ahead returns false when the model was at hand and nothing was built.
+    bool build_ahead(std::string_view code) const;
     struct AheadUse {
         std::size_t worn = 0;   // built ahead and worn
-        std::size_t unworn = 0; // built ahead and let go
+        std::size_t unworn = 0; // built ahead and let go (a player's model that stays is not counted)
     };
     AheadUse finish_ahead() const;
     // The codes of the models handed out so far, sorted.
@@ -1205,7 +1212,8 @@ public:
     };
 
     // A new zone's library: what was not handed out since the last call is dropped (memory stays about one zone's
-    // worth), then the generation moves on.
+    // worth), then the generation moves on. The players' models (game::is_player_model) stay once built: nearly every
+    // zone wears some, and they are the slowest to build. Their unused appearances go like any other.
     void next_zone();
     std::uint64_t generation() const { return generation_; }
     // The texture pack (TextureOverrides::generation) a library builds under (CharacterLibrary::check_item_pack): when

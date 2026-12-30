@@ -16,8 +16,6 @@
 #include <optional>
 #include <string>
 
-#include "assets/wld.h"
-
 namespace hailstone::app {
 
 // The loading cover keeps the in-game windows from taking mouse presses while the world settles. A native plugin
@@ -35,13 +33,6 @@ struct ZoneSettleFrame {
     std::size_t objects_waiting = 0; // visible world models still streaming
     std::size_t grass_waiting = 0;  // grass tiles nearest the player without a grown result yet
 };
-
-// The room for decoded character WLDs (assets::wld::WldFile::set_retain_budget): more behind a loading screen, whether
-// the zone loads there or settles, and the usual amount everywhere else, however the loading screen went.
-inline std::size_t character_file_room(bool loading_screen, bool settling) {
-    using assets::wld::WldFile;
-    return loading_screen || settling ? WldFile::kLoadingRetainBudget : WldFile::kDefaultRetainBudget;
-}
 
 class ZoneSettle {
 public:

@@ -47,7 +47,10 @@ public:
     ModelsAhead(const ModelsAhead&) = delete;
     ModelsAhead& operator=(const ModelsAhead&) = delete;
 
-    void start(std::shared_ptr<const CharacterLibrary> library, std::vector<std::string> codes);
+    // Gentle: a moment without the library's mutex after each model built, for a caller whose frame may want it
+    // meanwhile (the login screen's picked character changing).
+    enum class Pace { Full, Gentle };
+    void start(std::shared_ptr<const CharacterLibrary> library, std::vector<std::string> codes, Pace pace = Pace::Full);
     // No further model is begun. The one in hand is finished on the thread; nobody waits for it here.
     void request_stop() { stopping_.store(true, std::memory_order_relaxed); }
     // The same, and waits for the one in hand.
