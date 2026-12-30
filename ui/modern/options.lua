@@ -1969,11 +1969,11 @@ end
 local function advancedTab()
   section("Shared Memory", function()
     check("shared_memory", "Share Asset Memory",
-      "Hailstone: Clients started from this Hailstone folder share some of their asset data in memory (a server's own archives and the character models), so a box set uses less. Takes effect the next time the game starts.")
+      "Hailstone: Clients with a window that are started from this Hailstone folder share some of their asset data in memory: a server's own archives and the character models. Useful when you run several of them at once. Headless boxes do not use this; they always share each zone's collision in a cache of their own. Takes effect the next time the game starts.")
     local names = {}
     for i, mib in ipairs(CACHE_SIZES) do names[i] = cacheSize(mib) end
     combo("shared_memory_cache_mb", "Cache Size", names,
-      "Hailstone: The disk space the shared cache may take, in this Hailstone folder's cache folder. Takes effect the next time the game starts.",
+      "Hailstone: The disk space this cache may take, in this Hailstone folder's cache folder. The headless boxes' collision cache is separate, with a limit of 1 GiB. Takes effect the next time the game starts.",
       CACHE_SIZES)
     local on, onNow = API.settings.Option("shared_memory"), API.settings.Option("shared_memory_now")
     local size, sizeNow = API.settings.Option("shared_memory_cache_mb"), API.settings.Option("shared_memory_cache_mb_now")
@@ -1987,7 +1987,7 @@ local function advancedTab()
         function() ui.Text(used < 0 and "Unknown" or cacheSize(used)) end)
     end
     check("shared_memory_clear", "Clear Cache at Next Start",
-      "Hailstone: Deletes the shared cache's files the next time the game starts, before it uses them; they are built again as they are needed. On Windows a file another running client uses stays.")
+      "Hailstone: Deletes this cache's files the next time the game starts, before it uses them; they are built again as they are needed. The headless boxes' collision cache stays. On Windows a file another running client uses stays.")
     if API.settings.Option("shared_memory_clear") == 1 then note("The cache is cleared the next time the game starts.") end
   end)
 end

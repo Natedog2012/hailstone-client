@@ -215,6 +215,7 @@ hailstone/
                              copies kept cache/horizon/, cache/atlas/ and cache/proxies/ here; nothing reads them
                              now, and they are not removed (delete them by hand, or the whole cache/)
     assets/v1/pfs/           the shared asset cache, when on ("Shared archive memory" below)
+    box_colmesh/             each zone's collision, shared by the headless boxes (the same section)
 ```
 
 The paths come from `src/platform/paths.h`:
@@ -325,7 +326,14 @@ What it shares:
   mapped. The game folder's archives are always mapped read-only, so the page cache shares them without it.
 - Inflated character WLDs, whose animation keys are read from the mapping when sampled.
 
-Model geometry, collision, other inflated members, textures and game state stay per client.
+Model geometry, other inflated members, textures and game state stay per client, and so does a windowed client's
+collision.
+
+**Headless boxes** do not use this cache or its settings. They share each zone's collision in one of their own,
+`data_dir()/cache/box_colmesh` (`BoxBody::load`), which is always on. The first box in a zone writes its collision there
+and the others map it. It may take 1 GiB, and the zones used longest ago go first. If it cannot be used, a box keeps a
+private copy. **Clear Cache at Next Start** leaves it alone; delete the folder while no box runs, and the boxes build it
+again.
 
 Cache files are named by their content's SHA-256, written once (0400 on POSIX) and never changed. A client checks a
 file it did not write once before trusting it, asks for a character WLD it decodes again by its key, without inflating
