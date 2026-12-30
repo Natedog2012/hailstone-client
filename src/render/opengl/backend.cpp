@@ -202,7 +202,7 @@ struct RangeState {
     bool overlay = false;
 
     void apply(const Functions& gl, bool cull, bool front_ccw, bool write_depth, int blend, bool ground = false) {
-        if (culling != cull) {
+        if (culling != static_cast<int>(cull)) {
             culling = cull;
             if (cull) gl.Enable(GL_CULL_FACE);
             else gl.Disable(GL_CULL_FACE);
@@ -213,7 +213,7 @@ struct RangeState {
             winding = front;
             gl.FrontFace(front);
         }
-        if (writing != write_depth) {
+        if (writing != static_cast<int>(write_depth)) {
             writing = write_depth;
             gl.DepthMask(write_depth ? GL_TRUE : GL_FALSE);
         }
