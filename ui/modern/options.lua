@@ -347,29 +347,102 @@ local function bit(name, mask, label, tooltip)
   end, name)
 end
 
-local function generalTab()
-  section("Character", function()
-    check("anonymous", "Anonymous", "Hides your class, level and zone from /who and your guild's roster.")
-    check("roleplaying", "Roleplaying", "Shows others that you are roleplaying.")
-    check("show_helm", "Show My Helm", "Toggle whether your helm is visible or not.")
-    if API.settings.Option("fast_camp_blocked") == 1 then
-      row("Fast Camp", nil, function() ui.Text("Disabled on this server") end, "fast_camp")
-    else
-      check("fast_camp", "Fast Camp",
-        "Hailstone: camping logs out at once instead of after 30 seconds. On most servers your character then stays in the zone, link dead, for about 90 seconds.")
-    end
-    check("loot_autosplit", "Autosplit", "Splits the coin you loot with your group.")
-  end)
-  section("Combat", function()
-    check("attack_until_xtarget_clear", "Attack Until XTarget Is Clear",
-      "Hailstone: when your target dies, auto attack stays on while your extended target list still holds a spawn, and goes off once it is clear.")
-    check("auto_target_xtarget", "Auto Target Attackers",
-      "Hailstone: when you have no target, an NPC that attacks you becomes your target. If your target dies or despawns, the client can pick another attacker from your extended target list.")
-    check("face_on_attack", "Face Target On Attack",
-      "Hailstone: on, the attack key and the attack buttons turn you to face your target when they turn auto attack on, as the original client does. Off: you keep facing where you were. /attack never turns you.")
-    check("red_con_attack_guard", "Red-Con Attack Guard",
-      "At level 10 or below, switching to a target more than two levels above you during auto attack can stop combat, as in the original client.")
-  end)
+-- The Gameplay page: who you are and how you fight in view, the rest in panels.
+local gameplay = {}
+
+function gameplay.character()
+  check("anonymous", "Anonymous", "On: /who and your guild's roster do not show your class, level and zone to others.")
+  check("roleplaying", "Roleplaying", "On: others see that you are roleplaying, in /who for example. It can be on together with Anonymous.")
+  check("show_helm", "Show My Helm", "On: you and others see the helm you wear. Off: your head and hair show instead.")
+  if API.settings.Option("fast_camp_blocked") == 1 then
+    row("Fast Camp", "Hailstone: camping would log out at once instead of after 30 seconds. This server or an add-on does not allow it.",
+      function() ui.Text("Disabled on this server") end, "fast_camp")
+  else
+    check("fast_camp", "Fast Camp",
+      "Hailstone: camping logs out at once instead of after 30 seconds. On most servers your character then stays in the zone, link dead, for about 90 seconds.")
+  end
+end
+
+function gameplay.combat()
+  check("attack_until_xtarget_clear", "Attack Until XTarget Is Clear",
+    "Hailstone: when your target dies, auto attack stays on while your extended target list still holds a spawn, and goes off once it is clear.")
+  check("auto_target_xtarget", "Auto Target Attackers",
+    "Hailstone: when you have no target, an NPC that attacks you becomes your target. If your target dies or despawns, the client can pick another attacker from your extended target list.")
+  check("face_on_attack", "Face Target On Attack",
+    "Hailstone: on, the attack key and the attack buttons turn you to face your target when they turn auto attack on, as the original client does. Off: you keep facing where you were. /attack never turns you.")
+  check("red_con_attack_guard", "Red-Con Attack Guard",
+    "On: at level 10 or below, switching to a target three or more levels above you while you auto attack stops your attack, as in the original client. Off: you go on attacking the new target.")
+end
+
+function gameplay.casting()
+  check("cast_put_down", "Put Down Items While Casting",
+    "Hailstone: while you cast a spell (not a bard song), a click on an inventory slot still puts down or swaps the item on your cursor; only picking one up is refused, with a message. Off: as in the original, a click on an inventory slot does nothing while you cast.")
+  check("buttons_while_casting", "Hot Buttons While Casting",
+    "Hailstone: while you cast a spell, hot buttons that run socials (with their plugin and script commands), actions, pet commands or leadership abilities still work. Commands that cast or use an item refuse on their own. Socials also work while you are stunned. Spell gem, skill, combat ability, attack and item buttons stay blocked. Off: as in the original, every hot button says you can't use that command until the cast ends.")
+  check("cast_reply_timeout", "Unlock Gems the Server Never Answers",
+    "Hailstone: when the server never answers a cast, your spell gems unlock once the cast time and the spell's recovery (at least 1.5 seconds) have passed. Off: as in the original, every gem stays locked until you zone.")
+  check("emu_stacking", "Server Buff Stacking",
+    "Hailstone: buff stacking checks (Spell.StacksTarget, WillLand and where a landing buff goes) pass over a spell's empty effect slots as the EQEmu server does. Off: as in the original, an empty slot ends the comparison, so a buff may be shown to stack that the server refuses.")
+  check("cast_animation_fallback", "Proc Cast Animations",
+    "Hailstone: a spell that lands without a cast (a weapon or item proc) and has no cast animation of its own plays the heal or the nuke cast animation, by whether it is beneficial. Off: nothing plays for such a spell.")
+end
+
+function gameplay.movement()
+  check("allow_auto_duck", "Allow Auto-duck",
+    "On: you duck by yourself to fit into a low space you walk into. Off: you have to duck yourself.")
+  check("allow_auto_stand", "Allow Auto-stand",
+    "On: moving forward, casting a spell or using an item or ability stands you up when you sit. Off: you stay seated until you stand up yourself.")
+  check("illusion_mounts", "Ride While Illusioned",
+    "Hailstone: an illusion does not stop you summoning and riding a mount. Off: as in the original, many illusions refuse the mount.")
+  check("fall_reaction_by_damage", "Light Falls Flinch",
+    "Hailstone: a fall that takes less than 1% of your maximum HP (such as landing a jump while heavily loaded) plays the light flinch instead of the heavy hit. Off: as in the original, every fall that hurts plays the heavy hit.")
+  check("environment_damage_amounts", "Show Environment Damage",
+    "Hailstone: the lines for falling, drowning, lava and other environmental damage end with how much damage it did. Off: as in the original, the lines carry no number.")
+end
+
+function gameplay.items()
+  check("loot_autosplit", "Autosplit", "On: the coin you loot is split with your group. Off: you keep it.")
+  check("pack_stacks_first", "Auto-inventory Fills Pack Stacks First",
+    "Hailstone: auto-inventory tops up part stacks in your packs before an empty worn slot, so arrows join the stack in your quiver. Off: as in the original, an empty worn slot that takes the item comes first.")
+  check("temporary_item_warning", "Temporary Item Warning",
+    "Hailstone: when you camp, show temporary items in your inventory, bank and shared bank that may disappear while you're offline.")
+  -- CtrlBypass 1 (the default, the box clear): a right click opens a tradeskill container in the tradeskill window,
+  -- ctrl+right click in its own; 0 (checked) swaps them.
+  invcheck("tradeskill_ctrl_click", "Open Tradeskill List with Ctrl Right Click",
+    "On: a right click opens a tradeskill container itself, and Ctrl + right click opens the tradeskill window with its recipes. Off: the other way round.")
+end
+
+-- What the game asks about first. The original's own names: "Confirm" is on to be asked, "Fast" is on not to be.
+function gameplay.confirmations()
+  combo("loot_no_drop", "Loot No Drop Items", { "Always", "Not Usable", "Never" },
+    "When looting a no-drop item asks first. Always: every time. Not Usable: only for items your character cannot use. Never: takes it with no question.")
+  check("loot_all_confirm", "Confirm Loot All", "On: Loot All asks first. Off: it takes everything at once. Your own corpse never asks.")
+  check("fast_item_destroy", "Fast Item Destroy",
+    "On: an item is destroyed at once, with no question. Off: asks first.")
+  combo("fast_drop", "Fast Drop", { "With confirmation", "Without confirmation", "Never" },
+    "What happens when you drop an item on the ground. With confirmation: asks first. Without confirmation: drops it at once. Never: you cannot drop items by accident.", { 0, 1, -1 })
+  check("aa_no_confirm", "Fast AA Purchase",
+    "On: buying an alternate ability spends the points at once. Off: asks first.")
+  check("point_merchant_no_confirm", "Fast Adv Purchase",
+    "On: buying from an adventure or other point merchant spends the points at once. Off: asks first.")
+  check("leadership_no_confirm", "Fast LA Purchase",
+    "On: buying a leadership ability spends the points at once. Off: asks first. As in the original client, it is off again each time you start the game.")
+  check("dismiss_merc_confirm", "Confirm Dismiss Mercenary",
+    "On: dismissing your mercenary asks first. Off: it goes at once.")
+  check("offline_mode_confirm", "Confirm Offline Mode",
+    "On: going into Offline Mode, where your trader or buyer stays in the game while you log out, asks first. Off: it starts at once.")
+end
+
+local function gameplayPage()
+  section("Character", gameplay.character)
+  section("Combat", gameplay.combat)
+  panel("Casting & Buffs", gameplay.casting)
+  panel("Movement", gameplay.movement)
+  panel("Items & Loot", gameplay.items)
+  panel("Confirmations", gameplay.confirmations)
+end
+
+local function socialTab()
   section("Social", function()
     check("inspect_others", "Inspect Other Players", "Right-click a player to inspect them when the player menu is bypassed.")
     check("hide_swarm_pet_deaths", "Hide Swarm Pet Deaths", "Ask the server to filter swarm pet death messages.")
@@ -391,59 +464,6 @@ local function generalTab()
     check("autojoin_help", "Join General Channels", "Toggle whether to autojoin general help chat channels.")
     check("accept_kick_requests", "Accept Kick Requests",
       "If checked, you will automatically accept any kick requests made by another player logging into your account.")
-  end)
-  section("Items", function()
-    check("fast_item_destroy", "Fast Item Destroy",
-      "Toggle whether you want to destroy items without a confirmation window.")
-    check("loot_all_confirm", "Confirm Loot All", "Toggle whether you want to loot all with a confirmation window.")
-    check("temporary_item_warning", "Temporary Item Warning",
-      "Hailstone: when you camp, show temporary items in your inventory, bank and shared bank that may disappear while you're offline.")
-    combo("fast_drop", "Fast Drop", { "With confirmation", "Without confirmation", "Never" },
-      "Dropping an item on the ground: whether it asks first, or never drops it.", { 0, 1, -1 })
-    combo("loot_no_drop", "Loot No Drop Items", { "Always", "Not Usable", "Never" },
-      "When to ask before looting a no-drop item.")
-    -- CtrlBypass 1 (the default, the box clear): a right click opens a tradeskill container in the tradeskill
-    -- window, ctrl+right click in its own; 0 (checked) swaps them.
-    invcheck("tradeskill_ctrl_click", "Open Tradeskill List with Ctrl Right Click",
-      "On: a right click opens a tradeskill container itself, and Ctrl + right click opens the tradeskill window with its recipes. Off: the other way round.")
-  end)
-  section("Purchases", function()
-    check("aa_no_confirm", "Fast AA Purchase",
-      "Toggle whether you want to spend AA points without a confirmation window.")
-    check("point_merchant_no_confirm", "Fast Adv Purchase",
-      "Toggle whether you want to spend Adventure Points without a confirmation window.")
-    check("leadership_no_confirm", "Fast LA Purchase",
-      "Toggle whether you want to spend leadership points without a confirmation window.")
-  end)
-  section("Mercenaries and Offline Mode", function()
-    check("dismiss_merc_confirm", "Confirm Dismiss Mercenary",
-      "Toggle whether you want to dismiss your mercenary with a confirmation window.")
-    check("offline_mode_confirm", "Confirm Offline Mode",
-      "Toggle whether you want to receive a confirmation window before entering Offline Mode.")
-  end)
-  section("Movement and Clicking", function()
-    check("allow_auto_duck", "Allow Auto-duck",
-      "Toggle whether you will let the game make you duck to fit into small spaces.")
-    check("allow_auto_stand", "Allow Auto-stand",
-      "Toggle whether moving forward automatically makes your character stand up if sitting.")
-    check("illusion_mounts", "Ride While Illusioned",
-      "Hailstone: an illusion does not stop you summoning and riding a mount. Off: as in the original, many illusions refuse the mount.")
-    check("emu_stacking", "Server Buff Stacking",
-      "Hailstone: buff stacking checks (Spell.StacksTarget, WillLand and where a landing buff goes) pass over a spell's empty effect slots as the EQEmu server does. Off: as in the original, an empty slot ends the comparison, so a buff may be shown to stack that the server refuses.")
-    check("cast_animation_fallback", "Proc Cast Animations",
-      "Hailstone: a spell that lands without a cast (a weapon or item proc) and has no cast animation of its own plays the heal or the nuke cast animation, by whether it is beneficial. Off: nothing plays for such a spell.")
-    check("fall_reaction_by_damage", "Light Falls Flinch",
-      "Hailstone: a fall that takes less than 1% of your maximum HP (such as landing a jump while heavily loaded) plays the light flinch instead of the heavy hit. Off: as in the original, every fall that hurts plays the heavy hit.")
-    check("environment_damage_amounts", "Show Environment Damage",
-      "Hailstone: the lines for falling, drowning, lava and other environmental damage end with how much damage it did. Off: as in the original, the lines carry no number.")
-    check("pack_stacks_first", "Auto-inventory Fills Pack Stacks First",
-      "Hailstone: auto-inventory tops up part stacks in your packs before an empty worn slot, so arrows join the stack in your quiver. Off: as in the original, an empty worn slot that takes the item comes first.")
-    check("cast_put_down", "Put Down Items While Casting",
-      "Hailstone: while you cast a spell (not a bard song), a click on an inventory slot still puts down or swaps the item on your cursor; only picking one up is refused, with a message. Off: as in the original, a click on an inventory slot does nothing while you cast.")
-    check("buttons_while_casting", "Hot Buttons While Casting",
-      "Hailstone: while you cast a spell, hot buttons that run socials (with their plugin and script commands), actions, pet commands or leadership abilities still work. Commands that cast or use an item refuse on their own. Socials also work while you are stunned. Spell gem, skill, combat ability, attack and item buttons stay blocked. Off: as in the original, every hot button says you can't use that command until the cast ends.")
-    check("cast_reply_timeout", "Unlock Gems the Server Never Answers",
-      "Hailstone: when the server never answers a cast, your spell gems unlock once the cast time and the spell's recovery (at least 1.5 seconds) have passed. Off: as in the original, every gem stays locked until you zone.")
   end)
   section("Mail", function()
     check("mail_forwarding", "Mail Forwarding", "Forward mail to the address registered in my Station Account.")
@@ -2375,9 +2395,6 @@ end
 
 -- ---------------------------------------------------------------- window
 local WINDOW_SECTIONS = { Window = true, Picture = true, ["Frame Rates"] = true }
-local CHARACTER_SECTIONS = { Character = true, Combat = true, Items = true, Purchases = true,
-  ["Mercenaries and Offline Mode"] = true, ["Movement and Clicking"] = true }
-local SOCIAL_SECTIONS = { Social = true, Mail = true }
 local ACCESS_SECTIONS = { Accessibility = true }
 
 local function graphicsPage()
@@ -2502,7 +2519,7 @@ end
 
 local chatViews = {
   { "Chat Filters", "Chat", chatTab },
-  { "Social & Mail", "Social", function() drawSections(generalTab, SOCIAL_SECTIONS) end },
+  { "Social & Mail", "Social", socialTab },
   { "Colors", "Colors", colorsTab },
 }
 local chatView = 1
@@ -2808,7 +2825,7 @@ local PAGES = {
   { "Controls", "Controls", controlsPage, help = "Mouse, isometric camera and keyboard bindings" },
   { "Audio", "Audio", audioTab, help = "Volume, individual sounds and effects" },
   { "Accessibility", "Accessibility", accessibilityPage, help = "Shared across all characters" },
-  { "Gameplay", "General", function() drawSections(generalTab, CHARACTER_SECTIONS) end, group = "In Game",
+  { "Gameplay", "General", gameplayPage, group = "In Game",
     help = "Character, combat, loot and interactions" },
   { "Chat & Social", "Chat", chatPage, help = "Message filters, colors, privacy and mail" },
   { "Pings", "Pings", pingsPage,

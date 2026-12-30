@@ -856,7 +856,8 @@ key, right clicks, the target ring), **Items & Spells** and **Map & Navigation**
 what is loaded (`API.interfaces.Status`), and a note under **User Interface** when the chosen one did not load. The bodies are
 `interface.*` in `options.lua`. **Controls** has the key list, at a set height with its own scroll bar, then the
 panels **Mouse** (with **Mouse - Clicking**) and **Isometric Camera** (`controls.*`); on every page what is always in
-view comes before the panels. **Audio** has Volume and Sound, then the panel **Individual Sounds**. `cur.aliases` gives a section other words a search finds it by, such as its old name.
+view comes before the panels. **Audio** has Volume and Sound, then the panel **Individual Sounds**. **Gameplay** has
+Character and Combat, then **Casting & Buffs**, **Movement**, **Items & Loot** and **Confirmations** (`gameplay.*`). `cur.aliases` gives a section other words a search finds it by, such as its old name.
 
 Turn on **Fade while idle** under **HUD & Windows → HUD & Windows - Idle Fading** to set defaults for
 this character. The feature starts off. By default each element has its own timer.
@@ -1367,7 +1368,7 @@ The main button's cascade menu keeps the game's rows and commands, laid out by `
 
 #### The Options window
 
-**Temporary Item Warning** is under **Gameplay → Items** in Modern and **Game** in Gamepad.
+**Temporary Item Warning** is under **Gameplay → Items & Loot** in Modern and **Game** in Gamepad.
 Both packs use `temporary_item_warning`, saved per character and on by default. The [camp question](mechanics.md#camp)
 has the same setting under **Options**. The client draws it above the active pack, with the inventory icon,
 stack count and location of each temporary item. Bank and shared bank entries from the saved snapshot

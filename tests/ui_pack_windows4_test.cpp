@@ -2087,6 +2087,43 @@ TEST_CASE("UI packs (modern): the Options window's Audio page has the individual
     CHECK(ImGui::FindWindowByName("Individual Sounds##hailstone") == nullptr);
 }
 
+// Gameplay: the character and combat in view, the rest in panels, what the game asks about first together in one.
+TEST_CASE("UI packs (modern): the Options window's Gameplay page has its confirmations together in a panel") {
+    OptionsPage page("ui_pack_gameplay_panels_test", "General");
+    page.frame("");
+    page.run(R"lua(
+        local names = table.concat(order, "|")
+        assert(names == "Casting & Buffs|Movement|Items & Loot|Confirmations", names)
+        assert(headings["Character"] and headings["Combat"])
+        assert(inside["Show My Helm"] == "none" and inside["Face Target On Attack"] == "none")
+        assert(not inside["Fast Item Destroy"] and not inside["Server Buff Stacking"])
+    )lua");
+    page.frame("all = true");
+    page.run(R"lua(
+        for panel, labels in pairs({
+            ["Casting & Buffs"] = { "Put Down Items While Casting", "Hot Buttons While Casting",
+                "Unlock Gems the Server Never Answers", "Server Buff Stacking", "Proc Cast Animations" },
+            Movement = { "Allow Auto-duck", "Allow Auto-stand", "Ride While Illusioned", "Light Falls Flinch",
+                "Show Environment Damage" },
+            ["Items & Loot"] = { "Autosplit", "Auto-inventory Fills Pack Stacks First", "Temporary Item Warning",
+                "Open Tradeskill List with Ctrl Right Click" },
+            Confirmations = { "Loot No Drop Items", "Confirm Loot All", "Fast Item Destroy", "Fast Drop",
+                "Fast AA Purchase", "Fast Adv Purchase", "Fast LA Purchase", "Confirm Dismiss Mercenary",
+                "Confirm Offline Mode" },
+        }) do
+            for _, label in ipairs(labels) do
+                assert(inside[label] == panel, label .. " is in " .. tostring(inside[label]))
+            end
+        end
+    )lua");
+    page.check_tooltips();
+    // Fast Camp says why it cannot be set where the server does not allow it.
+    page.session->host.find_option = [](std::string_view) -> std::optional<int> { return 1; };
+    page.check_tooltips();
+    page.frame("query = 'confirm'");
+    page.run("assert(headings['Confirmations'] and inside['Fast Drop'] and inside['Confirm Loot All'] and #order == 0)");
+}
+
 // Interface: the managers, profiles and the look of the UI in view; the rest in panels, closed at first.
 TEST_CASE("UI packs (modern): the Options window's interface settings are in panels, with sub panels") {
     fs::path src = fs::path(__FILE__).parent_path().parent_path() / "ui" / "modern";
@@ -4750,7 +4787,7 @@ TEST_CASE("UI packs (modern): Options global search edits settings and finds nat
     CHECK(volume_writes == std::vector<int>{53});
     run("toggleWarning = true");
     search("temporary item warning");
-    run(R"lua(assert(headings["Items"] and labels["Temporary Item Warning"]))lua");
+    run(R"lua(assert(headings["Items & Loot"] and labels["Temporary Item Warning"]))lua");
     CHECK(temporary_item_warning == 0);
     run("toggleWarning = true");
     s.frames(2);

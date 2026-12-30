@@ -862,7 +862,7 @@ worn stacks, then an empty worn slot, and only then calls PcZoneClient_AutoInven
 the stacks in the general slots in slot order, then in each bag that takes the item (merging only, @0x7e58a0, repeated
 by @0x7e5ee0 while a merge was partial), before it looks for a free general slot and then a free bag slot. So arrows
 with an empty ammo slot and a part stack in a quiver fill the ammo slot in RoF2 and top up the quiver in Hailstone.
-The option `pack_stacks_first` (hailstone.ini `game.pack_stacks_first`, Options > Gameplay "Auto-inventory Fills Pack
+The option `pack_stacks_first` (hailstone.ini `game.pack_stacks_first`, Options > Gameplay > Items & Loot "Auto-inventory Fills Pack
 Stacks First", on by default) switches it: off, the steps run in RoF2's order (1, 3, 2, 4).
 
 Each top-up is OP_MoveItem {cursor, slot, count moved}, which EQEmu's SwapItem merges; the last move is a whole one
@@ -882,7 +882,7 @@ the player's own bard song (`bard_song`), no OP_MoveItem goes out from a slot ot
 (Hailstone's line); a split, a stack merge or a move made for the player (sort, scripts) does nothing. A drop or swap
 from the cursor goes on, unlike RoF2's, as does OP_MoveMultipleItems, which EQEmu does not test.
 
-The option `cast_put_down` (hailstone.ini `game.cast_put_down`, Options > Gameplay "Put Down Items While Casting", on
+The option `cast_put_down` (hailstone.ini `game.cast_put_down`, Options > Gameplay > Casting & Buffs "Put Down Items While Casting", on
 by default) switches the slot click: off, `click_slot` does RoF2's test first and a left click on any slot it handles
 (a pickup, a put-down or swap, a trade or a corpse slot) does nothing, silently, during such a cast
 (`bard_cast_bard` on the player's class). The right click (`right_click_item_original`) already has RoF2's test in
@@ -1065,7 +1065,7 @@ hides the book unless it was open before, mode 2 goes on, else the cast window r
 - `can_use_memorized_spell_slot`: gems < 8, then g - 8 < the SPA 326 total. No profile or profile +0x340c: all.
 - The click needs now > gem timer and now > recovery; the tint needs not casting, a valid spell, now >= both and the
   linked timer ready. The focus reuse mod only shortens the overlay's total.
-- Hailstone (option `cast_reply_timeout`, hailstone.ini `game.cast_reply_timeout`, Options > Gameplay "Unlock Gems
+- Hailstone (option `cast_reply_timeout`, hailstone.ini `game.cast_reply_timeout`, Options > Gameplay > Casting & Buffs "Unlock Gems
   the Server Never Answers" in Modern or Options > Game in Gamepad, on by default): the client waits for the
   server's OP_ManaChange until the cast time plus the spell's recovery, at least 1.5 s
   (`GameConnection::kCastReplyGraceMs`), have passed since OP_CastSpell went out. A song is not timed. Past that the
@@ -1129,7 +1129,7 @@ keepcasting), so this is how a bard changes songs (`GameConnection::cast_gem`).
 
 Buffs of an unknown spell are cleared on the way. GetEffect gives slot 0 for an index outside 0..96.
 
-A deliberate change from RoF2, option `emu_stacking` (hailstone.ini `game.emu_stacking`, Options > Gameplay "Server
+A deliberate change from RoF2, option `emu_stacking` (hailstone.ini `game.emu_stacking`, Options > Gameplay > Casting & Buffs "Server
 Buff Stacking", on by default): in steps 1 and 3 an SPA 254 is an empty effect slot that is passed over, as EQEmu's
 Mob::CheckStackConflict does, instead of the end of the spell's effects. The server decides whether a buff lands, and
 spells whose files leave empty slots before a real effect otherwise disagree with it: Project Lazarus's Brell's
@@ -2034,7 +2034,7 @@ spawn on the zone floor, the draw reuses that landing instead of a second zone-m
 
 #### Riding with classic models and illusions
 
-Hailstone lets players in playable forms ride with either classic or Luclin models, including when Options > Gameplay
+Hailstone lets players in playable forms ride with either classic or Luclin models, including when Options > Gameplay > Movement
 "Ride While Illusioned" (`game.illusion_mounts`, on by default) is off. Turning the option on also allows other forms
 to bypass the stock rider checks. With it off, those forms still need to satisfy PlayerClient_AttachRiderToMount
 (game/mounts.cpp): a model with a tunic point (races 1, 367 and 522 pass this check), and no human fallback for a
@@ -3007,7 +3007,7 @@ types.
 #### Proc and song cast animations
 
 A deliberate difference, option `cast_animation_fallback` (hailstone.ini `game.cast_animation_fallback`, Options >
-General "Proc Cast Animations", on by default). The cast stage Hailstone adds for a spell that lands with no
+Gameplay > Casting & Buffs "Proc Cast Animations", on by default). The cast stage Hailstone adds for a spell that lands with no
 OP_BeginCast (docs/graphics.md) plays the spell's casting animation on its source, and the local player's is sent as
 an OP_Animation. A casting animation of 0 plays 43 (CastHeals) for a beneficial spell, 44 (CastNuke) for a
 detrimental one (`game::spell_cast_animation`); off, nothing plays. The original plays no cast stage here; its
@@ -3124,7 +3124,7 @@ clients (the sender too, but for a fall). When the damage is not 0, ReportSucces
 - plays the victim's Hit1..4 sound (no FlshHit);
 - plays D01 (0xf3..0xf9), D04 (0xfa, 0xfb) or D03 (0xfc, 0xfd).
 
-Two deliberate differences (Options > General in the Modern interface, Game in the Gamepad one):
+Two deliberate differences (Options > Gameplay > Movement in the Modern interface, Game in the Gamepad one):
 
 - Option `fall_reaction_by_damage` (hailstone.ini `game.fall_reaction_by_damage`, "Light Falls Flinch", on by
   default): the local player's fall that takes less than 1% of the maximum HP plays D01, the light flinch, not D03

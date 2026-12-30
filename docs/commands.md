@@ -433,7 +433,7 @@ The other bars' buttons, pages, potion belt slots and extended target slots have
 
 While a spell is cast, or another request waits on the server (an item click, memorizing), RoF2 refuses every hot
 button with "You can't use that command right now." Hailstone's option `buttons_while_casting` (hailstone.ini
-`game.buttons_while_casting`, Options > Gameplay in Modern or Options > Game in Gamepad, on by default) still presses the buttons
+`game.buttons_while_casting`, Options > Gameplay > Casting & Buffs in Modern or Options > Game in Gamepad, on by default) still presses the buttons
 that can neither cast, use an item nor use a skill: socials, actions (who, invite, sit, the windows), pet commands and
 leadership abilities (`game::free_while_pending`). A social's lines are commands, a plugin's or a script's too, and
 each keeps its own checks, so one that would cast or use an item is refused by that command. Spell gem, skill, combat
