@@ -733,7 +733,7 @@ private:
     ActorLampSum lamp_sum_;
     ActorLampRecord lamp_record_{}; // built here, then copied into the mapped buffer (write-only memory)
     // The opaque pass's solid parts without a discard or a sample mask (actor_solid.frag), plain and with kLampSum;
-    // made on a GPU with tile memory (DeviceCaps::tile_memory), without the scene's motion.
+    // made by the scene's renderer.
     VkPipeline solid_pipelines_[2]{};
     VkPipeline mirror_pipeline_ = VK_NULL_HANDLE;
     VkPipeline shadow_pipeline_ = VK_NULL_HANDLE;

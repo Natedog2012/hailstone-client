@@ -60,7 +60,11 @@ Script and plugin callers cannot read or change the saved profiles.
 `hs.UI.chat.Windows([into])` lists visible chat windows in slot order: `slot` identifies the window, `tab` is the
 selected position in `tabs`, `title` the selected tab's label, `windowTitle` the window's title. A tab's `slot` stays
 with it as it moves; slots may be reused after closing. Tab arguments are the current one-based position in `tabs`.
-A per-frame caller can pass `into` to reuse the list and records; copy what must survive the next fill.
+`lastMessage` is the latest live message sequence received by any tab in that window.
+`lastVisibleMessage` tracks the latest message that arrived while its tab was selected.
+Both start at zero. Selecting a tab, unread flashes and formatting changes leave both values unchanged.
+A per-frame caller can pass `into` to reuse the list and records.
+Copy what must survive the next fill.
 
 | Method | Behavior |
 | --- | --- |
@@ -579,6 +583,21 @@ Some queries have deliberate effects: `windows.Shown` keeps `hs.WindowShown`'s c
 zero-capability call as a pure getter. `requiredCaps = 0` means no outer gate; functions may still check caller or
 screen state.
 
+### Assist mismatch
+
+UI API 1.36 adds `hs.UI.character.AssistMismatch([source [, previousName]])` (flat `hs.AssistMismatch`).
+It returns the [main assist target](mechanics.md#assist-shortcuts)'s display name when your target differs.
+It compares spawn IDs, so two actors with the same name can still produce a warning. The optional previous
+result lets the host reuse the Lua string when the name stays the same.
+
+`"auto"` (default) accepts any available raid MA target, falling back to the group MA only when none
+is available. `"raid"` accepts any raid MA without that fallback. Both show the nearest valid raid
+target on a mismatch. `"raid1"`, `"raid2"`, `"raid3"` and `"group"` check only the requested slot.
+The result is nil on a match, an unknown source, a missing or unusable target, or while zoning.
+The player's own MA slot counts as a match immediately. If a raid resend identifies the player as an MA
+without a slot number, only explicitly assigned slots belonging to other players can warn in raid mode.
+This read sends no requests and changes neither selection nor auto-attack.
+
 ### Checked reads and actions in UI API 1.27
 
 - `windows.PeekShown(name)` reads visibility without claiming a replacement.
@@ -635,6 +654,69 @@ disabled or changed row. The range tracks position, size, total, context, visibl
 state. Tracking, Bazaar search, Auras, both point merchants and the barter sale lists include
 subject identity too. Other lists can contain identical-looking replacements. Use a service's
 identity-checked action when the underlying object matters.
+
+## Click casting
+
+Since API 1.36, `hs.UI.spells` provides the following methods for the active character in the world.
+Buttons 0 through 4 are left, right, middle and the two side buttons. Add 1 for Shift, 2 for Ctrl and
+4 for Alt to form the modifier mask. See [Click casting](mechanics.md#click-casting) for reserved clicks.
+
+- `ClickCasting([into])` returns a table with `owner`, `enabled`, `group`, `raid`, `bindings`,
+  `gems` and `conflicts`, or nil outside play. A changed owner invalidates drafts. For shortcuts taken
+  by the key map, `conflicts[mods * 5 + button]` is the command label. Both arrays reuse their row tables
+  when passed back in `into`. Rows contain `button`, `mods`, `id`, `name`, `icon`, `cast` (ms),
+  `mana`, `range` and the one-based `gem` (0 if forgotten). The eligible gem rows have button -1.
+- `SetClickCasting(enabled, group, raid)` saves the switches and returns success.
+- `BindClickCast(oldButton, oldMods, button, mods, spellID)` saves a binding. Pass -1 for
+  `oldButton` to add one or 0 for `spellID` to remove an existing one. A conflict returns false
+  and an explanation. A successful change returns true.
+- Call `CaptureClickCast()` every time you draw the recording field, immediately after the item,
+  even when the pointer is elsewhere. It returns the button and mask on a click over the field.
+  Recording and both settings methods require the commands capability.
+- UI packs only. Call `ClickCastMember(raid, name [, into])` on the hovered player row before normal clicks.
+  Pass true for a raid row. Use an empty name on a non-player part of the row to cancel a held click.
+  A true first result consumes the gesture. The optional second result is a binding row with `member`,
+  `distance`, `range` and `reason` (empty when ready). Each preview sets `range` to the effective
+  range or 0 if the check stopped before measuring it. This method requires actions and target.
+
+### Add-on group and raid frames
+
+An add-on's Lua window can use the same saved shortcuts and checks. Call
+`hs.UI.spells.ClickCastFrame(raid, name, spawnID, incarnation [, into])` immediately after the player's
+button on each draw. It checks the last item's hover and active state. Pass true for a raid member
+or false for a group member. Use the player's full roster name, current spawn ID and the matching
+`HailstoneSpawn.incarnation` from the same observation. The incarnation can be an integer or its
+decimal text. This call needs `read`, `ui`, `target` and `actions`.
+
+Use a stable, unique button ID. Only offer the gesture on interactive player rows. Skip pets, empty
+slots, layout editing, click-through mode and any gestures your add-on reserves for management.
+The following example uses an add-on's existing row, target and menu functions.
+
+```lua
+local api = hs.UI
+local cast = api.Supports("spells", "ClickCastFrame") and api.spells.ClickCastFrame
+local preview = {}
+local function drawMember(row, width, height)
+  local hit = ui.InvisibleButton(row.buttonID, width, height)
+  local used, info
+  if cast and row.interactive and row.livePlayer then
+    used, info = cast(true, row.name, row.spawnID, row.incarnation, preview)
+  end
+  if not used and row.interactive then
+    if hit then targetMember(row) end
+    memberMenu(row)
+  end
+  if info then
+    local reason = info.reason ~= "" and ("\n" .. info.reason) or ""
+    ui.SetTooltip(info.name .. " → " .. info.member .. reason)
+  end
+end
+```
+
+The first result is true when the native gesture owns the click, including a rejected cast. Honor it
+on press and release. The optional preview has the same fields as `ClickCastMember`. The caller, control,
+member, spawn and incarnation must match through release. Otherwise the client cancels the cast.
+The helper never infers a player from drawn text or takes over another window's clicks.
 
 ## Server add-ons warning
 
@@ -841,6 +923,9 @@ API 1.13 adds:
   shown state is the window's own and is not counted.
 - `hs.UI.hotbars.Paging(bar [, into])` and `hs.UI.hotbars.Context([into])` refill and return a plain `into` table
   when supplied, so a draw loop can reuse its records. Without the optional table, each call returns a fresh one.
+  In `Context`, `combat` is the server's combat flag. `autoAttack` and `autoFire` report the local melee
+  auto attack and ranged autofire toggles separately. Any of the three keeps a combat-triggered fade
+  visible. Combat paging and visibility rules use only `combat`.
 - `previousName`, the sixth argument of `hs.UI.buffs.Slot` (flat `hs.BuffSlot`): the name the slot returned last.
   While the name is unchanged, the call returns that same string, so a window that polls each frame makes no new
   one.
@@ -1224,8 +1309,8 @@ character's camera obstruction settings. A switch uses 1 for on and 0 for off.
 | Option | Default | What it controls |
 | --- | --- | --- |
 | `camera_fade_enabled` | 1 | Turns fading on or off while keeping the other choices. |
-| `camera_fade_equipment` | 1 | Your weapons, shield and attached helmet. |
-| `camera_fade_self` | 1 | Your character when the third-person camera gets close. |
+| `camera_fade_equipment` | 0 | Individual weapons, shields and attached helmets that block the view. |
+| `camera_fade_self` | 1 | Your character and gear together when the third-person camera gets close. |
 | `camera_fade_allies` | 0 | Other players in your group or raid. |
 | `camera_fade_pets` | 0 | Pets and mercenaries belonging to you or your group or raid. |
 | `camera_fade_minimum` | 15 | Minimum opacity, clamped to 5–80 percent. The player keeps 5 percentage points more and allies and companions keep 10 more. |

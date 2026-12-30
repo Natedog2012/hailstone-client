@@ -47,6 +47,7 @@
 #include "app/lua_ui_map_overlay.h"
 #include "plugin/lua_keep.h"
 #include "plugin/ui_bridge.h"
+#include "core/ascii_case.h"
 #include "core/character_files.h"
 #include "core/frame_sections.h"
 #include "core/ini_file.h"
@@ -57,6 +58,7 @@
 #include "game/eq_names.h"
 #include "game/hot_button_state.h"
 #include "game/item_sort.h"
+#include "game/leadership.h"
 #include "game/window_notify.h"
 #include "game/merchant.h"
 #include "game/option_commands.h"
@@ -68,12 +70,33 @@
 #include "net/game_connection.h"
 #include "platform/paths.h"
 #include "ui/layout_profile.h"
+#include "ui/settings_revision.h"
 #include "ui/ui_ini.h"
 #include "ui/ui_textures.h"
 #include "ui/texture_ids.h"
 #include "ui/lua/lua_nameplate_canvas.h"
 
 namespace hailstone::app {
+
+const nameplates::Settings& UiHost::global_idle_fade() const {
+    const auto revision = ui::settings_revision();
+    if (idle_fade_cache && idle_fade_revision == revision) return *idle_fade_cache;
+    if (!idle_fade_cache) idle_fade_cache.emplace();
+    auto& settings = *idle_fade_cache;
+    idle_fade_revision = revision;
+    // Mirrors lib/idle_fade.lua. Re-read defaults for absent keys when switching characters.
+    settings.set("idle_fade", layout_setting && layout_setting("hud.idleFade.fade") == "1");
+    if (!settings.boolean("idle_fade")) return settings;
+    settings.set("fade_hover", layout_setting("hud.idleFade.fadeHover") != "0");
+    settings.set("fade_change", layout_setting("hud.idleFade.fadeChange") != "0");
+    settings.set("fade_combat", layout_setting("hud.idleFade.fadeCombat") == "1");
+    settings.set("fade_target", layout_setting("hud.idleFade.fadeTarget") == "1");
+    settings.set("fade_pet", layout_setting("hud.idleFade.fadePet") == "1");
+    if (!settings.set_text("fade_opacity", layout_setting("hud.idleFade.fadeOpacity"))) settings.set_text("fade_opacity", "20");
+    if (!settings.set_text("fade_delay", layout_setting("hud.idleFade.fadeDelay"))) settings.set_text("fade_delay", "3000");
+    if (!settings.set_text("fade_duration", layout_setting("hud.idleFade.fadeDuration"))) settings.set_text("fade_duration", "500");
+    return settings;
+}
 
 // app/lua_ui_chat.cpp: the chat windows' settings, and the user colours from the character's chat.ini in `user_dir`.
 void chat_layout_loaded(ui::UiIni& ini, UiHost& host, const std::filesystem::path& user_dir, bool profile_change);
@@ -205,6 +228,7 @@ struct UiApi::Impl {
     // Each item slot's CInvSlotWnd cool-down (CButtonWnd +0x21c / +0x220), by where the Lua asked for the item.
     std::map<std::string, game::ButtonCoolDown, std::less<>> slot_cool_downs;
     std::string cool_down_key; // set_item_cool_down's key, kept so formatting it allocates nothing once it has grown
+    std::string assist_name, assist_display; // trim only when the assist target's raw name changes
 
     // CInvSlotWnd_Draw @0x69a080's recast cool-down for the slot `key` holding `item` (game::update_item_cool_down),
     // as the item table's `cooldown`: DrawCooldown's fraction (the shaded part runs from the slot's top + fraction x
@@ -478,6 +502,7 @@ struct UiApi::Impl {
             .nameplate_manager = host.trusted_ui && replaces("NameplateManagerWindow"),
             .key_diagnostics = host.trusted_ui && replaces("KeyDiagnosticsWindow"),
             .recent_teammates = replaces("FriendsWindow"),
+            .click_casting = host.actions && !host.box_call && replaces("ClickCastingWindow"),
         };
         cascade.load(*host.game, expansions, host.conn ? host.conn->pvp_rules() : 0, offered, menu_windows);
     }
@@ -762,6 +787,62 @@ int TargetDistance(lua_State* L) {
     const auto d = h.conn && h.in_game ? h.conn->target_distance() : std::nullopt;
     if (d) lua_pushnumber(L, static_cast<lua_Number>(*d));
     else lua_pushnil(L);
+    return 1;
+}
+
+// hs.AssistMismatch([source[, previousName]]) -> the other target's name, nil on a match or unknown.
+int AssistMismatch(lua_State* L) {
+    auto& m = Impl::of(L);
+    const auto* conn = m.host.conn;
+    if (!m.host.in_game || !conn || !conn->in_zone_before_exit() || conn->zone_change_pending() ||
+        !conn->target() || (!conn->group().active && !conn->raid().active)) {
+        lua_pushnil(L);
+        return 1;
+    }
+    std::size_t length = 0;
+    const char* source = luaL_optlstring(L, 1, "auto", &length);
+    const auto& leadership = conn->leadership();
+    const auto& me = conn->character_name();
+    auto targets = leadership.assist_targets;
+    std::array<bool, 4> local_assist{};
+    if (!conn->group().active) targets[0] = 0;
+    else local_assist[0] = !me.empty() && iequals(me, leadership.group_assist_name);
+    if (!conn->raid().active) std::fill(targets.begin() + 1, targets.end(), 0u);
+    else {
+        for (std::size_t i = 0; i < leadership.raid_assists.size(); ++i) {
+            const auto id = leadership.raid_assists[i];
+            const bool mine = id ? id == conn->world().player_id : !me.empty() && iequals(me, leadership.raid_assist_names[i]);
+            if (!mine) continue;
+            // EQEmu can resend a delegate without a slot on zone-in. Until its slot is known,
+            // only slots explicitly assigned to other players can give a reliable warning.
+            if (leadership.raid_assist_slots_known[i]) {
+                local_assist[i + 1] = true;
+            } else {
+                for (std::size_t j = 0; j < leadership.raid_assists.size(); ++j)
+                    local_assist[j + 1] = !leadership.raid_assist_slots_known[j];
+            }
+            break;
+        }
+    }
+    const auto mismatch = game::assist_mismatch(conn->world(), targets, local_assist, {source, length});
+    if (mismatch.by_distance) {
+        using namespace ui::lua::paint;
+        note(kMotion | kSpawnMotion | kAreaOther, "AssistMismatch");
+    }
+    if (!mismatch.target) {
+        lua_pushnil(L);
+        return 1;
+    }
+    if (m.assist_name != mismatch.target->name) {
+        m.assist_name = mismatch.target->name;
+        m.assist_display = game::display_name(m.assist_name);
+    }
+    // Reuse the caller's last label even for long names, which Lua does not intern.
+    std::size_t previous_size = 0;
+    const char* previous = lua_type(L, 2) == LUA_TSTRING ? lua_tolstring(L, 2, &previous_size) : nullptr;
+    if (m.assist_display.empty()) lua_pushnil(L);
+    else if (previous && m.assist_display == std::string_view(previous, previous_size)) lua_pushvalue(L, 2);
+    else lua_pushlstring(L, m.assist_display.data(), m.assist_display.size());
     return 1;
 }
 
@@ -1217,7 +1298,7 @@ bool may_replace(std::string_view name, const UiHost& host) {
         "PluginConsent", "AddonPolicy", "ServerManagement", "ConfirmationDialogBox", "TradeWnd", "GiveWnd", "QuantityWnd",
         "BazaarConfirmationWnd", "GroupInvite", "RespawnWnd", "LargeDialogWindow", "TaskSelectWnd", "LayoutProfilesWindow",
         "HotbarManagerWindow", "BuffSongBarManagerWindow", "UnitFrameManagerWindow", "ChatWindowManagerWindow",
-        "NameplateManagerWindow", "KeyDiagnosticsWindow"};
+        "NameplateManagerWindow", "KeyDiagnosticsWindow", "ClickCastingWindow"};
     if (!host.trusted_ui && (name == "PluginConsent" || name == "AddonPolicy" || name == "ServerManagement")) return false;
     if (ui::lua::LuaUi::caller_tag().empty()) return true;
     return std::find(std::begin(kPackOnly), std::end(kPackOnly), name) == std::end(kPackOnly);
@@ -1988,7 +2069,7 @@ int HotButtonState(lua_State* L) {
 // from frame to frame) filled, or a new one. Fields: kind, label (hs.HotButton's), tex, u0, v0, u1, v1 (its icon, nil
 // when none); stackCount (total carried for a stackable item link, current stack for an inventory slot, nil
 // otherwise); social (true where hs.HotButtonFace gives a face) and with it color = {r, g, b}, lua, running, enabled,
-// faceCooldown (the face's cooldown), overlay, tooltip (nil otherwise); state (true where hs.HotButtonState gives
+// socialSlot (which social, from 0), faceCooldown (the face's cooldown), overlay, tooltip (nil otherwise); state (true where hs.HotButtonState gives
 // one: not empty) and with it checked, left, cooldown, top (with y0 / y1), and the spell gem's tint = {r, g, b,
 // iconAlpha} with iconAlpha (nil otherwise). The cool-down's colour is hs.CoolDownColor()'s. The color and tint
 // tables are refilled in place. `unavailable` is true for a Slam binding that the current form cannot use.
@@ -1996,7 +2077,7 @@ void push_hot_button_info(lua_State* L, const std::optional<HotButtonInfo>& hb, 
                           std::optional<std::array<std::int32_t, 2>> span = {}) {
     const HotButtonInfo empty;
     const HotButtonInfo& info = hb ? *hb : empty;
-    record::push(L, into, 26);
+    record::push(L, into, 27);
     // (the strings only when changed: no new ones each frame for a record the caller keeps)
     plugin::set_string_field(L, "kind", info.kind.c_str());
     plugin::set_string_field(L, "label", info.label.c_str());
@@ -2042,11 +2123,13 @@ void push_hot_button_info(lua_State* L, const std::optional<HotButtonInfo>& hb, 
         lua_setfield(L, -2, "running");
         lua_pushboolean(L, hb->enabled);
         lua_setfield(L, -2, "enabled");
+        lua_pushinteger(L, hb->social_slot);
+        lua_setfield(L, -2, "socialSlot");
         set_number(L, "faceCooldown", hb->cooldown);
         plugin::set_string_field(L, "overlay", hb->overlay.c_str());
         plugin::set_string_field(L, "tooltip", hb->tooltip.c_str());
     } else {
-        for (const char* f : {"color", "lua", "running", "enabled", "faceCooldown", "overlay", "tooltip"}) set_nil(L, f);
+        for (const char* f : {"color", "lua", "running", "enabled", "socialSlot", "faceCooldown", "overlay", "tooltip"}) set_nil(L, f);
     }
     const bool state = hb && hb->kind != "empty";
     lua_pushboolean(L, state);
@@ -3392,6 +3475,8 @@ int CascadeClick(lua_State* L) {
         if (m.host.trusted_ui) open("NameplateManagerWindow");
     } else if (cmd && *cmd == kMenuKeyDiagnostics) {
         if (m.host.trusted_ui) open("KeyDiagnosticsWindow");
+    } else if (cmd && *cmd == kMenuClickCasting) {
+        open("ClickCastingWindow");
     } else if (cmd && *cmd >= kMenuPluginFirst) { // a plugin's entry: its command line, as the plugin
         run_plugin_menu(m.host, static_cast<std::size_t>(*cmd - kMenuPluginFirst));
     } else if (cmd && m.host.run_command) m.host.run_command(*cmd);
@@ -3822,7 +3907,10 @@ void UiApi::begin_frame(bool has_ui_frame) {
             core::ui_revision::bump(core::ui_revision::Source::Game);
     }
     ++m.frame;
-    if (has_ui_frame) ++m.ui_frame;
+    if (has_ui_frame) {
+        ++m.ui_frame;
+        if (m.host.actions && !m.host.box_call) m.host.actions->click_casting.begin_frame();
+    }
     m.host.hot_range_check = false;
     m.host.nameplate_settings.poll();
     // An add-on can activate, unload or lose permission without a packet. Only an open editor
@@ -3957,6 +4045,7 @@ void UiApi::clear_layout_profile_undo() {
     show("ChatWindowManagerWindow", false);
     show("NameplateManagerWindow", false);
     show("KeyDiagnosticsWindow", false);
+    show("ClickCastingWindow", false);
 }
 
 const std::filesystem::path& UiApi::layout_file() const { return impl_->layout_file; }
@@ -4335,6 +4424,7 @@ std::optional<ui::lua::paint::Classes> hs_read_classes(std::string_view binding)
     // Find. Map, Minimap and Server Management read these before checking that they are shown.
     static constexpr std::string_view kOtherReads[] = {
         "MapPolicy", "ServerManagementView", "ZoneName", "MapZoneShown", "FindOpen", "CascadeOpen",
+        "ClickCasting", "ClickCastMember", "ClickCastFrame",
         // The vanilla maps' switch (/mapfilter, the server's [map]); the game clock in its minutes, 3 s apart, which asks
         // for the next one's redraw itself (GameTime).
         "MapVanilla", "GameTime",
@@ -4347,7 +4437,7 @@ std::optional<ui::lua::paint::Classes> hs_read_classes(std::string_view binding)
         "LayoutProfilesGeneration", "Achievement", "Achievements", "ItemExpTransfer", "PluginConsent", "AddonPolicy",
         "AchievementTracked",
         // The Sell marks (net/sell_items.h): changed only by an hs call that acts, or at the entry into the world.
-        "ItemSellMarked", "SellMarkedItems", "ItemKept", "TargetIdentity",
+        "ItemSellMarked", "SellMarkedItems", "ItemKept", "TargetIdentity", "AssistMismatch",
         "TakeCloseTopWindow", "TakeWindowMenu", "CursorCoin", "Parcels", "ItemPreview", "RewardSelection",
         "CascadeMenus", "GameMenus", "HotBarPaging", "BoxLaunch", "LuaSocialEditRequest",
         // Whether the game has a window up, and its title and page: opened and closed by input, a command, an hs
@@ -4427,7 +4517,7 @@ std::optional<ui::lua::paint::Classes> hs_read_classes(std::string_view binding)
     // These actions are registered outside fns, so they need the same invalidation as a local action explicitly.
     // Capabilities alone are insufficient: some actions have their own checks, and some gated calls only read.
     static constexpr std::string_view kActions[] = {
-        "KeyDiagnosticAction",
+        "KeyDiagnosticAction", "BindClickCast", "SetClickCasting",
         "AbilityBookAutoskill", "AbilityBookAutoskillEnable", "AbilityBookAutoskillMove",
         "AbilityBookAutoskillRule", "AbilityBookFavorite", "AbilityBookUse", "AchievementClearCompare",
         "AchievementCompare", "AchievementLink", "AchievementOpen", "AchievementRefresh", "AchievementReward",
@@ -4450,7 +4540,7 @@ std::optional<ui::lua::paint::Classes> hs_read_classes(std::string_view binding)
         "PressLuaSocial", "PressSocial", "RestorePendingRewards", "RewardSelectionClaim", "RewardSelectionClose",
         "RewardSelectionInspect", "SaveSpellSet", "ScriptPause", "ScriptRun", "ScriptStop", "ServerManagementClose",
         "ServerManagementOpen", "ServerManagementSave", "ServerSelectDo", "SetLuaSocial", "SetPluginOption",
-        "SetScriptAutorun", "ShowSpell", "ShowZoneMap", "SocialToCursor", "SpellBookClick", "SpellBookMemorize",
+        "SetScriptAutorun", "ShowSpell", "ShowZoneMap", "SocialToCursor", "SpellBookClick", "SpellBookDelete", "SpellBookMemorize",
         "SpellBookSwap", "StopLuaSocial", "StopSocial", "UiContributionActivate", "UiHookRegister", "UiHookRemove",
         "UseSkill", "WebClose", "WebEval", "WebNav", "WebNavigate", "WebOpen", "WebOpenExternal", "WebPost",
         "ZoneExitWalk", "gamepad.drop_cursor", "gamepad.request_drop_cursor", "gamepad.request_focus",
@@ -4459,6 +4549,7 @@ std::optional<ui::lua::paint::Classes> hs_read_classes(std::string_view binding)
     // Per-refresh input, drawing and reads without a complete revision. The Keep and Sell setters notify
     // independently at the shared mutation site, only when something changed (GameConnection).
     static constexpr std::string_view kLive[] = {
+        "CaptureClickCast",
         "AbilityBook", "AbilityBookState", "AllItems", "AtlasIndex", "AtlasPageData", "AtlasTexture", "BankItem",
         "BankSeen", "BoxSets", "CharacterCreateHelp", "CharacterStats", "CompareBagSlotItem", "CompareItem",
         "CompareSlotItem", "CompassMarkers", "CompassStrips", "CrewInventory", "CrewInventoryRevision",
@@ -4579,6 +4670,7 @@ void UiApi::register_functions(lua_State* L) {
     static const luaL_Reg fns[] = {
         {"InGame", InGame}, {"UiReady", UiReady}, {"GameState", GameState}, {"TargetDistance", TargetDistance}, {"Name", Name}, {"SlotName", SlotName},
         {"ClassName", ClassName}, {"ClassNamesRevision", ClassNamesRevision}, {"TargetIdentity", TargetIdentity},
+        {"AssistMismatch", AssistMismatch},
         {"ClassColor", ClassColor}, {"ClassColorPick", ClassColorPick}, {"ClassColorReset", ClassColorReset},
         {"Item", Item}, {"CanReuseItemRecord", CanReuseItemRecord}, {"ItemIcon", ItemIcon}, {"Money", Money}, {"Label", Label}, {"Gauge", Gauge},
         {"GaugeValues", GaugeValues}, {"PulsingSong", PulsingSong},
@@ -4623,7 +4715,7 @@ void UiApi::register_functions(lua_State* L) {
     // this frame (Impl::list) before it runs. A function missing here costs only a list built again.
     static constexpr std::string_view kReads[] = {
         "InGame", "UiReady", "GameState", "Name", "SlotName", "Item", "CanReuseItemRecord", "ItemIcon", "Money", "Label", "Gauge", "GaugeValues",
-        "PulsingSong", "HasSlot", "TargetDistance", "TargetIdentity", "ClassName", "ClassNamesRevision",
+        "PulsingSong", "HasSlot", "TargetDistance", "TargetIdentity", "AssistMismatch", "ClassName", "ClassNamesRevision",
         "AltCurrencies", "UiTexture", "UiImage", "UiInterfaceImage", "UiInterfaceImageByHash", "UiAnimation", "ReplaceWindow", "WindowShown", "WindowPlaced", "WindowText", "ChildShown",
         "WindowList", "ListRange", "PeekWindowShown", "ChildArt", "GemTint", "GemOverlay", "ButtonCoolDown", "CoolDownColor", "ItemPreviewImage",
         "BuffSlot", "BuffOverlay", "HotButton", "HotButtonFace", "HotButtonChecked", "HotButtonState", "HotButtonInfo", "HotButtonPageInfo",

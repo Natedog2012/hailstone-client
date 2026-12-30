@@ -1569,6 +1569,7 @@ void GameConnection::reset_for_zone_change(bool hand_off) {
     reset_vehicle_session();
     cancel_local_fling();
     spell_book_open_ = false; // MoveToZone closes the book
+    book_request_.reset();    // the old zone's answer will not come
     respawn_.reset();
     clear_hover_rez();
     respawn_spawn_deadline_ms_.reset();
@@ -1772,6 +1773,20 @@ void GameConnection::apply_own_possessions(const box::Possessions& possessions) 
     // others), and the box changes its model's look itself after each move (refresh_worn_slot, do_item_slot), so the
     // copy does the same from the possessions. What it would send goes nowhere (an observer's).
     for (int slot = 0; slot < kEquipmentSlots; ++slot) refresh_worn_slot(slot);
+    // A worn slot's dye is the slot's, not the item's: EQEmu's Client::GetEquipmentColor gives the profile's tint to
+    // whatever is worn there, and no colour to a bare slot.
+    if (profile_) {
+        if (auto it = world_.spawns.find(world_.player_id); it != world_.spawns.end()) {
+            const std::size_t n = std::min(profile_->equipment_tint.size(), it->second.appearance.tint.size());
+            for (int slot = 0; slot < kEquipmentSlots; ++slot) {
+                const int ms = game::material_slot(slot);
+                if (ms < 0 || static_cast<std::size_t>(ms) >= n) continue;
+                if (!inventory_.at(ItemSlot::possessions(static_cast<std::int16_t>(slot)))) continue;
+                const std::uint32_t tint = profile_->equipment_tint[static_cast<std::size_t>(ms)];
+                if ((tint & 0xffffffu) != 0) it->second.appearance.tint[static_cast<std::size_t>(ms)] = tint;
+            }
+        }
+    }
     do_item_slot(kSlotPrimary);
     coins_ = {possessions.carried[0], possessions.carried[1], possessions.carried[2], possessions.carried[3]};
     // cursor_coins_ is by wire coin type, 0 copper .. 3 platinum.

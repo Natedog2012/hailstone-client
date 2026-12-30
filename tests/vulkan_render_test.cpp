@@ -1131,13 +1131,15 @@ TEST_CASE("Vulkan renderer: zone changes, failed UI uploads and simulated device
         REQUIRE(vk.wait_idle());
         REQUIRE(vmaInvalidateAllocation(vk.allocator(), copy_memory, 0, VK_WHOLE_SIZE) == VK_SUCCESS);
         const std::span commands(static_cast<const VkDrawIndexedIndirectCommand*>(copied.pMappedData), command_count);
-        // Three groups (chunks 0 to 2, 3 to 1026, 1027 to 1029): each list packs a group at its first chunk and
-        // counts it in its header, after the 1,030 chunks. The late list: chunk 5, then the last at level 2.
+        // Six groups (chunks 0 to 2, 3 to 258, 259 to 514, 515 to 770, 771 to 1026, 1027 to 1029): each list packs a
+        // group at its first chunk and counts it in its header, after the 1,030 chunks. The late list: chunk 5, then
+        // the last at level 2.
         const std::size_t late = visibility.list_size();
+        CHECK(late == chunks.size() + 6);
         CHECK(commands[0].indexCount == 6);
-        CHECK(commands[late + 1030].indexCount == 0);
-        CHECK(commands[late + 1031].indexCount == 1);
-        CHECK(commands[late + 1032].indexCount == 1);
+        const std::array<unsigned, 6> late_heads{0, 1, 0, 0, 0, 1};
+        for (std::size_t g = 0; g < late_heads.size(); ++g)
+            CHECK(commands[late + chunks.size() + g].indexCount == late_heads[g]);
         CHECK(commands[late + 3].indexCount == 3);
         CHECK(commands[late + 1027].indexCount == 15);
         CHECK(commands[late + 1027].instanceCount == 2);

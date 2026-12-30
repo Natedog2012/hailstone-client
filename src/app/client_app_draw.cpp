@@ -280,6 +280,7 @@ void ClientApp::draw_nameplates(const render::FrameInfo& frame, const glm::mat4&
         plate.canvas.reset();
         plate.overlay = nullptr;
         entry.canvas_owner = 0;
+        entry.managed_candidate = game::kCanvasMaxCandidates;
         std::string& label = plate.name; // (built in place: the string keeps its capacity from frame to frame)
         label = game::display_name(s.name);
         // SetNameSpriteState's "(name)" for an invisible spawn the player sees (an unseen one has no plate): round
@@ -363,6 +364,7 @@ void ClientApp::draw_nameplates(const render::FrameInfo& frame, const glm::mat4&
         if (auto rgb = game::gm_name_colour(s))
             plate.color = IM_COL32((*rgb >> 16) & 0xff, (*rgb >> 8) & 0xff, *rgb & 0xff, 255);
         entry.id = id;
+        entry.incarnation = s.incarnation;
         entry.head = head;
         entry.distance = head_distance;
         ++plate_count_;
@@ -443,13 +445,15 @@ void ClientApp::draw_nameplates(const render::FrameInfo& frame, const glm::mat4&
                 continue;
             }
             entry.canvas_owner = submission.owner;
+            const bool managed = native_owner_here && submission.owner == native_nameplate_owner_;
+            if (managed) entry.managed_candidate = submission.candidate_index;
             entry.plate.through_walls = submission.model.through_walls ||
-                (native_owner_here && submission.owner == native_nameplate_owner_ && entry.plate.through_walls);
+                (managed && entry.plate.through_walls);
             entry.plate.canvas = std::move(submission.model);
         }
     }
     // Hailstone (game/nameplate_overlap.h): the nearer name is drawn over the farther, and a name a nearer one covers
-    // fades toward a tenth of its alpha, smoothly (tau 0.3 s). The target stays at full alpha at its projected head.
+    // fades toward a tenth of its alpha, smoothly (tau 0.3 s). The target is exempt from overlap fading.
     plate_boxes_.clear();
     plate_box_entries_.clear();
     for (std::size_t i = 0; i < plate_count_; ++i) {
@@ -467,15 +471,27 @@ void ClientApp::draw_nameplates(const render::FrameInfo& frame, const glm::mat4&
         // Hailstone: the plate's bottom edge at the head, so a larger name (or more lines) grows upward, off the head.
         if (!p.canvas) p.pos.y -= size.y;
         const auto bounds = plate_layer_->bounds_of(p, size); // measured once a plate (the hit bounds below reuse it)
-        plate_boxes_.push_back({bounds.x, bounds.y, bounds.z, bounds.w, p.depth, p.target});
+        plate_boxes_.push_back({bounds.x, bounds.y, bounds.z, bounds.w, p.depth, p.target,
+                                !native_nameplates_.faded_out(plates_[i].id, plates_[i].incarnation)});
         plate_box_entries_.push_back(i);
     }
     game::plate_draw_order(plate_boxes_, plate_order_);
     if (plate_overlap_fade_) game::plate_target_alpha(plate_boxes_, plate_alpha_, plate_order_);
     else plate_alpha_.assign(plate_boxes_.size(), 1.0f);
+    // Even without a canvas provider, standard captions can use the same idle fade.
+    // ImGui's mouse position stays frozen between cached HUD paints.
+    auto idle = nameplates::observe_fade(ui_host_, *conn_);
+    idle.mouse_x = window_.input().mouse_x;
+    idle.mouse_y = window_.input().mouse_y;
+    native_nameplates_.begin_fades(static_cast<double>(sight_time), idle, conn_->in_combat());
     for (std::size_t i = 0; i < plate_box_entries_.size(); ++i) {
         auto& entry = plates_[plate_box_entries_[i]];
         entry.plate.alpha = plate_fade_.step(entry.id, plate_alpha_[i], dt, entry.plate.target);
+        if (idle.settings) {
+            const auto* managed = entry.managed_candidate < plate_canvas_frame_.candidates.size()
+                ? &plate_canvas_frame_.candidates[entry.managed_candidate] : nullptr;
+            native_nameplates_.apply_fade(entry.plate, plate_boxes_[i], entry.id, entry.incarnation, managed);
+        }
     }
     plate_fade_.end_frame();
     std::size_t ping_only_count = 0;

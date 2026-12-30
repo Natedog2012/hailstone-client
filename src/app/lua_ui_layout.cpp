@@ -25,6 +25,18 @@ public:
     }
 };
 
+class ClickCastingWindow : public StockWindow {
+public:
+    ClickCastingWindow() : StockWindow("ClickCastingWindow", false) {}
+
+    void set_shown(UiHost& host, bool show) override {
+        // The next mouse button belongs to the editor, even when opened while Options is waiting for a key.
+        if (show && host.actions) host.actions->cancel_key_capture();
+        if (!show && host.actions) host.actions->click_casting.recording = false;
+        open_ = show;
+    }
+};
+
 // CLoadskinWnd @0x6bc050: SkinList, LoadButton (disabled at first) and INIButton
 // (a check box, checked at first). AboutToShow runs CLoadskinWnd_FillSkinList @0x6bc240: the folders of UIFiles\ as
 // rows, the one the UI ini's [Main] UISkin names selected, Load enabled when it was found. WndNotification
@@ -216,6 +228,7 @@ void add_layout_windows(std::vector<std::unique_ptr<StockWindow>>& out) {
     out.push_back(std::make_unique<StockWindow>("ChatWindowManagerWindow", false));
     out.push_back(std::make_unique<StockWindow>("NameplateManagerWindow", false));
     out.push_back(std::make_unique<KeyDiagnosticsWindow>());
+    out.push_back(std::make_unique<ClickCastingWindow>());
 }
 
 } // namespace hailstone::app

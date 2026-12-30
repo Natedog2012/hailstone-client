@@ -294,7 +294,7 @@ public:
     // (request_ui_frame) while it is attached; between those it runs no frame. Kept across attaches and connections;
     // made again when the setup changes. Needs the automation (the UiApi); without it nothing is made.
     void set_ui(std::optional<BoxUi> ui);
-    // Syncs loaded plugins' Lua UI folders (ui/<pack>) into lua_ui_ so add-on windows (SmartLoot, etc.) draw in boxes.
+    // Syncs loaded plugins' Lua UI folders (ui/<pack>) into lua_ui_ so add-on windows draw in boxes.
     void sync_plugin_windows();
     const std::optional<BoxUi>& ui() const { return ui_setup_; }
     void request_ui_frame() { ui_frame_wanted_ = true; }

@@ -2763,7 +2763,15 @@ int DrawMinimap(lua_State* L) {
     zv.reach_from = glm::vec2(me->x, me->y);
     zv.pick_view = kMinimapView;
     zv.mapping = {glm::vec2(cx, cy), glm::vec2(me->x, me->y), k, sn, cs};
+    // The native map draws with packed colours. Apply the window's opacity to just those vertices,
+    // preserving Auto Z and breadcrumb fades. Lua overlays already use the style alpha.
+    auto& vertices = ImGui::GetWindowDrawList()->VtxBuffer;
+    const int first = vertices.Size;
     draw_zone_view(s, h, zv);
+    const float opacity = std::clamp(ImGui::GetStyle().Alpha, 0.0f, 1.0f);
+    if (opacity < 1.0f) {
+        for (int i = first; i < vertices.Size; ++i) vertices[i].col = faded(vertices[i].col, opacity);
+    }
     MapOverlayView overlay;
     overlay.minimap = true;
     overlay.x0 = cx - r; overlay.y0 = cy - r; overlay.x1 = cx + r; overlay.y1 = cy + r;

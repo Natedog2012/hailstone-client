@@ -474,6 +474,15 @@ struct SlotClickKeys {
     bool shift = false, ctrl = false, alt = false;
 };
 
+// Hailstone: a member frame click keeps both parts of the spawn's identity until release.
+struct ClickCastResult {
+    std::uint32_t spawn_id = 0;
+    std::uint64_t incarnation = 0;
+    int gem = -1;
+    std::string reason;
+    float distance = -1, range = 0;
+};
+
 class GameConnection {
 public:
     GameConnection(const GameDir& game, ConnectionOptions options = {});
@@ -1209,10 +1218,18 @@ public:
     // A quick right click on a book slot (CSpellBookWnd::WndNotification XWM_RCLICK -> Send_OP_SwapSpell @0x75ceb0),
     // sitting or with the controlled spawn not moving: the first picks the slot up (SelectedBookIndex, 12046; a
     // Deletable spell also prints 4027), the same slot again puts it back, another slot sends OP_SwapSpell {picked,
-    // slot}. The server's echo swaps the two slots (Handle_OP_SwapSpell @0x75d380, 1388) and drops the pick.
+    // slot}. The server's echo swaps the two slots (Handle_OP_SwapSpell @0x75d380, 1388) and drops the pick. While a
+    // swap or delete is unanswered another swap is not sent and the pick stays. A swap from an empty picked slot is
+    // sent but not tracked (EQEmu does not answer it).
     void spell_book_swap_click(int book_slot);
     // CSpellBookWnd +0x230 SelectedBookIndex: the book slot picked up to move, -1 none (cleared when the book opens).
     int spell_book_swap_slot() const { return book_swap_slot_; }
+    // Delete a book slot's spell (CSpellBookWnd::WndNotification VK_DELETE @0x75d5d0): only a Deletable spell
+    // sitting or still, with no scribe, memorization of it, spell set under way or swap or delete unanswered; sends
+    // OP_DeleteSpell {slot, 0} and true. False when refused (a wrong slot or spell, a spell that cannot be deleted or
+    // a busy book says so in chat) or when the request could not be sent (nothing sent in both cases). The book
+    // changes on the server's answer.
+    bool delete_spell(int book_slot, std::uint32_t spell_id);
     // The controlled spawn's SpeedRun (+0x7c) this frame (AboutToShow refuses above 0).
     void set_speed_run(float speed_run) { speed_run_ = speed_run; }
     // The hover respawn window (Character:RespawnFromHover), if the server sent one. CRespawnWnd's Select
@@ -1939,6 +1956,9 @@ public:
         // GroupAssistNPC / RaidAssistNPC).
         std::array<std::uint32_t, 32> active_ranks{};
         std::uint32_t group_marker = 0, group_assist = 0;
+        // The target owner can be confirmed by a roster, role or delegation. Only DelegateAbility
+        // grants the permissions checked against group_assist above.
+        std::string group_assist_name;
         std::array<std::uint32_t, 3> raid_assists{}, raid_markers{}, raid_waypointers{}, group_marks{}, raid_marks{};
         std::array<std::string, 3> raid_assist_names;
         std::array<std::string, 3> raid_marker_names;
@@ -2165,6 +2185,11 @@ public:
     int usable_gems() const { return usable_gems_; }
     // CCastSpellWnd::HandleSpellLeftClick: cast the spell in gem 0..11.
     void cast_gem(int gem);
+    static bool click_cast_spell(const game::SpellData& spell);
+    // A preview never selects a target. To cast, supply the identity from the preview at button down.
+    ClickCastResult click_cast_member(bool raid, std::string_view name, std::uint32_t spell_id,
+                                      std::uint32_t expected_spawn_id, bool cast,
+                                      std::uint64_t expected_incarnation = 0);
     // Blocked buffs (OP_BlockedBuffs): the player's and the pet's lists as the server keeps them, adding and
     // removing one, and the lists sent again at every zone-in (the server forgets them).
     const std::vector<std::int32_t>& blocked_buffs(bool pet) const { return blocked_buffs_[pet ? 1 : 0]; }
@@ -4292,8 +4317,8 @@ private:
     void handle_special_message(const SpecialMessage& m);
     // `keep_target`: the target CastSpell would change (a pet or owner spell) stays (Handle_OP_ItemVerifyReply's
     // dispatch restores pinstTarget). `send`: CastSpell's sixth argument, whether OP_CastSpell goes out.
-    void cast_spell_slot(int gem, std::uint32_t spell, const ItemSlot* item_slot = nullptr, bool keep_target = false,
-                         bool send = true);
+    bool cast_spell_slot(int gem, std::uint32_t spell, const ItemSlot* item_slot = nullptr, bool keep_target = false,
+                         bool send = true, const std::function<bool()>& still_current = {});
     // OP_ItemVerifyReply identifies a slot, with no request or instance id.
     struct ItemVerification {
         ItemSlot slot;
@@ -4722,6 +4747,18 @@ private:
     std::int32_t spell_scribe_allowed_ = 0; // 0xddfd3c, OP_LogServer +0x18 (/spellscribe)
     bool spell_book_open_ = false;
     int book_swap_slot_ = -1; // CSpellBookWnd::SelectedBookIndex
+    // The one swap or delete sent to the server and still waiting for its answer: the requests name only slots and
+    // the server carries them out in order, so a second one could be answered in the wrong order.
+    struct BookRequest {
+        bool swap = false;
+        std::uint32_t from = 0, to = 0, spell = 0; // delete: from == to == slot, spell = the spell deleted
+        std::int64_t deadline_ms = 0;
+    };
+    std::optional<BookRequest> book_request_;
+    static constexpr std::int64_t kBookReplyLimitMs = 30000;
+    bool book_request_pending() const {
+        return book_request_ && session_now_ms() < book_request_->deadline_ms;
+    }
     int usable_gems_ = 8;
     std::uint32_t controlled_boat_ = 0; // pinstControlledPlayer when not the player
     game::Helm helm_;

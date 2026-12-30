@@ -3,6 +3,8 @@
 -- the invite, disband, accept and decline buttons under the cards (the game's own buttons: they are enabled when
 -- the game enables them).
 local API = hs.UI
+local clicks = dofile("lib/click_casting.lua")
+local preview = {}
 local hud = dofile("lib/hud.lua")
 local roles = dofile("lib/role_icons.lua")
 local vitals = dofile("lib/vitals.lua")
@@ -288,9 +290,20 @@ local function collectMembers()
     if m then members[#members + 1] = m end
   end
 end
+local OPTS
 local function size(s)
   collectMembers()
-  if frame.cfg then return customSize(frame.cfg, s) end
+  local width, height
+  if frame.cfg then width, height = customSize(frame.cfg, s) end
+  if OPTS.fadeValues then
+    local rows = frame.cfg and customRows or members
+    UF.Watch(OPTS, frame.invited, frame.canInvite, frame.grouped, #rows)
+    for _, m in ipairs(rows) do
+      UF.Watch(OPTS, m.name, m.hp, m.mana, m.endurance, m.dead, m.away, m.roles, m.pinned, m.status)
+      if not frame.cfg or frame.cfg.showPet then UF.Watch(OPTS, m.petName, m.pet) end
+    end
+  end
+  if frame.cfg then return width, height end
   local hp = vitals.Mode(HP_DISPLAY, "percent")
   local mana = vitals.Mode(MANA_DISPLAY, "none")
   local endurance = vitals.Mode(ENDURANCE_DISPLAY, "none")
@@ -307,7 +320,7 @@ local function size(s)
   return CARD_W, total + 28
 end
 
-local OPTS = {
+OPTS = {
   managed = "Party",
   bodyOnlySize = true,
   size = size,
@@ -362,18 +375,39 @@ local function drawButtons(x, cy, w, s)
   end
 end
 
--- The card owns one hit box so dragging still moves the whole frame. Partition its header before
--- handling a double click or a member / pet click. Sorted cards retain the original gauge index.
-local function pinButton(m, right, top, s, hovered, clicked, alpha)
+-- The card owns one hit box so dragging still moves the whole frame. Partition
+-- its header before handling a member click. Sorted cards keep their gauge index.
+local function pinButton(m, right, top, s, hovered, alpha)
   if m.pinned == nil then return false end
   local hot = hovered and ui.IsMouseHoveringRect(right - 20 * s, top, right, top + 18 * s)
   local color = hot and C.text or m.pinned and C.accent or C.muted
   roles.Pin(right - 17 * s, top + 2 * s, 14 * s, m.pinned, color, alpha)
-  if hot then
-    ui.SetTooltip(m.pinned and "Hide offscreen arrow" or "Show offscreen arrow")
-    if clicked then API.windows.ClickChild(WINDOW, SLOTS[m.i].pin, "left") end
-  end
+  if hot then ui.SetTooltip(m.pinned and "Hide offscreen arrow" or "Show offscreen arrow") end
   return hot
+end
+
+-- A bound press owns the gesture even if the pointer leaves the card or crosses its pet bar or pin.
+-- An empty name checks for that press without starting another one.
+local function memberInput(m, window, slot, hovered, clicked, overPet, overPin)
+  local used, info
+  if (hovered or ui.IsItemActive()) and not hud.Unlocked() then
+    used, info = API.spells.ClickCastMember(false, hovered and not overPet and not overPin and m.name or "", preview)
+  end
+  if used then
+    if ui.IsMouseClicked(ui.Mouse.Right) then T.TakeRightClick() end
+    return false, info
+  end
+  if hud.DragItem() then clicked = false end
+  -- A right click opens the role menu. Alt or no menu leaves it to the frame.
+  if hovered and not ui.GetIO().alt and ui.IsMouseClicked(ui.Mouse.Right) then
+    if API.windows.ClickChild(window, slot.gauge, "right") then T.TakeRightClick() end
+  end
+  if overPin then
+    if clicked then API.windows.ClickChild(window, slot.pin, "left") end
+    return false
+  end
+  if hovered and m.i ~= 0 and ui.IsMouseDoubleClicked(ui.Mouse.Left) then BL.AttachTo(m.name) end
+  return clicked, info
 end
 
 local customUnit = {}
@@ -392,14 +426,13 @@ local function drawCustomCard(cfg, card, x, y, w, s)
   local own = m.i == 0
   local slot = own and SELF_SLOT or SLOTS[m.i]
   local window = own and "PlayerWindow" or WINDOW
-  local clicked, hovered = false, false
+  local pad = frame.cardPad * s
+  local sx, sw = x + pad, w - 2 * pad
+  local barY = y + pad + card.header * s
+  local clicked, hovered
   if not cfg.clickThrough then
     clicked = T.Hit(slot.hit, x, y, x + w, y + h)
-    if hud.DragItem() then clicked = false end
-    hovered = ui.IsItemHovered()
-    if hovered and not ui.GetIO().alt and ui.IsMouseClicked(ui.Mouse.Right) then
-      if API.windows.ClickChild(window, slot.gauge, "right") then T.TakeRightClick() end
-    end
+    hovered = clicks.MemberHovered()
   end
 
   local fade = m.faded and cfg.rangeOpacity / 100 or 1
@@ -418,10 +451,16 @@ local function drawCustomCard(cfg, card, x, y, w, s)
       (outline[4] or 1) * (hovered and 0.85 or 1) * alpha, radius, borderWidth)
   end
 
-  local pad = frame.cardPad * s
-  local sx, sw = x + pad, w - 2 * pad
-  if pinButton(m, sx + sw, y + pad, s, hovered, clicked, alpha) then hovered, clicked = false, false end
-  if hovered and not own and ui.IsMouseDoubleClicked(ui.Mouse.Left) then BL.AttachTo(m.name) end
+  local overPin = pinButton(m, sx + sw, y + pad, s, hovered, alpha)
+  local overPet, info
+  if not cfg.clickThrough then
+    local pet = card.layout.rects.pet
+    overPet = (hovered or clicked) and pet and m.pet and ui.IsMouseHoveringRect(
+      sx + pet.x * s, barY + pet.y * s, sx + (pet.x + pet.w) * s, barY + (pet.y + pet.h) * s)
+    local petCaption = hovered and card.petName and ui.IsMouseHoveringRect(
+      sx, barY + card.layout.height * s, sx + sw, barY + (card.layout.height + 15) * s)
+    clicked, info = memberInput(m, window, slot, hovered, clicked, overPet or petCaption, overPin)
+  end
   local roleHovered = false
   local name = cfg.slotNumbers and m.i > 0 and (m.i .. ". " .. m.name) or m.name
   customUnit.name, customUnit.status, customUnit.classColor, customUnit.alpha = name, m.status, m.classColor, fade
@@ -467,26 +506,22 @@ local function drawCustomCard(cfg, card, x, y, w, s)
       roleHovered = roles.Draw(roleMask, nextX + (nameW > 0 and 4 * s or 0), textY, iconSize, iconGap, ROLE_COLORS)
     end
   end
-  local barY = y + pad + card.header * s
   UF.Draw(cfg, card.layout, sx, barY, s, slot.prefix, customUnit)
   if card.petName then
     local label = T.Fit(card.petName, math.max(1, sw), T.font.tiny)
     T.Text(sx, barY + (card.layout.height + 2) * s, label, C.pet, T.font.tiny, nil, alpha)
   end
 
-  if hovered and not roleHovered and cfg.tooltip ~= false then
+  if info then
+    clicks.Preview(info)
+  elseif hovered and not overPin and not roleHovered and cfg.tooltip ~= false then
     local details = m.status and ("\n" .. m.status) or ""
     local role = m.roles ~= 0 and ("\n" .. roles.Labels[m.roles]) or ""
     local pet = m.pet and ("\nPet: " .. m.petName) or ""
     ui.SetTooltip(m.name .. details .. role .. pet .. "\nRight-click for group roles")
   end
   if clicked then
-    local child = slot.gauge
-    local pet = card.layout.rects.pet
-    if pet and m.pet and cfg.petClick ~= false and ui.IsMouseHoveringRect(
-      sx + pet.x * s, barY + pet.y * s, sx + (pet.x + pet.w) * s, barY + (pet.y + pet.h) * s) then
-      child = slot.petGauge
-    end
+    local child = overPet and cfg.petClick ~= false and slot.petGauge or slot.gauge
     API.windows.ClickChild(window, child, "left")
   end
 end
@@ -518,18 +553,11 @@ local function body(x0, y, w0, h, s)
     local slot = SLOTS[m.i]
     local ch = cardH(m) * s
     local clicked = T.Hit(slot.hit, x, cy, x + w, cy + ch)
-    if hud.DragItem() then clicked = false end -- a drag moves the frame
-    local hovered = ui.IsItemHovered()
-    -- a right click: the member's group role menu; with Alt (or when no menu opened) the frame's own menu
-    if hovered and not ui.GetIO().alt and ui.IsMouseClicked(ui.Mouse.Right) then
-      if API.windows.ClickChild(WINDOW, slot.gauge, "right") then T.TakeRightClick() end
-    end
+    local hovered = clicks.MemberHovered()
     ui.DrawRectFilled(x, cy, x + w, cy + ch, C.ink[1], C.ink[2], C.ink[3], hovered and 0.07 or 0.035, 6 * s)
     if hovered then ui.DrawRect(x, cy, x + w, cy + ch, C.accent[1], C.accent[2], C.accent[3], 0.6, 6 * s, 1.5 * s) end
     local pad = 8 * s
-    if pinButton(m, x + w - 4 * s, cy + 3 * s, s, hovered, clicked, 1) then hovered, clicked = false, false end
-    -- A double click on a member a box plays attaches to it (the first click targeted them).
-    if hovered and ui.IsMouseDoubleClicked(ui.Mouse.Left) then BL.AttachTo(m.name) end
+    local overPin = pinButton(m, x + w - 4 * s, cy + 3 * s, s, hovered, 1)
     local headerW = m.pinned ~= nil and w - 20 * s or w
     local _, nh = T.TextSize("Ag", T.font.small)
     local iconSize, iconGap = 14 * s, 3 * s
@@ -566,9 +594,13 @@ local function body(x0, y, w0, h, s)
     if m.pet then
       local px0, px1, py1 = x + pad + 10 * s, x + w - pad, by + (m.petReadout and READOUT_H or 5) * s
       T.Bar(slot.pet, px0, by, px1, py1, s, m.pet, C.pet, m.petText)
-      if clicked and ui.IsMouseHoveringRect(px0, by, px1, py1) then child = slot.petGauge end
+      if (hovered or clicked) and ui.IsMouseHoveringRect(px0, by, px1, py1) then child = slot.petGauge end
     end
-    if hovered and not roleHovered then
+    local info
+    clicked, info = memberInput(m, WINDOW, slot, hovered, clicked, child == slot.petGauge, overPin)
+    if info then
+      clicks.Preview(info)
+    elseif hovered and not overPin and not roleHovered then
       ui.SetTooltip(m.name .. (m.roles ~= 0 and ("\n" .. roles.Labels[m.roles]) or "")
         .. (m.pet and ("\nPet: " .. m.petName) or "") .. "\nRight-click for group roles\nAlt+right-click for readout options")
     end
@@ -584,7 +616,7 @@ ui.window("Group", function()
   frame.invited = API.windows.ChildShown(WINDOW, "FollowButton") == true
   frame.canInvite = API.windows.ChildState(WINDOW, "InviteButton") == true
   frame.grouped = API.windows.ChildState(WINDOW, "DisbandButton") == true
-  frame.cfg = UF.Get("Party")
+  frame.cfg = UF.HudConfig(OPTS)
   if frame.cfg and not frame.invited and not UF.Allowed(frame.cfg) and not hud.Unlocked() then
     API.windows.Shown(WINDOW)
     return

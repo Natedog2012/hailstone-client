@@ -6,6 +6,7 @@
 // (render/portable_flora.h) draw the same instances with the same shaders.
 
 #include <array>
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <optional>
@@ -98,6 +99,8 @@ public:
     float reach() const { return reach_; }
     // Grow plants on the extra ground only while the land round the zone is drawn.
     void set_distant(bool show);
+    // Helper threads behind the loading screen, and during play while a large backlog catches up (render::FloraHelpers).
+    void set_loading(bool loading);
     // How thick the lawn is, near and far off: kMinGrassDensity .. kMaxGrassDensity (render::LawnDensity).
     void set_density(LawnDensity density) { density_ = density; }
     LawnDensity density() const { return density_; }
@@ -169,6 +172,8 @@ public:
     void night_swarms(const glm::vec3& at, float reach, std::vector<assets::NightSwarm>& out);
     void wait_idle() { growth_.wait_idle(); } // tests and still captures: the tiles growing now
     std::size_t growing() const { return growth_.growing_count(); }
+    // The tiles nearest the player (kFloraCloseReach) without a grown result yet, from the last select().
+    std::size_t close_waiting() const { return close_waiting_; }
 
 private:
     struct Grown {
@@ -202,6 +207,12 @@ private:
     float far_end_ = kFloraReach;
     LawnTuning tuning_;
     bool distant_ = false;
+    bool loading_ = false;
+    std::chrono::steady_clock::time_point loading_since_{};
+    std::size_t close_waiting_ = 0;
+    bool select_timed_ = false;
+    std::chrono::steady_clock::time_point select_since_{}; // the first select of this selection
+    bool close_logged_ = false, all_logged_ = false;
     bool counting_ = false;
     std::vector<std::uint32_t> definition_slot_;
     std::vector<glm::vec4> pushers_;

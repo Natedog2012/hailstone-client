@@ -31,8 +31,8 @@ void return_free_memory();
 // private commit.
 std::optional<std::uint64_t> private_commit_memory();
 
-// Lowers the calling thread's scheduling priority (nice 10), for a background loader: the frame and the network come
-// first. Linux only, where each thread has its own nice value; elsewhere it does nothing.
+// Lowers the calling thread's scheduling priority (nice 10 on Linux, THREAD_PRIORITY_BELOW_NORMAL on Windows), for a
+// background loader: the frame and the network come first. Elsewhere it does nothing.
 void lower_current_thread_priority();
 
 // Takes `lock` (created when missing) for this process until it ends; on Windows the file goes with it. False only

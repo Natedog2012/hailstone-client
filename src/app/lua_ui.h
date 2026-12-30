@@ -113,6 +113,10 @@ struct UiHost {
     // one (the hot bar's Lock layout). Empty without a Lua UI.
     std::function<std::string(std::string_view key)> layout_setting;
     std::function<void(std::string_view key, std::string_view value)> set_layout_setting;
+    // The native nameplate and personal renderers share the pack's per-character idle fade defaults.
+    const nameplates::Settings& global_idle_fade() const;
+    mutable std::optional<nameplates::Settings> idle_fade_cache;
+    mutable std::uint64_t idle_fade_revision = 0;
     // The pet window's command buttons (CPetInfoWnd +0x234.., +0x26c; app/lua_ui_misc.cpp): what each holds, read by
     // the hot buttons it checks (SyncHotButtonStates).
     game::PetButtonLayout pet_buttons;

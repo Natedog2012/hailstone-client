@@ -7,6 +7,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <thread>
 #include <utility>
 
 #include "assets/texture.h"
@@ -70,7 +71,11 @@ std::vector<std::uint32_t> FloraSelection::texture_slots(const assets::Zone& zon
     return slots;
 }
 
-FloraSelection::FloraSelection(const assets::Zone& zone) : zone_(zone) {}
+FloraSelection::FloraSelection(const assets::Zone& zone)
+    : zone_(zone), close_waiting_(zone.flora.grower ? 1 : 0) {
+    const unsigned hardware = std::thread::hardware_concurrency();
+    growth_.set_thread_counts(flora_helper_count(hardware), flora_play_helper_count(hardware));
+}
 
 void FloraSelection::set_full_distance(float units) {
     const float full = std::isnan(units) ? kLawnFull : std::clamp(units, kLawnFull, kMaxLawnFull);
@@ -112,6 +117,35 @@ void FloraSelection::set_distant(bool show) {
     distant_ = show;
     if (const auto& grower = zone_.flora.grower)
         growth_.regrow([&](std::uint32_t tile) { return grower->has_land(tile); });
+}
+
+void FloraSelection::set_loading(bool loading) {
+    if (loading_ == loading) return;
+    loading_ = loading;
+    growth_.set_loading(loading);
+    if (loading) {
+        loading_since_ = std::chrono::steady_clock::now();
+        return;
+    }
+    if (!zone_.flora.grower) return;
+    const double seconds =
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - loading_since_).count();
+    std::size_t grown = 0, left = 0, close_grown = 0, close_total = 0;
+    const auto& flora = zone_.flora;
+    const glm::vec2 player(from_);
+    for (const auto& entry : near_tiles_) {
+        const std::uint32_t tile = entry.second;
+        const auto it = growth_.grown().find(tile);
+        if (it != growth_.grown().end() && !it->second.stale) ++grown;
+        else if (!growth_.failed(tile)) ++left;
+        if (flora_tile_close(player, flora.tiles[tile].min, flora.tile_size)) {
+            ++close_total;
+            if (it != growth_.grown().end() && !it->second.stale) ++close_grown;
+        }
+    }
+    log::info("flora: loading screen helpers off after {:.2f} s; {} of {} nearby tiles grown, {} still to grow, "
+              "{} of {} close tiles grown",
+              seconds, grown, near_tiles_.size(), left, close_grown, close_total);
 }
 
 void FloraSelection::grow_tiles(const glm::vec3& camera, float reach) {
@@ -223,7 +257,10 @@ FloraSelection::Selected FloraSelection::select(const glm::mat4& view_proj, cons
                                                 bool lawn, std::span<FloraPlant> out_span, bool sections) {
     Selected selected;
     const auto& flora = zone_.flora;
-    if (flora.empty()) return selected;
+    if (flora.empty()) {
+        close_waiting_ = 0;
+        return selected;
+    }
     std::optional<core::frame_sections::Lap> lap;
     if (sections) lap.emplace("grass tiles");
     const std::uint32_t capacity = static_cast<std::uint32_t>(std::min<std::size_t>(out_span.size(), kMaxPlants));
@@ -252,6 +289,42 @@ FloraSelection::Selected FloraSelection::select(const glm::mat4& view_proj, cons
     }
     std::sort(near_tiles_.begin(), near_tiles_.end());
     if (flora.grower) grow_tiles(camera, outer);
+    if (flora.grower) {
+        if (!select_timed_) {
+            select_timed_ = true;
+            select_since_ = std::chrono::steady_clock::now();
+        }
+        const glm::vec2 player(from_);
+        close_waiting_ = 0;
+        std::size_t close_tiles = 0;
+        for (const auto& entry : near_tiles_) {
+            const std::uint32_t tile = entry.second;
+            if (!flora_tile_close(player, flora.tiles[tile].min, flora.tile_size)) continue;
+            ++close_tiles;
+            if (!growth_.ready(tile)) ++close_waiting_;
+        }
+        const double seconds =
+            std::chrono::duration<double>(std::chrono::steady_clock::now() - select_since_).count();
+        if (!close_logged_ && close_waiting_ == 0) {
+            close_logged_ = true;
+            log::info("flora: nearby grass ready after {:.2f} s ({} close tiles)", seconds, close_tiles);
+        }
+        if (!all_logged_ && !near_tiles_.empty()) {
+            bool all = true;
+            for (const auto& entry : near_tiles_) {
+                if (!growth_.ready(entry.second)) {
+                    all = false;
+                    break;
+                }
+            }
+            if (all) {
+                all_logged_ = true;
+                log::info("flora: all {} tiles in reach grown after {:.2f} s", near_tiles_.size(), seconds);
+            }
+        }
+    } else {
+        close_waiting_ = 0;
+    }
     if (lap) lap->mark("grass tiles", "grass plants");
     for (const auto& [tile_d2, t] : near_tiles_) {
         const auto& tile = flora.tiles[t];

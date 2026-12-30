@@ -4,6 +4,8 @@
 -- player's own row comes first; Y on a row (or a right click) opens that member's group role menu, the one the
 -- Group and Player windows open on a right-clicked name (app/lua_ui_hud.cpp), drawn by menus.lua with the pad.
 local API = hs.UI
+local clicks = dofile("lib/click_casting.lua")
+local preview = {}
 local T = dofile("lib/theme.lua")
 local pad = dofile("lib/pad.lua")
 local W = dofile("lib/window.lua")
@@ -43,6 +45,12 @@ end
 local function memberRow(id, cw, name, frac, mask, window, child, pinned)
   local clicked, focused, bx0, by0, bx1, by1 = T.button(id, "", cw, T.px(64), {}, pad)
   local hovered = ui.IsItemHovered()
+  local member = name:gsub("\n.*", "")
+  local used, info
+  -- Navigation can highlight a row while the mouse is elsewhere.
+  if hovered and ui.IsMouseHoveringRect(bx0, by0, bx1, by1) then
+    used, info = API.spells.ClickCastMember(false, member, preview)
+  end
   -- (the menu opens beside the row: hs.ClickChild notes this item's place for it)
   if focused and W.pressed("y") then API.windows.ClickChild(window, child, "right") end
   local nx, nr = bx0 + T.px(18), bx0 + cw * 0.45
@@ -52,18 +60,22 @@ local function memberRow(id, cw, name, frac, mask, window, child, pinned)
     nr = nr - iconSize - iconGap
   end
   local iconW = roles.Width(mask, iconSize, iconGap)
-  local fittedName = T.fit(name:gsub("\n.*", ""), nr - nx - (iconW > 0 and iconW + T.px(6) or 0))
+  local fittedName = T.fit(member, nr - nx - (iconW > 0 and iconW + T.px(6) or 0))
   local nameW, nameH = ui.CalcTextSize(fittedName)
   T.draw(nx, (by0 + by1 - nameH) / 2, fittedName)
   local roleHovered = roles.Draw(mask, nx + nameW + T.px(6), (by0 + by1 - iconSize) / 2,
     iconSize, iconGap, ROLE_COLORS)
   T.bar(bx0 + cw * 0.48, by0 + T.px(20), bx1 - T.px(18), by1 - T.px(24), frac, C.hp)
-  if hovered and not roleHovered then
+  if not used then
+    if hovered and ui.IsMouseClicked(ui.Mouse.Right) then API.windows.ClickChild(window, child, "right") end
+    if clicked then API.windows.ClickChild(window, child, "left") end -- targets the member, as F1..F6
+    if hovered and ui.IsMouseDoubleClicked(ui.Mouse.Left) then attachTo(member) end
+  end
+  if info then
+    clicks.Preview(info)
+  elseif hovered and not roleHovered then
     ui.SetTooltip(name .. (pinned ~= nil and "\nRight-click for roles and offscreen arrow" or "\nRight-click for group roles"))
   end
-  if hovered and ui.IsMouseClicked(ui.Mouse.Right) then API.windows.ClickChild(window, child, "right") end
-  if clicked then API.windows.ClickChild(window, child, "left") end -- targets the member, as F1..F6
-  if hovered and ui.IsMouseDoubleClicked(ui.Mouse.Left) then attachTo(name:gsub("\n.*", "")) end
 end
 
 ui.window("Group", function()

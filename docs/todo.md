@@ -229,6 +229,7 @@ Server-dependent systems stock EQEmu never sends keep their live checks open pas
   - Tests in `tests/hit_by_spell_vectors_test.cpp` and `tests/feign_death_spell_test.cpp`. Check moving actors and zone boundaries live (docs/unknowns.md).
 - [x] **Chat links** in both packs use separate item and achievement colors in drafts and history. Backspace and Delete remove whole links ([Chat link colors](dev-ui.md#chat-link-colors)).
 - [x] **Modern Chat Window Manager** with drag and drop, click-to-choose, routing grid, batch assignment, visibility, Undo and optional full right-click menus ([Modern chat tabs](dev-ui.md#modern-chat-tabs)).
+- [x] Optional idle fading in Modern's UI Managers, with independent hotbar settings and hover, content, combat, target and pet triggers ([Transparency and fading](dev-ui.md#transparency-and-fading)).
 - [x] **Spell Hit Modes: Normal, Abbreviated and Number Only** for direct damage, DoTs, heals and HoTs; full log lines and incoming-chat hooks kept (docs/mechanics.md "Spell hit modes"). Seen live 2026-11-18 with direct damage and heals; DoTs and HoTs not tried.
 - [x] **Personal and guild tribute.**
   - Received bonus items feed local stats/effects; they retire on deactivation, selection changes, opt-out and context changes.
@@ -1035,6 +1036,8 @@ The lists below name only what is still missing (checked against the registered 
 
 - [x] **Group role controls in both packs.** Right-click member names or the player's own name (Y on a gamepad Group window row); server-confirmed role icons in the Group and Player windows; leader-only Main Tank / Main Assist / Puller changes, mercenaries restricted to tank. Not checked live.
 - [x] **Offscreen group indicators.** Optional per-character arrows for pinned members or the whole group in both packs. Choose edges, shape, size, labels, colours and distance fading. See [Offscreen group indicators](dev-ui.md#offscreen-group-indicators).
+- [x] **Assist mismatch indicator.** Both packs name the server-confirmed assist target when it differs from yours. All Modern presets keep the [Unit Frame Manager](dev-ui.md#unit-frame-manager) source and visibility settings. Checked with simulated data.
+- [ ] Check RoF2's `/assist group` and NPC assist brackets after a [group MA removal and target resend](unknowns.md#combat-abilities-and-spells).
 - [ ] Check RoF2 group targeting after a member dies, including when several of their corpses are in the zone (docs/unknowns.md "UI").
 - [x] **AA names missing from dbstr_us.txt** (a live folder's renumbered titles, gaps in a server's export). The windows show the spell's name, else "Ability <group>" (GameConnection::aa_display_name); plugins and /alternateadv keep the raw title. Seen live.
 - [x] Modern AA window: aligned headers and rows at the dialog's scale, current-frame column bounds, saved column resizing, clipped cells and Reset columns (live acceptance pending).
@@ -1064,6 +1067,7 @@ The lists below name only what is still missing (checked against the registered 
   Quick Play, keep focus and selection together, and fill in creation options when they arrive.
 - [x] **The character creation screen drawn by the modern and gamepad packs** (`hs.CharacterCreate`, `ui/<pack>/charcreate.lua`): name with a random one, gender, race, class, deity, start city, stats, the game's descriptions, Appearance. Open: played through live in both packs.
 - [x] The spell book: memorize only into an empty gem; Mem. This Page does nothing in RoF2 either.
+- [x] Native click casting on group and raid members, with per-character spell and mouse bindings in Modern and Gamepad.
 - [x] The compass's heading error below Sense Heading 200, reset by a successful Sense Heading (checked live); sense heading's raw heading and the South band match the original.
 - [x] The item display's placeable, collectible, No Destroy, No Storage and trophy lines (stock EQEmu sends none of this data).
 - [x] **Context tips** for experience, invites, consent, red-con target, world containers and more. Tip table ids fixed (two missing entries had shifted every tip from 0x38); OP_ConsentResponse / OP_DenyResponse handled. Open: the tips listed in unknowns.md.

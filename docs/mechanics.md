@@ -1012,6 +1012,22 @@ the ID the server already supplied for that cast. A server may opt into a wider 
 - The profile's three timer arrays are copied as they are: discipline reuse (+0x69bc, `discipline_ready`), linked spell
   (+0x6a0c) and item recast by type (+0x6a5c). Checked: PcClient_ApplyBaseProfileData @0x5789b0.
 
+#### Deleting a spell
+
+Only a Deletable spell (spells_us.txt field 149, the book's `deletable`) can be deleted: RoF2's Delete key in the book
+(CSpellBookWnd::WndNotification @0x75d5d0) asks for confirmation (eqstr 9065) first, then sends OP_DeleteSpell {book
+slot, 0}. Hailstone asks through Modern's menu or Delete key and Gamepad's R3 (its own ways to the same question), and
+refuses while standing and moving, scribing, memorizing that spell, with a memorization or spell set under way or
+while a swap or delete is unanswered. A spell on the cursor from that slot is let go when the request goes out; a
+spell in a gem stays there until it is forgotten. OP_DeleteSpell {slot, 1} from the server clears the slot (eqstr
+4028) and drops a picked slot; any other answer says eqstr 4029 and changes nothing. EQEmu also sends it on /unscribe.
+
+Hailstone keeps one swap or delete open at a time (the requests name only slots, and RoF2's server carries them out
+in order): until an answer arrives no second swap or delete is sent, a refused delete says so in chat, and the spell
+to delete is not memorised. A delete's answer must name the request's slot and a swap's echo both its slots. A swap
+from an empty slot is sent but not tracked (EQEmu does not answer it). A zone change drops the open request; otherwise
+it lapses after 30 seconds without an answer.
+
 #### Memorising
 
 A stopped rider can use the spell book to memorize individual spells and spell sets, or scribe a scroll, from the
@@ -1852,7 +1868,7 @@ can camp unattended.
   including those from an expedition or shared task, and leaving a raid also work. These actions send through the
   current zone until logout and leave the countdown running. On servers that offer exact group and pet vitals,
   their snapshots stay available and refresh through the countdown.
-- During the countdown the spell book can open, swap, scribe, memorize and forget spells, and load spell sets.
+- During the countdown the spell book can open, swap, scribe, memorize, forget and delete spells, and load spell sets.
   Buff controls and personal and guild tribute remain usable, including benefit changes and donations at an already
   open tribute master. The normal zone frames also keep running. Inventory, open service windows, pet commands,
   visible Find routes, and the journal and social windows still apply their usual posture, range, and permission checks.
@@ -2268,6 +2284,32 @@ Modern to select the pet directly. If the client has no living spawn for the mem
 key fall back to the nearest player corpse with that member's name in the current zone. A member who has already
 returned to the zone is targeted even if their corpse is still there.
 
+## Click casting
+
+Open **EQ → Character → Click Casting** or type `/clickcast` to show or hide the editor. On Gamepad,
+use **All Windows → Character → Click Casting**. Both packs also offer **Options → Controls → Click Casting**.
+It starts off for each character. Enable it for the group, the raid or both.
+Add-on windows that [support click casting](ui-api.md#add-on-group-and-raid-frames) share these settings.
+Pick a memorized beneficial single-target spell and record a mouse shortcut.
+The binding follows that spell to another gem. If you forget it, the binding waits for the same spell to
+be memorized again. Another spell in its old gem will never fire in its place.
+
+Use Shift, Ctrl or both with left or right click. Middle and the two side buttons also work on their own
+or with any combination of Shift, Ctrl and Alt. Plain left and right clicks and Alt with left or right
+stay available to the frame.
+
+The editor rejects a shortcut already assigned to another spell or to a command in either key column,
+including hotbar buttons and pings. The modifiers must match exactly. If you later give a shortcut to
+a command, the command takes priority. The spell stays listed with **Key conflict** and works again
+when you clear that command's assignment. Click casting adds no default keyboard shortcut.
+
+Hover over the member and hold the modifiers to see a preview. Press and release on the same player
+without dragging or changing modifiers. The client checks the roster, the living player in this zone,
+the spell, its range including focus, and gem recovery. A failed check consumes the click. A valid click
+selects the player and uses the normal gem cast. The player stays targeted even if the spell then fails.
+There is no automatic retry or target restoration. Pets, mercenaries, corpses, group spells and self-only
+spells are outside this shortcut. The server still decides whether the cast succeeds.
+
 ## Group roles
 
 The group leader assigns Main Tank (1), Main Assist (2) and Puller (3) in either UI pack by right-clicking a member's
@@ -2338,6 +2380,20 @@ row in the gamepad pack).
 assist target by horizontal Manhattan distance, with raid slot order breaking ties. Both use the target IDs already
 sent by the server and select after the server confirms the request. They use the usual `/assist on` or `/assist off`
 attack setting. A cached target whose spawn is absent is skipped, so it cannot hide another assist's available target.
+
+Hailstone's **Off assist** indicator compares the selected spawn ID with the server's assist targets.
+By default any available raid MA target counts as a match. On a mismatch it names the nearest one using
+the same distance and slot order as `/assist raid`. Only when no raid target is available does it check the
+group MA. [Unit Frame Manager](dev-ui.md#unit-frame-manager) can restrict it to the raid, a single raid
+slot or the group. A match or a missing comparison hides the strip. Your own MA assignment counts as
+a match even before the server echoes your new target. You can still follow another MA by choosing
+their specific slot. The strip ignores your own character and corpses and sends no assist request.
+
+The group target belongs to the online group member named by the roster, main assist role or delegation.
+Repeating the assignment keeps the target. A change of MA clears it until a new target arrives.
+EQEmu can resend the former MA's target immediately after removing the role. Hailstone ignores group
+targets without an assigned MA for the indicator, `/assist group`, NPC nameplates and scripts.
+How RoF2 handles this resend is [unconfirmed](unknowns.md#combat-abilities-and-spells).
 
 #### Raid marks
 

@@ -347,7 +347,7 @@ end
 -- { text, action } asks it; optional rows and summary show a paged list. While it is up the window draws
 -- W.confirm(state) in place of its body (it takes the
 -- pad's focus on No), and gives W.finish's answer to W.back. Returns true while it is up. q[3] names the yes button
--- (default Yes); q.wrap sets a long q[1] on lines.
+-- (default Yes), q[4] the no button (default No); q.wrap sets a long q[1] on lines.
 function W.confirm(state)
   local q = state.confirm
   if not q then return false end
@@ -406,7 +406,7 @@ function W.confirm(state)
     ui.SetKeyboardFocusHere()
     q.focus = false
   end
-  if T.button("##confirmno", "No", bw, T.px(72), {}, pad) then state.confirm = nil end
+  if T.button("##confirmno", q[4] or "No", bw, T.px(72), {}, pad) then state.confirm = nil end
   return true
 end
 

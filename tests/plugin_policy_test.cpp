@@ -353,6 +353,14 @@ TEST_CASE("command catalog: stock aliases, extended commands, and live add-on re
         CHECK(plugin::canonical_command_name(name) == name);
     }
     CHECK(plugin::canonical_command_name("/clickthrough") == "/clickthrough");
+    const auto clickcast = find("/clickcast");
+    REQUIRE(clickcast != rows.end());
+    CHECK(clickcast->origin == plugin::CommandOrigin::Extended);
+    CHECK(clickcast->groups == std::vector<std::string>{"non_rof2"});
+    const auto cast_policy = plugin::parse_server_cfg("[commands]\nblock = /clickcast\n").commands;
+    CHECK_FALSE(cast_policy.allowed("/ClickCast"));
+    CHECK(cast_policy.allowed("/click"));
+    CHECK(cast_policy.allowed("/clickthrough"));
     CHECK(find("/nomodkey")->groups == std::vector<std::string>{"non_rof2", "command_helpers"});
     // MQ's /foreground is the client's own, a helper as /beep is, and not RoF2's /follow or /fontface by prefix.
     const auto foreground = find("/foreground");

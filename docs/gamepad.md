@@ -278,7 +278,8 @@ Always on, with no focus:
   (`hs.UI.character.PulsingSong`). No mouse input, except in a group its name row: a click targets the player, a
   right click opens the group role menu;
 - the target with its con colour and distance (`hs.UI.session.TargetDistance`, the distance the client's range
-  checks use);
+  checks use). When you are off assist, the strip above it names the [main assist target](mechanics.md#assist-shortcuts).
+  Any raid MA target counts as a match. Without one, the HUD checks the group MA.
 - the group, the pet, the casting bar, short buff rows, the zone and the compass, with the compass marks
   (expedition, adventure, the `/find` path's end and the task NPC, `hs.UI.compass.Markers`) as small triangles;
 - the extended target slots that hold a spawn, with their role, aggro and health and, while the slot menu shows them,
@@ -333,6 +334,13 @@ others dimmed. Each slot shows its icon, cooldown and usability. A spell gem who
 minimum or farther than its maximum range is tinted red (`outOfRange` with `hs.UI.hotbars.CheckRange`, Modern's
 "Tint button" cue), on the extra hot bars too; Options > Hot Bars > Out-of-range cue turns it off
 (`hotbar.rangeCue` in `ui/settings/gamepad.txt`).
+
+### Click casting
+
+Open **All Windows → Character → Click Casting**, use **Options → Controls** or type `/clickcast`.
+Use **A** to edit a binding and **LB** or **RB** to change the spell. The shortcuts work with the mouse
+on group and raid members. The controller's own targeting and menu buttons keep their usual actions.
+See [Click casting](mechanics.md#click-casting) for the shortcut and conflict rules.
 
 ### Group roles
 
@@ -402,6 +410,7 @@ Find Items tile, the inventory's Advanced button): everything worn, carried, ban
 **Spell gems and the spell book**: A on a spell takes it (sitting or mounted), then A on a gem memorizes it there.
 X on a gem forgets its spell; X on a spell picks it up to move in the book (the stock right click,
 `hs.UI.spells.BookSwap`), X on another slot (an empty one too) swaps the two, and X on the same one puts it back.
+R3 on a spell (on the pages and in Find) deletes it after a question (Cancel is focused).
 Y on a spell or a gem opens its Spell Info (`hs.UI.spells.Show`). A on a memorized gem casts it. LB on a memorized
 gem puts it on a hot button or a cross hotbar slot through the slot picker (the gem's hotbutton, as dragging it onto a
 bar does: it casts whatever spell the gem holds then); elsewhere LB / RB turn the pages. RT opens the spell sets
@@ -785,9 +794,10 @@ entries join More through `hs.PluginMenu` (docs/plugins.md "Plugin windows").
 ### Options page
 
 On **Camera**, **Camera obstruction fading** lets you see through models blocking your view.
-Your equipment and character up close fade by default. Mounts stay solid. You can also enable fading for group
-and raid members and friendly pets and mercenaries. Left and right adjust **Minimum opacity** in steps of
-five percentage points. The character keeps the same choices in [Modern](dev-ui.md#the-options-window).
+**Fade your equipment** starts off. Your character and gear still fade together by default when the camera
+gets very close. Mounts stay solid. You can also enable fading for group and raid members and friendly pets
+and mercenaries. Left and right adjust **Minimum opacity** in steps of five percentage points.
+The character keeps the same choices in [Modern](dev-ui.md#the-options-window).
 
 On **Display**, [Streamer Mode](graphics.md#streamer-mode-vulkan-only) opens a separate Vulkan output for
 window capture. Choose whether to show your vitals and set the stream frame limit and resolution here.

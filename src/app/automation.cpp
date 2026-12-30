@@ -199,6 +199,9 @@ struct Automation::Impl {
         net::GameConnection* c = conn();
         std::uint32_t serial = c ? c->server_rules_serial() : 0;
         bool has = c && c->server_rules();
+        // Keep the vanilla map lock in sync even when the rules serial did not change (e.g. after detaching from a
+        // shown box whose frame(true) set it).
+        map_filters.set_vanilla_locked(has && c->server_rules()->map_vanilla);
         // The session left the server (disconnected, or another server's rules): the names its plugins and scripts
         // gave the classes go with it, whatever still runs (game/eq_names.h). Character select keeps them.
         if (!has || c->server_rules()->dir != class_names_dir) {

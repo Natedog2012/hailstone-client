@@ -219,15 +219,16 @@ local targetBuffs = {} -- the slots holding a buff, in order
 -- read every frame (an emptied slot's icon is gone at once).
 local nTargetBuffs, buffsAt, buffsFor = 0, nil, nil
 local distFeet, distText -- the target's distance and its text, made again only when it changes
+local assist = {} -- keep the full name for the host, and the fitted label for the strip
 
 ui.window("HUD Target", function()
   if not W.shown("TargetWindow") then
-    buffsAt = nil
+    buffsAt, assist.name, assist.label = nil, nil, nil
     return
   end
   local frac, name, raw = API.character.Gauge(6, true)
   if raw == -1 or not name or name == "" then
-    buffsAt = nil -- (the next target's buffs found at once)
+    buffsAt, assist.name, assist.label = nil, nil, nil -- (the next target's buffs found at once)
     return
   end
   -- a second row only for the target's buffs or its target (hs.Gauge(27))
@@ -248,7 +249,27 @@ ui.window("HUD Target", function()
   local hasTot = traw ~= -1 and tname and tname ~= ""
   local extra = hasTot or nBuffs > 0
   local totX0, totY0, totX1, totY1
-  hud("HUD Target", 660, 74, 600, extra and 150 or 110, false, function(x0, y0, x1, y1)
+  local assistName = API.character.AssistMismatch("auto", assist.name)
+  if assistName ~= assist.name then assist.name, assist.label = assistName, nil end
+  local strip = 38 -- Reserve the row under the compass so the target-of-target button never jumps.
+  hud("HUD Target", 660, 74, 600, (extra and 150 or 110) + strip, false, function(x0, y0, x1, y1)
+    if assist.name then
+      local bottom = y0 + T.px(strip - 4)
+      T.panel(x0, y0, x1, bottom, 0.97)
+      T.font(20)
+      local left = x0 + T.px(20)
+      local width = T.textIn(left, y0, x1, bottom, "Off assist   |   MA", C.gold, 0)
+      left = left + width + T.px(14)
+      local right = x1 - T.px(16)
+      local available, font = right - left, ui.GetIO().fontRevision
+      if not assist.label or assist.width ~= available or assist.font ~= font or assist.scale ~= T.S then
+        assist.width, assist.font, assist.scale = available, font, T.S
+        assist.label = T.fit(assist.name, available)
+      end
+      T.textIn(left, y0, right, bottom, assist.label, C.text, 0)
+      T.unfont()
+    end
+    y0 = y0 + T.px(strip)
     T.panel(x0, y0, x1, y1, 0.9)
     local con = conColour()
     local p = T.px(16)
@@ -319,6 +340,8 @@ ui.window("HUD Target", function()
 end)
 
 -- ---------------------------------------------------------------- group
+local clicks = dofile("lib/click_casting.lua")
+local preview = {}
 local MEMBER_IDS = {} -- each row's button and the group window's gauge for it
 for i = 1, 5 do
   MEMBER_IDS[i] = { button = "##member" .. i, gauge = "Gauge" .. i, pet = "PetGauge" .. i,
@@ -381,9 +404,6 @@ ui.window("HUD Group", function()
       ui.SetCursorPos(0, y - y0)
       local clicked = ui.InvisibleButton(ids.button, x1 - x0, T.px(m.rowH))
       local hovered = ui.IsItemHovered()
-      if hovered and not ui.GetIO().alt and ui.IsMouseClicked(ui.Mouse.Right) then
-        API.windows.ClickChild("GroupWindow", ids.gauge, "right")
-      end
       T.panel(x0, y, x1, ry1, hovered and 1 or 0.85, T.px(12))
       local p = T.px(12)
       T.font(18)
@@ -394,7 +414,8 @@ ui.window("HUD Group", function()
         readoutW = readoutW + iconGap + iconSize
         roles.Pin(x1 - p - readoutW, y + T.px(6) + (th - iconSize) / 2, iconSize, true, C.accent)
       end
-      local name = T.fit(m.name:gsub("\n.*", ""), x1 - x0 - 2 * p - readoutW - T.px(8)
+      local member = m.name:gsub("\n.*", "")
+      local name = T.fit(member, x1 - x0 - 2 * p - readoutW - T.px(8)
         - (iconW > 0 and iconW + T.px(6) or 0))
       local nameW = ui.CalcTextSize(name)
       T.draw(x0 + p, y + T.px(6), name)
@@ -425,11 +446,21 @@ ui.window("HUD Group", function()
         if m.pet then
           local bottom = by + T.px(19)
           T.bar(x0 + p, by, x1 - p, bottom, m.pet, C.good, "Pet HP", m.petText)
-          if clicked and ui.IsMouseHoveringRect(x0 + p, by, x1 - p, bottom) then child = ids.pet end
+          if (hovered or clicked) and ui.IsMouseHoveringRect(x0 + p, by, x1 - p, bottom) then child = ids.pet end
         end
         T.unfont()
       end
-      if clicked then API.windows.ClickChild("GroupWindow", child, "left") end
+      local used, info
+      if hovered then
+        used, info = API.spells.ClickCastMember(false, child == ids.pet and "" or member, preview)
+      end
+      if not used then
+        if hovered and not ui.GetIO().alt and ui.IsMouseClicked(ui.Mouse.Right) then
+          API.windows.ClickChild("GroupWindow", ids.gauge, "right")
+        end
+        if clicked then API.windows.ClickChild("GroupWindow", child, "left") end
+      end
+      if info then clicks.Preview(info) end
       y = ry1 + T.px(6)
     end
   end)

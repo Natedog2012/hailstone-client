@@ -54,6 +54,34 @@ TEST_CASE("Zone draw plan: each phase takes its draws, the modern water first in
     CHECK(zone_pipeline_pass(draws[2], false) == ZonePass::Opaque);
 }
 
+TEST_CASE("Zone draw plan: the classic phases split the draws at the Opaque pass, the background between them") {
+    std::vector<ZoneDraw> draws{draw(ZonePass::Opaque),
+                                draw(ZonePass::Blended, zone_mode::kWldDetail),
+                                draw(ZonePass::Blended, zone_mode::kClassic),
+                                draw(ZonePass::Blended, zone_mode::kWldDetail),
+                                draw(ZonePass::Additive)};
+    draws[0].flame = true;
+    std::vector<const ZoneDraw*> all, solid, rest, joined;
+    zone_phase_order(draws, {}, ZonePhase::All, false, false, all);
+    zone_phase_order(draws, {}, ZonePhase::ClassicSolid, false, false, solid);
+    zone_phase_order(draws, {}, ZonePhase::ClassicRest, false, false, rest);
+    CHECK((all == std::vector<const ZoneDraw*>{&draws[0], &draws[1], &draws[2], &draws[3], &draws[4]}));
+    CHECK((solid == std::vector<const ZoneDraw*>{&draws[0]}));
+    for (const ZoneDraw* d : solid) CHECK(d->pass == ZonePass::Opaque);
+    CHECK((rest == std::vector<const ZoneDraw*>{&draws[1], &draws[2], &draws[3], &draws[4]}));
+    joined = solid;
+    joined.insert(joined.end(), rest.begin(), rest.end());
+    CHECK(joined == all);
+    // A flame left to the fire renderer is in neither phase.
+    zone_phase_order(draws, {}, ZonePhase::All, false, true, all);
+    zone_phase_order(draws, {}, ZonePhase::ClassicSolid, false, true, solid);
+    zone_phase_order(draws, {}, ZonePhase::ClassicRest, false, true, rest);
+    CHECK((all == std::vector<const ZoneDraw*>{&draws[1], &draws[2], &draws[3], &draws[4]}));
+    CHECK(solid.empty());
+    for (const ZoneDraw* d : rest) CHECK(d != &draws[0]);
+    CHECK((rest == all));
+}
+
 TEST_CASE("Zone draw plan: neighbouring chunks in view join into one run, and placements into instances") {
     ZoneDraw d = draw(ZonePass::Opaque);
     d.first_chunk = 0;

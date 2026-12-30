@@ -16,6 +16,7 @@ local API = hs.UI
 local style = dofile("lib/style.lua")
 local T = dofile("lib/theme.lua")
 local snap = dofile("lib/snap.lua")
+local Fade = dofile("lib/idle_fade.lua")
 local esc = dofile("lib/escape.lua")
 local interfaceStatus = dofile("lib/interface_status.lua")
 local petLayout = dofile("lib/pet_layout.lua")
@@ -400,31 +401,6 @@ local function generalTab()
     check("offline_mode_confirm", "Confirm Offline Mode",
       "Toggle whether you want to receive a confirmation window before entering Offline Mode.")
   end)
-  section("Interface", function()
-    check("context_menus", "Allow Context Menus", "Right-clicking a window opens its menu.")
-    check("player_menu", "Player Right-Click Menu",
-      "Hailstone: right-clicking another player opens a menu (Send Tell, Invite to Group, Invite to Raid, Trade, Inspect) instead of inspecting them. Needs context menus allowed.")
-    check("right_click_consider", "Right-Click to Consider",
-      "Right-click an NPC to consider it, as the original client always does. Hailstone: turn it off to make the right click do nothing. NPCs with their own right-click interaction, such as merchants, keep that action.")
-    check("right_click_corpse_consider", "Right-Click Corpse Consider",
-      "Right-click a corpse you cannot loot, such as one out of range, to consider it and see its decay timer, as the original client always does. Hailstone: turn it off to make that right click do nothing.")
-    -- menus.lua's menus.scale (this pack's look: the size its context menus draw at; Ctrl+wheel over a menu too)
-    row("Menu Size", "The size of right-click menus and their text. Ctrl+mouse wheel over a menu changes it too.", function()
-      local v = math.floor((tonumber(ui.GetSetting("menus.scale")) or 1.25) * 100 + 0.5)
-      local nv, changed = ui.SliderInt("##menus.scale", v, 75, 200, v .. " %")
-      if changed then ui.SetSetting("menus.scale", string.format("%.2f", nv / 100)) end
-    end)
-    -- inventory.lua's inventory.slot_size (default 36 px; 32..64 px)
-    row("Inventory Slot Size", "The default size of worn and carried slots in the Inventory window (32 to 64 px). Resizing the window still scales the paper doll slots up to 64 px.", function()
-      local v = math.floor((tonumber(ui.GetSetting("inventory.slot_size")) or 36) + 0.5)
-      if v < 32 then v = 32 elseif v > 64 then v = 64 end
-      local nv, changed = ui.SliderInt("##inventory.slot_size", v, 32, 64, v .. " px")
-      if changed then ui.SetSetting("inventory.slot_size", tostring(nv)) end
-    end)
-    check("pet_window_popup", "Pet Window Auto-Popup", "The pet window opens when you get a pet.")
-    check("target_click_help", "Target Click Shows Help",
-      "Show help text when you left click on a target object or player.")
-  end)
   section("Movement and Clicking", function()
     check("allow_auto_duck", "Allow Auto-duck",
       "Toggle whether you will let the game make you duck to fit into small spaces.")
@@ -619,6 +595,34 @@ local function indicatorOptions()
   end
 end
 
+local function idleFadeOptions()
+  local values = Fade.global()
+  local function toggle(key, label, help)
+    row(label, help, function()
+      local v, changed = ui.Checkbox("##" .. Fade.keys[key], values[key])
+      if changed then ui.SetSetting(Fade.keys[key], v) end
+    end)
+  end
+  local function range(key, label, limit, format, help)
+    row(label, help, function()
+      local value = values[key]
+      local v, changed = ui.SliderInt("##" .. Fade.keys[key], value, 0, limit, string.format(format, value))
+      if changed then ui.SetSetting(Fade.keys[key], v) end
+    end)
+  end
+  toggle("fade", "Fade while idle", "Set the default for this character's HUD. Numbered hotbars can fade together in Hotbar Manager.")
+  note("Override these defaults in UI Managers or the frame menus for the Network Bar and minimap.")
+  if not values.fade then return end
+  range("fadeOpacity", "Idle opacity", 100, "%d %%", "At 0% a transparent window can still respond to hover.")
+  range("fadeDelay", "Stay visible", 30000, "%d ms", "How long to stay visible after the last trigger.")
+  range("fadeDuration", "Fade duration", 3000, "%d ms", "Time to fade in or out. Set to zero for an instant change.")
+  toggle("fadeHover", "Show on hover", "Keep the element visible while the pointer is over it.")
+  toggle("fadeChange", "Show on change", "Reveal the element when its contents change. Chat Window Manager can exclude background tabs. Timers and counters are ignored.")
+  toggle("fadeCombat", "In combat", "Stay visible during server combat or while melee auto attack or ranged autofire is on.")
+  toggle("fadeTarget", "Have a target", "Stay visible while you have a target.")
+  toggle("fadePet", "Have a pet", "Stay visible while you have a pet.")
+end
+
 local function displayTab()
   section("Window", function()
     combo("window_mode", "Display Mode", { "Windowed", "Borderless Fullscreen", "Fullscreen" },
@@ -705,6 +709,7 @@ local function displayTab()
     check("iso_marker", "Click Marker", "A ring on the ground where a click is taking you.")
     check("iso_hover", "Highlight Under Cursor", "A ring under the character, door or item the mouse is over.")
   end)
+  section("Idle fading", idleFadeOptions)
   section("Interface", function()
     row("Settings Profiles", "Save, copy or share settings. Review a code before importing it.", function()
       if ui.Button("Open Settings Profiles", -1, 0) then API.chat.Submit(1, "/settingsprofiles") end
@@ -808,6 +813,29 @@ local function displayTab()
       "Hailstone: hot buttons of the Actions window's skills show their timers, Melee Attack lights while auto attack is on, Sit while sitting.")
     check("offer_layout_copy", "Offer Layouts to New Characters",
       "Hailstone: a character's first time in the world opens Copy Layout, to start from another character's windows, hot buttons and settings.")
+    check("context_menus", "Allow Context Menus", "Right-clicking a window opens its menu.")
+    check("player_menu", "Player Right-Click Menu",
+      "Hailstone: right-clicking another player opens a menu (Send Tell, Invite to Group, Invite to Raid, Trade, Inspect) instead of inspecting them. Needs context menus allowed.")
+    check("right_click_consider", "Right-Click to Consider",
+      "Right-click an NPC to consider it, as the original client always does. Hailstone: turn it off to make the right click do nothing. NPCs with their own right-click interaction, such as merchants, keep that action.")
+    check("right_click_corpse_consider", "Right-Click Corpse Consider",
+      "Right-click a corpse you cannot loot, such as one out of range, to consider it and see its decay timer, as the original client always does. Hailstone: turn it off to make that right click do nothing.")
+    -- menus.lua's menus.scale (this pack's look: the size its context menus draw at; Ctrl+wheel over a menu too)
+    row("Menu Size", "The size of right-click menus and their text. Ctrl+mouse wheel over a menu changes it too.", function()
+      local v = math.floor((tonumber(ui.GetSetting("menus.scale")) or 1.25) * 100 + 0.5)
+      local nv, changed = ui.SliderInt("##menus.scale", v, 75, 200, v .. " %")
+      if changed then ui.SetSetting("menus.scale", string.format("%.2f", nv / 100)) end
+    end)
+    -- inventory.lua's inventory.slot_size (default 36 px; 32..64 px)
+    row("Inventory Slot Size", "The default size of worn and carried slots in the Inventory window (32 to 64 px). Resizing the window still scales the paper doll slots up to 64 px.", function()
+      local v = math.floor((tonumber(ui.GetSetting("inventory.slot_size")) or 36) + 0.5)
+      if v < 32 then v = 32 elseif v > 64 then v = 64 end
+      local nv, changed = ui.SliderInt("##inventory.slot_size", v, 32, 64, v .. " px")
+      if changed then ui.SetSetting("inventory.slot_size", tostring(nv)) end
+    end)
+    check("pet_window_popup", "Pet Window Auto-Popup", "The pet window opens when you get a pet.")
+    check("target_click_help", "Target Click Shows Help",
+      "Show help text when you left click on a target object or player.")
   end)
   section("Offscreen Group Indicators", indicatorOptions)
   -- Hailstone's accessibility options (game/accessibility.h; docs/dev-ui.md "Accessibility"), the player's own
@@ -1195,19 +1223,43 @@ local function graphicsTab()
     if aaNeedsRestart(API.settings.Option("msaa")) then
       applyNote("anti-aliasing")
     end
-    -- 0 Off, 1 FSR 1, 2 Temporal, 3 FSR 3.1, then 4 on the renderer's own (MetalFX) and the upscaler add-ons
-    -- installed (render/temporal.h upscaler_choice); every one from 2 on is temporal.
+    -- 0 Off, -1 Fast (Vulkan only), 1 FSR 1, 2 Temporal, 3 FSR 3.1, then 4 on the renderer's own (MetalFX) and the
+    -- upscaler add-ons installed (render/temporal.h upscaler_choice); every one from 2 on is temporal.
     if (upscalerAtStart or 0) >= 2 then
       note("The temporal upscalers smooth edges themselves: MSAA and SMAA are off while one is on.")
     end
+    local fastUpscale = API.settings.Option("fast_upscale") == 1
     local upscalers = { "Off", "AMD FSR 1", "Temporal (TAA)", "AMD FSR 3.1" }
-    for _, name in ipairs(API.settings.OptionChoices("upscaler_providers") or {}) do upscalers[#upscalers + 1] = name end
-    combo("upscaler", "Upscaler", upscalers,
-      "Off draws the 3D world at full size with no upscaling and no Frame Generation. FSR 1 sharpens each frame on its own, below a render scale of 100. Temporal and FSR 3.1 build a smooth picture over several frames at every render scale and replace MSAA; FSR 3.1 is AMD's, Temporal is Hailstone's own. The Metal renderer on a Mac adds Apple's MetalFX. Upscalers installed as add-ons follow them, and work as FSR 3.1 does; one the graphics card cannot run falls back to FSR 3.1. Takes effect with Apply or the next time the game starts.")
+    local upscalerValues = { 0, 1, 2, 3 }
+    if fastUpscale then
+      table.insert(upscalers, 2, "Fast")
+      table.insert(upscalerValues, 2, -1)
+    end
+    local providerValue = 4 -- render/temporal.h kFirstProviderChoice
+    for _, name in ipairs(API.settings.OptionChoices("upscaler_providers") or {}) do
+      upscalers[#upscalers + 1] = name
+      upscalerValues[#upscalerValues + 1] = providerValue
+      providerValue = providerValue + 1
+    end
+    -- One paragraph for each choice, in the list's order.
+    local upscalerHelp = "Off: Draws the 3D world at full size with no upscaling and no Frame Generation."
+      .. (fastUpscale and "\n\nFast: Fastest but least pretty upscale. For very low end computers." or "")
+      .. "\n\nAMD FSR 1: Sharpens each frame on its own, below a render scale of 100."
+      .. "\n\nTemporal (TAA): Hailstone's own. Builds a smooth picture over several frames at every render scale and replaces MSAA."
+      .. "\n\nAMD FSR 3.1: AMD's. Also builds a smooth picture over several frames at every render scale and replaces MSAA."
+      .. "\n\nMetalFX: Apple's, with the Metal renderer on a Mac."
+      .. "\n\nAdd-ons: Upscalers installed as add-ons work as FSR 3.1 does. One the graphics card cannot run falls back to FSR 3.1."
+      .. (fastUpscale and "\n\nOff, Fast and AMD FSR 1 switch at once. The others take effect with Apply or the next time the game starts."
+        or "\n\nTakes effect with Apply or the next time the game starts.")
+    combo("upscaler", "Upscaler", upscalers, upscalerHelp, upscalerValues)
     local upscaler = API.settings.Option("upscaler")
     local active = API.settings.Option("active_upscaler")
-    if active and active ~= upscaler then note("Currently running " .. (upscalers[active + 1] or "an add-on")) end
-    -- Off and FSR 1 draw the same way, so a change between them needs no restart.
+    if active and active ~= upscaler then
+      local activeName = "an add-on"
+      for i, v in ipairs(upscalerValues) do if v == active then activeName = upscalers[i] end end
+      note("Currently running " .. activeName)
+    end
+    -- Off, Fast and FSR 1 draw the same way (all Fsr1), so a change between them needs no restart.
     if upscaler ~= nil and upscalerAtStart ~= nil and upscaler ~= upscalerAtStart
         and (upscaler >= 2 or upscalerAtStart >= 2) then
       applyNote("the upscaler")
@@ -1878,6 +1930,15 @@ local function controlsTab()
     check("mouse_turn_zoom", "Turn Zoom Camera", "Toggle this to enable or disable zoom camera turning.")
     check("mouse_right_handed", "Right-handed Mouse", "Off: the mouse's left and right buttons are swapped.")
     slider("mouse_sensitivity", "Mouse Sensitivity", 0, 20, nil, "How far the view turns for a mouse movement.")
+    if API.spells and API.spells.ClickCasting then
+      row("Click Casting", "Bind a memorized spell to a mouse button and modifiers over group and raid members.",
+        function()
+          if ui.Button("Click Casting...", FILL_WIDTH, AUTO_SIZE) then
+            API.windows.Show("ClickCastingWindow", true)
+            openedManager = true
+          end
+        end)
+    end
   end)
   keyBindings()
 end
@@ -2192,13 +2253,13 @@ end
 -- ---------------------------------------------------------------- window
 local WINDOW_SECTIONS = { Window = true, ["Frame Rates"] = true }
 local RENDER_SECTIONS = { Particles = true, Picture = true, ["Character Models and Lighting (restart)"] = true }
-local HUD_SECTIONS = { Interface = true, ["Offscreen Group Indicators"] = true, ["Target Ring"] = true, Windows = true }
+local HUD_SECTIONS = { Interface = true, ["Idle fading"] = true, ["Offscreen Group Indicators"] = true,
+  ["Target Ring"] = true, Windows = true }
 local CHARACTER_SECTIONS = { Character = true, Combat = true, Items = true, Purchases = true,
   ["Mercenaries and Offline Mode"] = true, ["Movement and Clicking"] = true }
 local SOCIAL_SECTIONS = { Social = true, Mail = true }
 local CAMERA_SECTIONS = { View = true, ["Isometric Camera"] = true }
 local ACCESS_SECTIONS = { Accessibility = true }
-local GENERAL_INTERFACE = { Interface = true }
 
 local function graphicsPage()
   rememberGraphicsStart()
@@ -2254,7 +2315,6 @@ local function interfacePage()
   drawLink(overlayLink)
   drawLink(mapLink)
   drawSections(displayTab, HUD_SECTIONS)
-  drawSections(generalTab, GENERAL_INTERFACE)
   if search ~= "" or ui.CollapsingHeader("Nameplate, spell and map conveniences") then qolTab() end
 end
 

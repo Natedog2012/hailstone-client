@@ -496,11 +496,11 @@ for the first part) draws for that, in eight parts (`render/scene_options.h` `ti
 | Part | What it does |
 | --- | --- |
 | `early_resolve` | With MSAA, the scene's last split (`begin_translucent`) resolves the samples and goes on with one: water, glass, particles and the haze draw into the resolved picture. The samples are then never stored, 400 MB each way at 4K with 4x. What is drawn after the split has unsmoothed edges of its own; what it is drawn over is smooth. The grass is drawn before the split, so its blades stay smooth, and so the water's copies of the scene hold it. Metal alone (`single_sample` in `render/metal/pipelines.mm` makes a multisampled pipeline's one-sample twin). |
-| `solid_shaders` | Characters' and objects' parts without an alpha test use builds of their shaders without discard and sample mask (`actor_solid.frag`, `object_solid.frag`), and none at all into the shadow maps. They are drawn first, then the parts with an alpha test. The motion builds also write the previous position and reactive mask. Objects under the isometric camera's cut keep the regular shader. |
+| `solid_shaders` | Characters' parts without an alpha test use builds of their shaders without discard and sample mask (`actor_solid.frag`), and none at all into the shadow maps, on every GPU in the scene's renderer (`solid_shaders` switches it for objects on a tile GPU and, with scene motion, for the zone's solid pipeline). They are drawn first, then the parts with an alpha test. The motion builds also write the previous position and reactive mask. Objects under the isometric camera's cut keep the regular shader. In the Vulkan and Metal scene renderer a character skips a lamp out of reach before the carried lamp's evenness (`actor.frag` `kLampFirst`, specialization constant 7); previews, OpenGL and Direct3D 12 leave it off. |
 | `cutout_prepass` | With MSAA, the depth pre-pass is left to the zone's cut-outs (`zone_cutout_prepass`): their depth, the solid ground, then their colour. The depth comes first because a discard has the GPU shade the ground waiting under it, hidden or not. With one sample the whole pre-pass stays. |
 | `layered_cubes` | The faces of the lamps' shadow cubes drawn in a frame are one rendering with a layer a face (`VkContext::begin_point_shadow_layers`, `*_point_shadow_layer.vert`), not one each. The live cubes' copies of their caches all come before it. |
 | `merged_passes` | Fewer renderings, for each one stores and loads the whole screen (a split of the scene at 4K costs 200 to 260 MB with one sample). The zone's edge fog is laid over the scene inside the final pass (`post_fused.frag`), not in one of its own. The bloom's six small steps are compute (`render/bloom_compute.h`), without renderings. The target ring is painted by the ground's own shaders, and the scene's last split is left out where nobody reads what it copies (both below). |
-| `plain_surfaces` | The zone's plain opaque surfaces (`zone_plain_surface`: the classic effect with no water, lava, EQG or texture pack maps, height map or classic relief, and no weather) use builds of `tile_zone.frag` and `tile_zone_light.frag` without the code for the rest (`kPlainSurface`, a specialization constant). Most of a zone is plain; the full build holds registers for everything it could be asked for. On a Radeon RX 9070 XT at 4K the zone's colour pass takes half the time. The motion builds use the same specialization for eligible surfaces. |
+| `plain_surfaces` | The zone's plain opaque surfaces (`zone_plain_surface`: the classic effect with no water, lava, EQG or texture pack maps, height map or classic relief, and no weather) use builds without the code for the rest (`kPlainSurface`, a specialization constant): `tile_zone.frag` and `tile_zone_light.frag` on a tile GPU (on a Radeon RX 9070 XT at 4K the zone's colour pass takes half the time), and on a desktop GPU without scene motion `plain_zone.frag`, `steady_plain_zone.frag` and `plain_zone_light.frag` (`HAILSTONE_ZONE_PLAIN`, `render/zone_plain_build.h`, without the tile builds' ground rings) for opaque draws and the light pass where `zone_plain_wanted` holds, and `classic_zone.frag` (`HAILSTONE_ZONE_CLASSIC`, `zone_classic_wanted`) for Classic's opaque pipeline. Most of a zone is plain; the full build holds registers for everything it could be asked for. The motion builds use the same specialization for eligible surfaces. |
 | `near_cutouts` | The depth pre-pass draws the zone's cut-outs (leaves, fences) nearest first, in four bands of distance (`zone_band_runs`): a leaf behind one that is drawn already fails the depth test before its texture is read. A desktop GPU tests such a pixel after its shader, as the shader decides its depth, so neither its times nor its pixel counts change; the gain on Apple's is not measured yet. |
 | `clouds` | The volumetric clouds behind the world are marched a quarter as often, by the last frame's depth, with MSAA too; and their image has no more texels than a 4K screen's ("Volumetric clouds: cost and compositing"). |
 
@@ -538,7 +538,8 @@ The scene is split where a later draw reads its depth or colour, which `merged_p
   lighting it stays the decal, with its split. With temporal upscaling the integrated ring contributes its own
   opacity to the reactive mask and leaves the ground's motion intact.
 - Water, flames, particles and spells' bolts read the copies of `begin_translucent`. With none of them in view
-  (`FrameInfo::snapshot_unread`) the scene goes on without that split; MSAA then stays on for what is see-through too.
+  (`FrameInfo::snapshot_unread`) a one-sample frame without tile memory skips the split, and with `merged_passes`
+  the split is skipped on a tile GPU too and MSAA then stays on for what is see-through too.
 
 `/debug_tile_memory` switches the parts off and on in play, and `/debug_perf_gather` measures the frame without each
 (docs/dev-ui.md); the zone viewer's `--tile-off "<part> ..."` leaves them out of a run. `tests/renderer_module_test.cpp` draws a room without them and with each and compares the pictures;
@@ -622,7 +623,7 @@ The pre-pass supplies this frame's depth, including cutouts. The two reductions 
 8 by 8 and 64 by 64 pixel tiles. A clear pixel prevents that tile from hiding geometry. Each chunk tests the view
 planes, its placement's distance band including the fade, and the tiles under its projected bounds. Near-plane
 intersections and very large rectangles skip occlusion. With indirect draw counts, the renderer splits each material into
-consecutive runs of at most 1,024 chunks or the device's indirect draw limit, whichever is smaller. One workgroup
+consecutive runs of at most 256 chunks or the device's indirect draw limit, whichever is smaller. One workgroup
 packs each run in order. Submitting the runs in that order preserves depth ties. Without indirect counts or with
 more than 65,535 runs, rejected draws have zero instances and calls split at the device's limit. The CPU skips materials that drew nothing in the prepass.
 
@@ -878,9 +879,11 @@ though it retains the GPU buffers for the next trial. Memory figures are differe
 ### Profiling long material runs
 
 In Greater Faydark one material had 21,645 chunks. A single 64-lane workgroup needed 339 iterations.
-The 1,024-chunk limit brings the longest loop down to 16 iterations and raises the workgroup count from
-169 to 225. With `--gpu-timing --frames 750`, visibility selection fell from 0.240 to 0.033 ms. Depth
-reduction stayed at 0.022 ms. Limits of 128, 256 and 512 added draw calls without improving frame time.
+Each material is now split at 256 chunks, four 64-lane passes. An earlier measurement with a
+1,024-chunk limit brought the longest loop down to 16 iterations and raised the workgroup count from
+169 to 225. With `--gpu-timing --frames 750`, visibility selection fell from 0.240 to 0.033 ms then.
+Depth reduction stayed at 0.022 ms. That measurement found smaller limits (128, 256 and 512) added
+draw calls without improving frame time.
 
 Repeating the viewer benchmark above with three runs per path gave 2.963 ms for CPU and 2.892 ms for
 the split GPU path. The 2.4% gain falls below the adaptive threshold. With enhanced lighting on, CPU
@@ -1114,6 +1117,11 @@ Below 100 % `begin_overlay` runs AMD FidelityFX FSR 1 (`third_party/fsr1`, MIT; 
 
 The UI is drawn after, at window size. Textures keep their LOD bias (none yet). With `display.upscaler = taa` the
 temporal upscaler replaces FSR 1 (Temporal upscaling, below).
+
+With `display.upscaler = fast` (Vulkan only, below 100 %) FSR 1's EASU is left out: `shaders/fsr_rcas.frag` sharpens
+the post pass's picture at the scene's size when `display.sharpness` is above 0, and `shaders/upscale_bilinear.frag`
+brings it (or the post pass's picture when sharpness is 0) bilinearly to the swapchain, with the dither and the encode.
+It switches with Off and FSR 1 at once; at 100 % it draws as FSR 1 does.
 
 #### SMAA
 
@@ -1429,7 +1437,7 @@ The frame hands some loops to a worker pool (`core/worker_pool.h`): one fewer th
 inside a worker it runs inline. `core::parallel_for_nested` also splits from inside a worker (the particle loops use
 it).
 
-The client's own threads have names (`platform/thread_name.h`: `worker 1`, `flora growth`, `network`, `file writer`), which
+The client's own threads have names (`platform/thread_name.h`: `worker 1`, `flora growth`, `flora helper`, `network`, `file writer`), which
 a debugger, `top -H` and `perf` show. The main thread keeps the process's.
 
 #### Worker threads: characters and particles
@@ -1895,7 +1903,10 @@ In the modern lighting the scene is split for the water:
 1. The zone's opaque draws (`render::ZonePhase::Opaque`, water held back), placed objects and characters' opaque and
    alpha-tested parts (`render::ActorPhase::Opaque`).
 2. `begin_translucent` snapshots the resolved colour and depth (sample 0) into images `shadow_set()` binds as 1 and 2:
-   copies at one sample; with MSAA the colour is a copy and the depth is the resolved image itself, with no second copy.
+   copies at one sample, except that at one sample without tile memory the depth is read in place where nothing drawn
+   after the split writes depth (no grass), or the split is skipped where nothing reads the copies
+   (`render/depth_snapshot.h`); with MSAA the colour is a copy and the depth is the resolved image itself, with no
+   second copy.
    With MSAA and modern lighting the colour is resolved at the split only when water in view reads that copy;
    otherwise it is resolved once, at the scene's end, so places without water in view cost less GPU time. In the
    Bazaar at hour 23, 3840 x 2053 with SMAA off, total GPU time fell from 3.675 to 3.404 ms a frame at 4x MSAA (split
@@ -2060,6 +2071,12 @@ Options window.
   steady as without the pass; turning, 0.01 to 0.1 % of the pixels flicker by more than 2/255 against the 1 x 1
   picture, at most 0.002 % by more than 8/255. FSR 3.1's own pass takes 0.02 to 0.06 ms longer with `2x2`, for a
   reason not known.
+
+On a desktop GPU without scene motion the zone also builds plain-surface builds of its opaque colour and light
+pipelines (`HAILSTONE_ZONE_PLAIN`, `render/zone_plain_build.h`): `plain_zone.frag`, `steady_plain_zone.frag` with the
+calm distance, and `plain_zone_light.frag`. Classic lighting has `classic_zone.frag` (`HAILSTONE_ZONE_CLASSIC`) for its
+plain opaque pipeline. They are made only where the `.spv` exists; a missing module leaves that pipeline on its base
+build.
 
 #### Character lamp light
 
@@ -2892,8 +2909,16 @@ Changing Horizon hills or lighting regrows just the tiles touching the land on t
 
 The zone keeps the ground triangles that may grow plants, binned by 128-unit tile (`assets::ZoneFloraGrower`). The
 renderer grows tiles as they come within reach, nearest first, on a background thread (`render::FloraGrowth`), and
-lets go of those well past it. A tile keeps its old plants while it grows again; one whose growing fails is logged
-once and not retried until the cover there changes or it leaves reach.
+lets go of those well past it. Behind the loading screen (while the zone settles) extra `flora helper` threads (half
+the hardware threads less one, at most three; none on a PC with three or fewer) take tiles from the same queue. A
+helper thread that cannot start is logged once and not tried again; the tiles grow on the threads that did start. During
+play one low-priority `flora helper` takes tiles too while a large backlog catches up (24 tiles waiting or stale start
+it, it stays until fewer than 9 remain), on a PC with eight or more hardware threads; otherwise only the growth
+thread grows tiles. A tile keeps its old plants while it grows again; one whose growing fails is logged once and not
+retried until the cover there changes or it leaves reach. Behind the loading screen the settle waits for the tiles
+nearest the player (`kFloraCloseReach`, 256 units) as described under "Loading screen: settling behind it". Once the
+first select runs, the log says `flora: nearby grass ready after S s (N close tiles)` and
+`flora: all N tiles in reach grown after S s`, each once.
 
 Plants are seeded per piece, so a tile grows the same plants every time and memory scales with the reach, not the
 zone. Tiles grow in every direction so turning the camera can reveal them immediately. Before submitting a lawn
@@ -2930,7 +2955,7 @@ somewhere in the middle three fifths of its square (`kNightSwarmStray`), so swar
 hangs over the plant nearest that spot, within 8 units. So a swarm is always over grass, never over a path's frayed edge
 (`kNightSwarmCover`), and is in the same place at every visit. The shipped rules give a zone one kind or the other: wisps
 alone in the swamps, Kithicor, Nektulos, Luclin and the Plane of Growth, fireflies elsewhere. The swarms are placed as a tile grows,
-on the growth thread. A zone with flora of its own (an EQG zone) takes the two lines of its rules file, or
+on the tile's growing thread. A zone with flora of its own (an EQG zone) takes the two lines of its rules file, or
 `default.txt`'s, and nothing else from it; its tiles are placed as they first come near.
 
 **When** (`render::night_life_strength`). From a little after sunset to a little before sunrise, not in rain or a storm,
@@ -3361,11 +3386,16 @@ these hold, or at most 15 s, so a model that never comes cannot keep the player 
 
 - at least 3 frames drawn with the UI pack's frame;
 - no spawn in view waiting for its appearance (100 ms of them a frame meanwhile);
-- no shadow cube built that frame.
+- no shadow cube built that frame;
+- and, once the three above first hold, no grass tile within `kFloraCloseReach` of the player without a grown result
+  (a stale one counts as grown: it is drawn), for at most 1 s (`ZoneSettle::kGrassWait`). Later spawns, objects or
+  shadows arriving do not hold it up again after that point; the overall 15 s timeout still applies.
 
 Meanwhile input reaches neither world nor windows; the zone-in clocks (input script, test drivers) start when it ends.
 The bar runs over the network steps to the zone loaded (half), then over the
-settle. Each zone-in logs `zone-in: loading screen up N ms (...)`.
+settle. Each zone-in logs `zone-in: loading screen up N ms (...)`, ending with `; grass off`, `; no grass here`,
+`; grass nearby ready`, or `; waited M ms for the grass nearby` (with `, N tiles still to grow` when the wait ended
+with tiles left: the 1 s limit or the 15 s timeout).
 
 #### Loading screen: plugin consent question
 
@@ -3380,8 +3410,9 @@ the loading screen.
 #### Loading screen: measured
 
 Settling adds well under a second to a zone-in (dev server, zone connect to first frame: poknowledge 2.2 to about
-3.2 s, qeynos2 1.6 to 2.0 s, commonlands 4.6 to 4.9 s), and the first frame shown then matches those a few seconds
-later: no undressed spawns, missing objects or empty HUD.
+3.2 s, qeynos2 1.6 to 2.0 s, commonlands 4.6 to 4.9 s), plus at most the 1 s wait for the nearby grass, and the first
+frame shown then matches those a few seconds later: no undressed spawns, missing objects or empty HUD, and, unless
+the 1 s limit ended the wait, the grass nearby.
 
 #### Loading screen: zone build log
 
@@ -5922,9 +5953,9 @@ Seen in the zone viewer, not in a live session. Open: leaves thin out in the sma
 ## Camera obstruction fading
 
 In Modern, open Options > Graphics & Display > Camera Obstruction Fading. In Gamepad, open Options > Camera.
-These are Hailstone presentation settings. In third person the view fades the player's own body when the
-camera gets too close, and separate pieces of equipment when they get between the camera
-and the player's head or upper body. A sword, shield or separately attached helmet can fade on its own.
+In third person, your character and gear fade together by default when the camera gets too close.
+Turn on **Your Equipment** to let a sword, shield or separately attached helmet fade on its own
+when it gets between the camera and your head or upper body.
 Armour built into the character mesh stays with the body. First person already hides the view actor.
 It checks a short distance ahead for opted-in allies and companions. Isometric, character previews and
 remote views keep their own visibility rules.
@@ -5932,7 +5963,7 @@ remote views keep their own visibility rules.
 | Setting in hailstone.ini | Default | What it changes |
 |---|---|---|
 | `camera.fade_enabled` | on | Enable camera obstruction fading |
-| `camera.fade_equipment` | on | Separate primary, secondary and head attachments, including their effects |
+| `camera.fade_equipment` | off | Separate primary, secondary and head attachments, including their effects |
 | `camera.fade_self` | on | Your body and what it wears when the camera is close |
 | `camera.fade_allies` | off | Players on your group or raid roster |
 | `camera.fade_pets` | off | Your pets, group or raid members' pets and identified allied mercenaries |
@@ -6083,12 +6114,21 @@ original's name sprites sort by depth alone).
 - A covered name fades to `game::kPlateCoveredAlpha` (0.1), by the largest share of its box one nearer box covers:
   nothing under `game::kPlateFadeFrom` (10 %), all of it from `game::kPlateFadeTo` (20 %), smoothstep between
   (`game/nameplate_overlap.h`). The alpha follows its goal smoothly (tau 0.3 s).
-- The target is never faded.
+- Overlap never dims the target.
 - Spread-out names use a grid to find overlaps. When a tight crowd would need more than twelve grid entries
   per name on average, the client checks covers in reverse draw order instead. It stops at the first equal or
   greater depth, or as soon as a cover reaches the full fade. The target counts as nearer at any depth.
 - Option `plate_overlap_fade` (**Fade Overlapping Names**, `display.plate_overlap_fade`, default on).
-  Off, every name is drawn at full alpha, still nearer over farther.
+  Off, overlapping names retain their own opacity, still nearer over farther.
+
+Standard names and custom nameplates, including Classic, can [fade while idle](dev-ui.md#transparency-and-fading).
+In Nameplate Manager choose **Standard Names → Idle fading** or **Design → Shared defaults → Visibility**,
+then **Apply draft**. Each spawn has its own timer. Turning the camera away and back
+doesn't restart it. The client retains off-screen timers for up to a minute, trimming them earlier in a crowded
+zone. A new spawn that reuses an ID gets a fresh timer. Hover uses the current pointer and the plate's
+rectangle after overlap separation, even at zero opacity.
+Idle fading multiplies the plate's existing opacity after overlap handling. It includes the target highlight,
+guild or owner line and any attached overlay. An add-on that replaces the entire plate controls its own opacity.
 
 The target's highlight (dark plate, edge in its colour, bobbing marker) is set by **Highlight Target Name**
 (`display.target_plate_highlight`, default on). If the depth pipeline cannot be made
@@ -6189,9 +6229,9 @@ labels.
 | `display.smaa` | off, low, medium, high, ultra | high; off where only `display.msaa` is saved | SMAA on the finished picture, with the modern lighting on Vulkan also a history of the far ground and buildings ("SMAA"); one sample and no temporal upscaler only |
 | `display.msaa` | 1, 2, 4 | 1 | samples per pixel, at most 4 (`render::kMaxMsaa`; 8 and up drawn at 4), cut to what the GPU supports; off under `display.upscaler = taa`; start-up |
 | `display.render_scale` | 33 .. 100 | 100 | % of the 3D view's size the scene is drawn at (note 1) |
-| `display.upscaler` | off, fsr1, taa, fsr3, metalfx or an add-on's name | off | note 2; start-up |
+| `display.upscaler` | off, fsr1, fast, taa, fsr3, metalfx or an add-on's name | off | note 2; start-up (off, fsr1 and fast switch at once) |
 | `display.frame_gen` | true, false | false | a frame made between each two real ones (Frame generation); only with a temporal `display.upscaler`; forces vertical sync, holds the game to half the refresh; applied at once |
-| `display.sharpness` | 0 .. 1 | 0.5 | RCAS sharpening: FSR 1's below a render scale of 100, after the temporal upscaler or FSR 3.1 at every scale; 0 none |
+| `display.sharpness` | 0 .. 1 | 0.5 | RCAS sharpening: FSR 1's and Fast's below a render scale of 100, after the temporal upscaler or FSR 3.1 at every scale; 0 none |
 | `display.tonemap` | auto, none, agx, aces, soft | auto | auto: AgX (a little extra saturation) for modern, soft for smooth classic (Smooth classic lighting), none for classic |
 | `display.exposure` | EV | 0 | scene scaled by 2^EV before the tonemap |
 | `display.shadows` | 0, 256 .. 8192 | 2048 | texels per side of each shadow cascade; 0 off; modern only |
@@ -6303,6 +6343,9 @@ labels.
      `display.render_scale` and `display.frame_gen` say (both kept for later). Applied at once; a temporal upscaler
      already running stays as anti-aliasing until the next start.
    - fsr1: FSR 1 below a render scale of 100.
+   - fast (Vulkan only): FSR 1 with a bilinear upscale in place of EASU below a render scale of 100, sharpened by RCAS
+     when `display.sharpness` is above 0; off, fsr1 and fast switch among each other at once, from or to a temporal
+     upscaler it waits for Apply or the next start. Other renderers draw it as fsr1.
    - taa: temporal anti-aliasing and upscaling at every render scale, MSAA off (Temporal upscaling).
    - fsr3: the same with AMD FSR 3.1's upscaler (AMD FSR 3.1); taa where the GPU lacks what it needs.
    - metalfx: the same with Apple's (MetalFX), with the Metal renderer; fsr3, then taa, elsewhere.

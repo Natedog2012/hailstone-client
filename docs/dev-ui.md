@@ -574,6 +574,8 @@ CONTRIBUTING.md link here. With the HUD cached, a window is kept between its inp
   `hs.UI.inventory.Item(slot, bagSlot, into)`; the host refreshes the item and its live recast on every read.
 - When a window reads native data every frame, prefer native scalars, revision checks or caller-owned records. A native
   function that builds a fresh Lua table or pushes a long string on each call still adds collector work.
+  Both Target HUDs pass the previous full name to [`AssistMismatch`](ui-api.md#assist-mismatch) so the host
+  can reuse the string. Keep the shortened label separate and refit it when the name, width, scale or font changes.
 
 **Steady-state frames.**
 
@@ -700,6 +702,12 @@ and choose **Apply draft**. The switches and sample badges disappear when the pr
 **Standard Names** contains the regular nameplate visibility, highlighting, font and sizing controls. These settings
 apply immediately and use the character's existing preferences. Gamepad presents its nameplate controls in Options → Interface.
 
+Under **Standard Names → Idle fading**, choose **Use global** to follow **Options → Interface → Idle fading**,
+**Custom** for nameplate settings or **Off** to disable idle fading. Choose **Apply draft** to save.
+This works with **Enable custom nameplates** unchecked. **Design → Shared defaults → Visibility** edits the same
+setting for standard names, Classic, Classic + Health, the other custom layouts and Personal Resources.
+Each name fades independently. To keep names visible while you have a target, enable **Have a target**.
+
 **Show full names** applies immediately across custom presets and layouts and is saved per character. It lifts the
 character limit and widens the plate to fit the name and its guild or owner line. **Use short names** still selects
 which NPC caption appears. The scene viewport still clips world drawing at its edges. Gamepad exposes the same
@@ -763,6 +771,14 @@ design changes while using a dashboard, switch **Pet layout** back to **Stock**.
 The custom Player, Target and Party windows keep their bar geometry while values and captions change. They lay the bars out again when their settings, width, visible resources or caption slots change.
 
 Every preset includes Target of Target HP when its data is available. Under **Target → Target of Target HP**, **Layout** controls the bar position and size, **Text slots** controls the percentage and name, and **Visibility** controls whether the bar appears.
+
+**Target → Frame → Visibility** has **Assist mismatch** (on by default) and **Assist Source**. The amber
+**Off assist** strip above Target names the main assist's target. **Auto (raid then group)** accepts any raid
+MA target and uses the group MA when none is available. **Any raid MA**, **Raid MA 1** through **Raid MA 3**
+and **Group MA** restrict the comparison. Switching presets keeps both choices, including with **Hailstone Default**.
+Hover a shortened name to see it in full when tooltips are enabled. Gamepad shows the name in its Target HUD
+using the automatic rule. Both packs reserve the row while the indicator is enabled so the health bar,
+effects and click targets stay in place. During play, clicks through an empty row reach the world.
 
 Under a bar's **Layout**, use **Top edge**, **Bottom edge**, **Left of health**, or **Right of health**. Readouts can sit left of the bar, follow its fill edge, or line up in the value column. Bars that share a row keep their readouts in their own slots. **Soft gradient**, **Diagonal stripes**, and **Pips** are available under **Appearance**.
 
@@ -834,6 +850,62 @@ Grid snapping (`lib/snap.lua`, `hud.snap`) is off by default. Find it in a frame
 A window's transparency is its own Opacity (right-click menu) times Options' Window Transparency (`[Main] GlobalAlpha`).
 
 With Fades ticked (`hud.fades.<window>`, off by default; the original's per-window Fades), it fades as CXWnd::OnProcessFrame does: to the Fade-to Transparency (`GlobalFadeToAlpha`) once the mouse has been away for the Fade Delay (`GlobalFadeDelay`), back while the mouse is over it, each over the Fade Duration (`GlobalFadeDuration`).
+
+In Modern, **Options → Interface** groups layout, menu size, inventory slot size and right-click behavior
+under one **Interface** heading. Turn on **Fade while idle** under **Idle fading** to set defaults for
+this character. The feature starts off. By default each element has its own timer.
+A new buff reveals its tray. Changing a hotbar page reveals only that bar.
+
+- **Hotbar Manager → Global settings → All hotbars** controls the numbered bars. Choose **Use UI global**
+  to follow Options, **Custom** for a separate set of defaults or **Off** to disable fading on bars that follow it.
+- Enable **Fade numbered bars together** there to share the timer across bars using those settings.
+  Hovering one bar or changing its page or assignments wakes all linked bars when that trigger is enabled.
+  They fade out together and keep their individual active opacity. Bars set to **Custom** or **Off** and
+  bars using the frame menu's **Fades** stay independent.
+- In **EQ → UI Managers**, each element starts on **Use global**. Numbered bars follow **All hotbars**.
+  Everything else follows Options, including the Spell Bar, Discipline Window and Actions.
+- The **Network Bar** and **minimap** also follow Options. Right-click the Network Bar or Alt+right-click
+  the minimap and open **Idle fading** for an override. **Window Fades** keeps the original hover-only
+  behavior from **Options → Interface → Windows**. **Use global** returns to the managed defaults.
+- Choose **Custom** to set an element's own fade or **Off** to restore its usual opacity immediately. Choose **Use global** again
+  to resume following the parent. Existing enabled manager fades open as **Custom**. A window that used
+  the frame menu's **Fades** keeps its hover behavior while inheriting. Untick **Fades** to follow the shared settings.
+
+In Options, **Idle opacity** shows a percentage (0% makes the element completely transparent).
+**Stay visible** and **Fade duration** show milliseconds. The defaults are 3000 ms before fading and
+500 ms for each transition. The limits are 30 seconds and 3 seconds respectively. Set the duration to 0 for an instant change.
+The frame keeps its mouse area at 0%, so you can still hover it. A bar hidden by a visibility rule stays hidden.
+
+Choose any combination of **Show on hover**, **Show on change**, **In combat**, **Have a target** and
+**Have a pet**. While any selected condition holds, the element stays visible. The countdown starts when the
+last condition ends or the element finishes fading in. Another change restarts the countdown.
+Holding a slider or scrollbar under the pointer counts as hovering. For fading, **In combat** means
+the server reports combat, melee auto attack is on, or ranged autofire (`/autofire`) is on. Combat-only
+visibility, hotbar paging and nameplate combat sizes still use the server flag alone.
+
+| Manager | Where to look | What triggers Show on change |
+| --- | --- | --- |
+| Buff & Song Bar | Design → Visibility → Idle fading, separately for each tray | An effect appears, disappears or is replaced in a visible slot. Timers, cure counters, remaining hits, sorting and blinking icons do not count. |
+| Hotbar | Visibility for each numbered bar | The effective page or a displayed assignment changes. Stack counts, cooldowns and their check marks do not count. |
+| Hotbar | Spell Bar → Customize → Fading, or Fading on Discipline Window and Actions | Memorized spells, discipline assignments or the active discipline, action buttons, tabs and social pages. |
+| Unit Frame | Design → Frame → Visibility for each built-in frame | Changes to units, displayed vitals, assist warnings, effects or casts. Attached casts fade with Player. A detached Cast has its own settings. |
+| Chat Window | Select a window in Filters | A new message or a tab switch reveals the window. **Ignore background tabs** restricts message triggers to the selected tab. Typing and selecting text keep the window visible. |
+| Nameplate | Standard Names → Idle fading or Design → Shared defaults → Visibility | Standard names respond to caption, guild or owner line, color and target changes. Custom plates and Personal Resources track health, resources, target, marks and casts. Movement and elapsed cast time do not count. |
+| Network Bar (F11) | Right-click → Idle fading | The connection enters or leaves **No reply**. Ordinary ping, packet loss, FPS, history and countdown updates do not count. |
+| Minimap | Alt+right-click → Idle fading | Moving, entering a zone, changing zoom or rotation mode, selecting a Find result or toggling Find marks. The countdown restarts with each step, so the minimap stays visible until you stop. Turning in place, other moving markers and the game clock do not count. |
+
+By default, messages in any tab reveal its chat window and restart **Stay visible**. To limit that to the
+selected tab, open **Chat Window Manager → Filters**, select the window name and check **Ignore background tabs**
+under **Idle fading**. The checkbox appears when **Show on change** is enabled in **Use global** or **Custom**.
+Background tabs still mark unread messages, and switching tabs still reveals the window.
+
+To let a window fade even while messages arrive in the selected tab, choose **Custom**, clear **Show on change**
+and leave **Show on hover** enabled. When you finish typing or release a text selection, the countdown resumes.
+
+For example, choose **Custom** and enable **Show on change** and **Show on hover** for the Buff Bar.
+Set **Stay visible** to 5000 ms and apply the draft. A newly gained buff brings the tray back for five
+seconds. If another buff wears off during that time, the five seconds start again. **Hide when empty**
+still hides the tray when the last effect is gone. Enable **In combat** to keep the tray visible throughout a fight.
 
 #### Close with Esc
 
@@ -933,7 +1005,7 @@ Each entry names the window and what is particular to it; the `hs.*` calls behin
 
 - **InventoryWindow**: the worn grid, numbers by EQType, carried slots, coins. The **Change Appearance** icon beside the character header opens the appearance editor. **Dye** opens the Armor Dye window. Testing: `test.inv.page=character|stats|bandolier|currency`.
   - An item or coin dropped between the worn slots goes to `IW_CharacterView`: CInventoryWnd::HandleLButtonUp's auto-equip (eqstr 5290 when it stays), or the coin back to the purse.
-  - The paper doll's art is Hailstone's own (`lib/dollart.lua`), not the stock window's animated class figure: a dark plate behind the whole worn grid and the character's class banner in the middle two columns of rows 2 to 5, with a glow, a turning halo and rising motes in the class colour. The pictures are packaged PNGs named by their content (`API.assets.InterfaceImageByHash`); a client without that read draws the plain slots. The art reads nothing that changes without its own redraw, which it asks for every 0.1 s (`ui.Clock`, `ui.RedrawIn`): a cached HUD keeps a window that draws only the art until then. Both worn and carried slots default to 36 px (`H = 552`), adjustable from 32 to 64 px via **Options > Interface > Inventory Slot Size** (`inventory.slot_size`); resizing the window scales the paper-doll slots up to 64 px. Tests: `tests/inventory_doll_art_test.cpp`.
+  - The paper doll's art is Hailstone's own (`lib/dollart.lua`), not the stock window's animated class figure: a dark plate behind the whole worn grid and the character's class banner in the middle two columns of rows 2 to 5, with a glow, a turning halo and rising motes in the class colour. The pictures are packaged PNGs named by their content (`API.assets.InterfaceImageByHash`); a client without that read draws the plain slots. The art reads nothing that changes without its own redraw, which it asks for every 0.1 s (`ui.Clock`, `ui.RedrawIn`): a cached HUD keeps a window that draws only the art until then. Both worn and carried slots default to 36 px (`H = 552`), adjustable from 32 to 64 px via **Options > Interface > Inventory Slot Size** (`inventory.slot_size`); resizing the window scales the paper-doll slots up to 64 px. Tests: `tests/inventory_doll_art_test.cpp`. A headless box's Inventory shown on the display has this art too: the box names each picture by its verified file, which the display loads.
   - Stats page: every attribute and resist as total, base, heroic and cap, item bonuses, and `hs.CharacterStats`'s regeneration, unbuffed pools and defense (`app/lua_ui_stats.cpp`).
   - Bandolier page (Hailstone's: the stock window has none), drawn from `lib/bandolier.lua` over the hidden BandolierWnd.
   - Alt. Currency page: "Show all" (`AltCurr_DisplayMissingButton`), card click selects that row of `AltCurr_PointList`, Claim and Reclaim are `AltCurr_CreateItemButton` and `AltCurr_ReclaimButton`.
@@ -980,6 +1052,25 @@ Slots act as classic's (`lib/items.lua`): the same button phases, and drags to h
 - Inventory and bag slots take the left click on release (CInvSlot::HandleLButtonUp).
 - Holding the left button half a second, or dragging off, puts a hotbutton for it on the cursor (`hs.ClickSlot(slot, bag, "leftheld")`, `hs.BagSlotClick(window, i, "leftheld")`; CInvSlotWnd::HandleLButtonHeld, `game::inventory_hot_button`).
 - That hotbutton is an item link (type 12) that follows the item, found by serial, else item id (`game::hot_button_item_slot`). A link found by its id takes that item's serial and the hotbuttons are saved (on the file thread), as CHotButtonWnd_UpdateButtonStates @0x5516c0 does (FindItemByGUID, then FindItemByID; on the id match the record takes the item's GUID and SaveHotButtonsToIni runs; with neither the button shows eqstr 0x1952). Hailstone looks at every bar's current page (`ActionsUi::rebind_item_links`), the original at the open bar windows' pages. With Alt (the original's keyboard flags & 0xc), or on an empty slot, it is the slot itself (type 5, top-level slots only).
+
+#### Click casting
+
+**EQ → Character → Click Casting**, `/clickcast` and **Options → Controls** all use the same
+`ClickCastingWindow` in both packs. The editor in `click_casting.lua` and
+its helper in `lib/click_casting.lua` reuse the [spell view](ui-api.md#click-casting). The view's owner
+changes when the character settings reload so an unfinished edit cannot transfer to the next character.
+The group and raid windows ask for a preview only on the hovered row. A consumed gesture suppresses the
+frame's regular action. The preview can change with distance or recovery and marks the hovered window
+volatile while click casting is active.
+
+The C++ binding model lives in `app/click_casting.cpp`. The editor, save and cast check the same
+primary and alternate keyboard assignments. The field registers every time it draws, including when
+the pointer is elsewhere. The key map waits for the paint that receives a middle or side button
+over the UI, including when ImGui queues a modifier and the pointer move for separate paints.
+Unclaimed buttons reach the key map on the next update. Each UI frame checks the modifiers of a
+held cast even when the pointer has left the member row.
+`GameConnection::click_cast_member` resolves the member and checks the spawn identity again at release
+and before sending. See [Click casting](mechanics.md#click-casting) for the player rules.
 
 #### Group roles
 
@@ -1276,7 +1367,8 @@ are marked **last seen**. The list refreshes only when inventory or bank data ch
 is up. No Lua window or inventory poll runs during ordinary play.
 
 Choose **Graphics & Display → Camera Obstruction Fading** in Modern or **Camera** in Gamepad to change which
-models fade when they block your view. Your equipment and your character up close can fade by default.
+models fade when they block your view. **Your Equipment** starts off. **Your Character** stays on by default
+and fades your character and gear together when the camera gets very close.
 Mounts stay solid. The switches for group and raid members and for friendly pets and mercenaries start off.
 In first person, only those two switches affect which models can fade. The isometric camera keeps its
 own controls. **Minimum Opacity** sets how visible a fully faded model remains (5–80%, initially 15%). Switching
