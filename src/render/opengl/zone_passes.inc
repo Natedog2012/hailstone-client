@@ -353,11 +353,11 @@ void Renderer::draw_zone_runs(const ZoneRange& range, ZoneProgram kind) {
             gl.Uniform1i(zone_programs[program].scene_pass, stage);
         }
         const bool write_colour = !(depth_only && kind == ZoneScene);
-        if (colour_enabled != write_colour) {
+        if (colour_enabled != static_cast<int>(write_colour)) {
             colour_enabled = write_colour;
             gl.ColorMask(write_colour, write_colour, write_colour, write_colour);
         }
-        if (matching_depth != equal) {
+        if (matching_depth != static_cast<int>(equal)) {
             matching_depth = equal;
             gl.DepthFunc(equal ? GL_EQUAL : GL_LEQUAL);
         }
