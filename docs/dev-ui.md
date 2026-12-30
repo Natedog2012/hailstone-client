@@ -856,7 +856,7 @@ key, right clicks, the target ring), **Items & Spells** and **Map & Navigation**
 what is loaded (`API.interfaces.Status`), and a note under **User Interface** when the chosen one did not load. The bodies are
 `interface.*` in `options.lua`. **Controls** has the key list, at a set height with its own scroll bar, then the
 panels **Mouse** (with **Mouse - Clicking**) and **Isometric Camera** (`controls.*`); on every page what is always in
-view comes before the panels. `cur.aliases` gives a section other words a search finds it by, such as its old name.
+view comes before the panels. **Audio** has Volume and Sound, then the panel **Individual Sounds**. `cur.aliases` gives a section other words a search finds it by, such as its old name.
 
 Turn on **Fade while idle** under **HUD & Windows → HUD & Windows - Idle Fading** to set defaults for
 this character. The feature starts off. By default each element has its own timer.

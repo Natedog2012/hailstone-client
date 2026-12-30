@@ -1488,27 +1488,17 @@ local function graphicsTab()
 end
 
 -- ---------------------------------------------------------------- Individual Sounds
--- A window of its own, opened from the Audio tab (Hailstone's own options, audio/individual_sounds.h): a volume for
--- each of a few sounds that tire players, on top of Sound Effects. Per row a box to type the percentage in, the
--- slider (steps of 5) in step with it, both 0..100 (lib/sound_volumes.lua), and a Test button that plays the sound
--- at that volume (hs.PlaySoundTest).
+-- A panel of the Audio page (Hailstone's own options, audio/individual_sounds.h): a volume for each of a few sounds
+-- that tire players, on top of Sound Effects. Per row a box to type the percentage in, the slider (steps of 5) in step
+-- with it, both 0..100 (lib/sound_volumes.lua), and a Test button that plays the sound at that volume
+-- (hs.PlaySoundTest).
 local V = dofile("lib/sound_volumes.lua")
 local SOUND_BOX_CHARS = 3 -- "100"
-local SOUND_BOX_W, SOUND_TEST_W, SOUND_NAME_W = 52, 56, 150 -- unscaled pixels
-local SOUND_WINDOW_W, SOUND_WINDOW_H = 520, 360
+local SOUND_BOX_W, SOUND_TEST_W = 52, 56 -- unscaled pixels
 local FILL_WIDTH = -1 -- ImGui: to the right edge
 local AUTO_SIZE = 0   -- ImGui: the size the content gives (a stretch column takes what is left)
-local SOUND_COLUMNS = 4 -- name, box, slider, Test
 local SOUND_TEST_TIP = "Plays this sound once at the volume set here."
-local soundsOpen = false
 local soundText = {} -- name -> what is being typed in its box (only while the box is active)
-
-local beepLists
-local function closeSounds()
-  soundsOpen = false
-  soundText = {}
-  if beepLists then beepLists.choices, beepLists.filter = nil, "" end -- read again when the window opens
-end
 
 -- The number box of one row. A number typed is applied at once, brought into 0..100 (lib/sound_volumes.lua parse),
 -- and the new value is returned so the slider beside it shows the same one this frame (999 -> 100). ImGui keeps
@@ -1524,7 +1514,7 @@ local function soundBox(name, v)
     soundText[name] = text
     local n = V.parse(text)
     if n then
-      API.settings.SetOption(name, n)
+      setOption(name, n)
       v = n
     end
   end
@@ -1533,34 +1523,33 @@ local function soundBox(name, v)
 end
 
 local function soundRow(entry)
-  local name, label, tooltip = entry[1], entry[2], entry[3]
+  local name, tooltip = entry[1], entry[3]
   local v = API.settings.Option(name)
   if v == nil then return end
-  ui.TableNextRow()
-  ui.TableNextColumn()
-  ui.Text(label)
-  tip(tooltip)
-  ui.TableNextColumn()
-  v = soundBox(name, v)
-  ui.TableNextColumn()
-  ui.SetNextItemWidth(FILL_WIDTH)
-  local nv, changed = ui.SliderInt("##slider" .. name, v, V.MIN, V.MAX, pct(v))
-  if changed then
-    soundText[name] = nil
-    API.settings.SetOption(name, V.snap(nv))
-  end
-  tip(tooltip)
-  ui.TableNextColumn()
-  if ui.Button("Test##" .. name, SOUND_TEST_W * U, AUTO_SIZE) then API.settings.PlaySoundTest(name) end
-  tip(SOUND_TEST_TIP)
+  row(entry[2], tooltip, function()
+    v = soundBox(name, v)
+    ui.SameLine(0, 6 * U)
+    ui.SetNextItemWidth(math.max(40 * U, ui.GetContentRegionAvail() - (SOUND_TEST_W + 6) * U))
+    local nv, changed = ui.SliderInt("##slider" .. name, v, V.MIN, V.MAX, pct(v))
+    if changed then
+      soundText[name] = nil
+      setOption(name, V.snap(nv))
+    end
+    tip(tooltip)
+    ui.SameLine(0, 6 * U)
+    if ui.Button("Test##" .. name, SOUND_TEST_W * U, AUTO_SIZE) then API.settings.PlaySoundTest(name) end
+    tip(SOUND_TEST_TIP)
+    ui.SameLine(0, 0)
+    ui.Dummy(0, 0) -- (the row's own tooltip is for its last item: not over Test's)
+  end, name)
 end
 
 -- The Beep sound (lib/sound_volumes.lua BEEP_SOUND), a row of its own under the Beep volume: the tone and the short
 -- list, then a search over every other sound file of the game folder (thousands: only the first matches are listed).
--- A saved one this game folder lacks shows as such until another is picked. The lists are read once while the
--- window is open.
+-- A saved one this game folder lacks shows as such until another is picked. The lists are read once while the row is
+-- there (soundsPanel).
 local BEEP_SEARCH_SHOWN = 100
-beepLists = { choices = nil, featured = 0, filter = "" }
+local beepLists = { choices = nil, featured = 0, filter = "" }
 local function beepChoices()
   if not beepLists.choices then
     beepLists.choices = API.settings.OptionChoices(V.BEEP_SOUND) or {}
@@ -1572,82 +1561,53 @@ end
 local function beepSoundRow()
   local v = API.settings.Option(V.BEEP_SOUND)
   if v == nil then return end
-  local choices, featured = beepChoices()
-  ui.TableNextRow()
-  ui.TableNextColumn()
-  ui.Text(V.BEEP_SOUND_LABEL)
-  tip(V.BEEP_SOUND_TIP)
-  ui.TableNextColumn()
-  ui.TableNextColumn()
-  ui.SetNextItemWidth(FILL_WIDTH)
-  if ui.BeginCombo("##beepsound", choices[v + 1] or "(not in this game folder)", ui.ComboFlags.HeightLarge) then
-    local function pick(i)
-      if ui.Selectable(choices[i] .. "##beep" .. i, i - 1 == v) then API.settings.SetOption(V.BEEP_SOUND, i - 1) end
-    end
-    for i = 1, math.min(featured, #choices) do pick(i) end
-    if #choices > featured then
-      ui.Separator()
-      ui.SetNextItemWidth(FILL_WIDTH)
-      beepLists.filter = ui.InputTextWithHint("##beepsearch", "Search all sounds", beepLists.filter, 64)
-      local needle, matched = beepLists.filter:lower(), 0
-      for i = featured + 1, #choices do
-        if needle == "" or choices[i]:lower():find(needle, 1, true) then
-          matched = matched + 1
-          if matched <= BEEP_SEARCH_SHOWN then pick(i) end
-        end
+  row(V.BEEP_SOUND_LABEL, V.BEEP_SOUND_TIP, function()
+    beepLists.shown = true
+    local choices, featured = beepChoices()
+    ui.SetNextItemWidth(FILL_WIDTH)
+    if ui.BeginCombo("##beepsound", choices[v + 1] or "(not in this game folder)", ui.ComboFlags.HeightLarge) then
+      local function pick(i)
+        if ui.Selectable(choices[i] .. "##beep" .. i, i - 1 == v) then setOption(V.BEEP_SOUND, i - 1) end
       end
-      if matched > BEEP_SEARCH_SHOWN then ui.TextDisabled((matched - BEEP_SEARCH_SHOWN) .. " more: type to narrow") end
+      for i = 1, math.min(featured, #choices) do pick(i) end
+      if #choices > featured then
+        ui.Separator()
+        ui.SetNextItemWidth(FILL_WIDTH)
+        beepLists.filter = ui.InputTextWithHint("##beepsearch", "Search all sounds", beepLists.filter, 64)
+        local needle, matched = beepLists.filter:lower(), 0
+        for i = featured + 1, #choices do
+          if needle == "" or choices[i]:lower():find(needle, 1, true) then
+            matched = matched + 1
+            if matched <= BEEP_SEARCH_SHOWN then pick(i) end
+          end
+        end
+        if matched > BEEP_SEARCH_SHOWN then ui.TextDisabled((matched - BEEP_SEARCH_SHOWN) .. " more: type to narrow") end
+      end
+      ui.EndCombo()
     end
-    ui.EndCombo()
-  end
-  tip(V.BEEP_SOUND_TIP)
-  ui.TableNextColumn()
+  end, V.BEEP_SOUND)
 end
 
-local function soundsBody()
-  ui.PushTextWrapPos(0)
-  ui.TextDisabled("Each volume is on top of Sound Effects. 100 % leaves a sound as it is, 0 % silences it.")
-  ui.PopTextWrapPos()
-  ui.Spacing()
-  if ui.BeginTable("##individualsounds", SOUND_COLUMNS, ui.TableFlags.SizingFixedFit) then
-    ui.TableSetupColumn("name", ui.TableColumnFlags.WidthFixed, SOUND_NAME_W * U)
-    ui.TableSetupColumn("box", ui.TableColumnFlags.WidthFixed, SOUND_BOX_W * U)
-    ui.TableSetupColumn("slider", ui.TableColumnFlags.WidthStretch, AUTO_SIZE)
-    ui.TableSetupColumn("test", ui.TableColumnFlags.WidthFixed, SOUND_TEST_W * U)
+local function soundsPanel()
+  if API.settings.Option("own_footsteps") == nil then return end
+  beepLists.shown = false
+  panel("Individual Sounds", function()
+    if search == "" then
+      note("Each volume is on top of Sound Effects. 100 % leaves a sound as it is, 0 % silences it.")
+    end
     for _, entry in ipairs(V.SOUNDS) do
       soundRow(entry)
       if entry[1] == "beep" then beepSoundRow() end
     end
-    ui.EndTable()
-  end
-  ui.Spacing()
-  if ui.Button("Reset all to 100 %", AUTO_SIZE, AUTO_SIZE) then
-    soundText = {}
-    V.reset(API.settings.Option, API.settings.SetOption)
-  end
-  tip("Sets every volume in this window back to 100 %.")
+    row("Reset Individual Sounds", "Puts every volume in this list back to 100 %. The Beep sound stays as you chose it.", function()
+      if ui.Button("Reset all to 100 %", AUTO_SIZE, AUTO_SIZE) then
+        soundText = {}
+        V.reset(API.settings.Option, setOption)
+      end
+    end)
+  end)
+  if not beepLists.shown then beepLists.choices, beepLists.filter = nil, "" end -- read again when it opens
 end
-
-ui.window("Individual Sounds", function()
-  if not soundsOpen or not API.session.InGame() then return end
-  U = ui.GetIO().uiScale or 1
-  ui.SetNextWindowSize(SOUND_WINDOW_W * U, SOUND_WINDOW_H * U, ui.Cond.FirstUseEver)
-  style.Push()
-  local w, b = C.window, C.frameBorder
-  ui.PushStyleColor(ui.Col.WindowBg, w[1], w[2], w[3], w[4])
-  local visible, open = ui.Begin("Individual Sounds##hailstone", true, ui.WindowFlags.NoCollapse)
-  ui.PushStyleColor(ui.Col.Border, b[1], b[2], b[3], b[4])
-  ui.PushStyleVar(ui.StyleVar.FrameBorderSize, 1)
-  local ok, err = true, nil
-  if visible then ok, err = pcall(soundsBody) end
-  ui.PopStyleVar()
-  ui.PopStyleColor()
-  ui.End()
-  ui.PopStyleColor()
-  style.Pop()
-  if not ok then error(err, 0) end
-  if not open then closeSounds() end
-end)
 
 -- ---------------------------------------------------------------- Audio
 local function audioTab()
@@ -1660,12 +1620,6 @@ local function audioTab()
     slider("effects", "Sound Effects", 0, 100, pct, "Spells, combat and the world's sounds.")
     slider("npc_hits", "NPC Hit Sounds", 0, 100, pct,
       "NPCs being hit, blocking and dodging, on top of Sound Effects (a Hailstone option).")
-    if API.settings.Option("own_footsteps") ~= nil then
-      row("Individual Sounds",
-        "Set volumes for footsteps, bags, money, thunder, equipping, creature sounds, AA gain, level-up and /beep. " ..
-        "Choose the sound /beep plays.",
-        function() if ui.Button("Individual Sounds...", FILL_WIDTH, AUTO_SIZE) then soundsOpen = true end end)
-    end
   end)
   section("Sound", function()
     check("environment", "Environment Sounds", "The zone's ambient sounds: wind, water, birds and the like.")
@@ -1673,6 +1627,7 @@ local function audioTab()
     check("reverb", "Reverb", "The room's echo on sounds.")
     slider("realism", "Reverb Amount", 0, 100, pct, "How much echo each sound gets (the original's Realism).")
   end)
+  soundsPanel()
 end
 
 -- ---------------------------------------------------------------- Controls

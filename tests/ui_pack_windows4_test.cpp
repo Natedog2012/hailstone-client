@@ -2025,6 +2025,68 @@ TEST_CASE("UI packs (modern): the Options window's Controls page has the key lis
     page.run("assert(headings['Mouse - Clicking'] and inside['Click Through Pets'] and #order == 0)");
 }
 
+// Audio: the volumes and the sound switches in view, then a volume for each of the individual sounds in a panel.
+TEST_CASE("UI packs (modern): the Options window's Audio page has the individual sounds in a panel") {
+    OptionsPage page("ui_pack_audio_panel_test", "Audio");
+    std::map<std::string, int, std::less<>> options{
+        {"mute", 0}, {"master", 80}, {"environment", 1}, {"own_footsteps", 40}, {"thunder", 55}, {"level_up", 100},
+        {"beep", 70}, {"beep_sound", 1}};
+    std::vector<std::string> played;
+    int lists_read = 0;
+    auto& host = page.session->host;
+    host.find_option = [&](std::string_view o) -> std::optional<int> {
+        const auto it = options.find(o);
+        return it == options.end() ? std::nullopt : std::optional<int>(it->second);
+    };
+    host.set_option = [&](std::string_view o, int value) {
+        if (const auto it = options.find(o); it != options.end()) it->second = value;
+    };
+    host.option_choices = [&](std::string_view o) {
+        if (o == "beep_sound") ++lists_read;
+        return o == "beep_sound" ? std::vector<std::string>{"Tone", "bell.wav", "horn.wav"} : std::vector<std::string>{};
+    };
+    host.play_sound_test = [&](std::string_view o) { played.emplace_back(o); return true; };
+    page.frame("");
+    page.run(R"lua(
+        assert(table.concat(order, "|") == "Individual Sounds", table.concat(order, "|"))
+        assert(headings["Volume"] and headings["Sound"])
+        assert(inside["Master Volume"] == "none" and not inside["Thunder"])
+    )lua");
+    CHECK(lists_read == 0); // thousands of sounds: not read while the panel is closed
+    page.frame("all = true");
+    page.run(R"lua(
+        for _, label in ipairs({ "Own footsteps", "Thunder", "Level-up", "Beep", "Beep sound" }) do
+            assert(inside[label] == "Individual Sounds", label .. " is in " .. tostring(inside[label]))
+        end
+        assert(not inside["Money"]) -- this client has no such option
+    )lua");
+    CHECK(lists_read == 1); // once while it is open
+    // Test plays that sound; the reset puts back the volumes and leaves the Beep sound.
+    page.run(R"lua(
+        local button = ui.Button
+        ui.Button = function(label, ...)
+            local hit = button(label, ...)
+            if label == press then press = nil return true end
+            return hit
+        end
+        press = "Test##thunder"
+    )lua");
+    page.session->frames(2);
+    CHECK(played == std::vector<std::string>{"thunder"});
+    page.run("press = 'Reset all to 100 %'");
+    page.session->frames(2);
+    CHECK(options["own_footsteps"] == 100);
+    CHECK(options["thunder"] == 100);
+    CHECK(options["beep"] == 100);
+    CHECK(options["beep_sound"] == 1);
+    CHECK(options["master"] == 80);
+    page.check_tooltips();
+    // A search finds a sound by its name, with the panel closed.
+    page.frame("query = 'thunder'");
+    page.run("assert(headings['Individual Sounds'] and inside['Thunder'] and not inside['Own footsteps'] and #order == 0)");
+    CHECK(ImGui::FindWindowByName("Individual Sounds##hailstone") == nullptr);
+}
+
 // Interface: the managers, profiles and the look of the UI in view; the rest in panels, closed at first.
 TEST_CASE("UI packs (modern): the Options window's interface settings are in panels, with sub panels") {
     fs::path src = fs::path(__FILE__).parent_path().parent_path() / "ui" / "modern";

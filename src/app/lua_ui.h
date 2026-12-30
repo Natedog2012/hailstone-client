@@ -174,7 +174,7 @@ struct UiHost {
     // Hailstone: the font faces the chat tabs use (hs.ChatSetFontFace), each once, for the client to load
     // (ui::ImGuiLayer::set_chat_faces); told when they change and when a character's chat settings load.
     std::function<void(const std::vector<std::string>& families)> chat_font_faces;
-    // The Test button of the Individual Sounds window (hs.PlaySoundTest): plays the sound of that option name at its
+    // The Test button of the Individual Sounds (hs.PlaySoundTest): plays the sound of that option name at its
     // volume; false for a name that is not one of them.
     std::function<bool(std::string_view option)> play_sound_test;
     // Whether a book spell dropped or clicked onto gem `gem` (0-based) starts memorizing there: an empty usable gem,

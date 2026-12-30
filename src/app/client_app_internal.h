@@ -2233,7 +2233,7 @@ private:
     // The server's hailstone.cfg rules for this session (net::GameConnection::server_rules), or null.
     const plugin::Rules* server_rules() const { return conn_ && conn_->server_rules() ? &*conn_->server_rules() : nullptr; }
     void set_option_value(std::string_view name, int value);
-    // Hailstone: the Test button of the Individual Sounds window (audio/individual_sounds.h).
+    // Hailstone: the Test button of the Individual Sounds (audio/individual_sounds.h).
     bool play_sound_test(std::string_view option);
     // A combo box's choices the client fills ("resolution": the display's modes); empty for others.
     std::vector<std::string> option_choices(std::string_view name) const;
