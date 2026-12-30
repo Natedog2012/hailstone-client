@@ -3291,6 +3291,10 @@ The models are built then (`display.models_ahead`, on by default; `assets/models
   the one after; one the last zone had already goes at the next change (unless asked for or still held). The log says
   `models ahead: N of M were there, K not worn`.
 
+What an animation pack gave a model is kept longer than the model
+([animation-packs.md](research/animation-packs.md) "Applying it"), so a model built again does not read its pack's
+files again.
+
 OP_NewZone may name another zone: the library made ahead is then dropped and the load is the usual one. The models and
 appearances are the same as without it.
 
