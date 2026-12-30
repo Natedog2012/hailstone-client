@@ -11,6 +11,7 @@
 
 #include "assets/actor_model_hooks.h"
 #include "core/log.h"
+#include "core/path_utf8.h"
 #include "net/server_files.h"
 #include "platform/crash_log.h"
 #include "platform/thread_name.h"
@@ -23,22 +24,14 @@ using Clock = std::chrono::steady_clock;
 long long ms(Clock::duration d) { return std::chrono::duration_cast<std::chrono::milliseconds>(d).count(); }
 constexpr double kPrepareDelay = 0.25; // the option must stay wanted this long before preparing
 
-bool has_files(const std::filesystem::path& dir) {
-    std::error_code ec;
-    for (auto it = std::filesystem::recursive_directory_iterator(dir, ec);
-         !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec)) {
-        std::error_code type_ec;
-        if (it->is_regular_file(type_ec)) return true;
-    }
-    return false;
-}
-
 // The server's rules, links and folder over the game's files, as apply_server_profile sets them.
 LoginSceneFiles read_files(const LoginSceneRequest& in) {
     LoginSceneFiles out;
     std::vector<GameDir::OverlayLink> links;
     if (in.overlay) links = net::asset_folder_links(in.overlay->parent_path());
-    out.any = !links.empty() || (in.overlay && has_files(*in.overlay));
+    const ServerFolderFiles own = server_folder_files(in.overlay, links);
+    out.any = own.any;
+    out.characters = own.characters;
     out.changed = in.game.overlay() != in.overlay;
     if (!out.changed) return out;
     if (in.overlay) out.only = net::server_asset_only(in.overlay->parent_path());
@@ -69,6 +62,25 @@ assets::CharacterArchiveCache prepare_characters(const LoginSceneRequest& in, bo
     return cache;
 }
 } // namespace
+
+ServerFolderFiles server_folder_files(const std::optional<std::filesystem::path>& folder,
+                                      const std::vector<GameDir::OverlayLink>& links) {
+    ServerFolderFiles out;
+    for (const auto& link : links) {
+        out.any = true;
+        out.characters = out.characters || assets::may_change_character_files(link.relative);
+    }
+    if (!folder) return out;
+    std::error_code ec;
+    for (auto it = std::filesystem::recursive_directory_iterator(*folder, ec);
+         !out.characters && !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec)) {
+        std::error_code type_ec;
+        if (!it->is_regular_file(type_ec)) continue;
+        out.any = true;
+        out.characters = assets::may_change_character_files(generic_path_utf8(it->path().lexically_relative(*folder)));
+    }
+    return out;
+}
 
 struct LoginScenePrep::Job {
     LoginSceneRequest request; // the thread's alone
@@ -111,10 +123,11 @@ bool LoginScenePrep::start(LoginSceneRequest request) {
             }
             return false;
         };
-        bool changed = false;
+        bool changed = false, characters_changed = false;
         const bool ok = step("the server's files", [&] {
             LoginSceneFiles files = read_files(in);
             changed = files.changed;
+            characters_changed = changed && (in.server_characters || files.characters);
             if (changed) in.game = files.game;
             std::lock_guard lock(job->mutex);
             job->files = std::move(files);
@@ -128,7 +141,9 @@ bool LoginScenePrep::start(LoginSceneRequest request) {
                 game::parse_height_tables(text("racedata.txt"), text("Resources/moddat.ini")));
         });
         if (ok && (in.objects || changed)) step("the object index", [&] { result.objects = read_object_index(in.game); });
-        if (ok && (!step("characters", [&] { result.characters = prepare_characters(in, changed, result.heights); })))
+        if (ok && !step("characters", [&] {
+                result.characters = prepare_characters(in, characters_changed, result.heights);
+            }))
             result.characters.reset();
         in = {}; // here, not with the job, which the main thread may let go last
         Result leftover;

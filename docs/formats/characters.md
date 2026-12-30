@@ -72,12 +72,14 @@ The first definition of an actor or track name wins. The app keeps the global ar
 - Each WLD is validated at load but kept only as a compact index; its payload is decoded on first use
   (`WldFile::deferred`, under `WldFile::ReadScope` leases). Decoded payloads are kept after the last lease in a
   least-recently-released set within `WldFile::kDefaultRetainBudget` (128 MiB; `WldFile::set_retain_budget`, 0 drops
-  them at once), 160 MiB while a loading screen is up (`app::character_file_room`). The
+  them at once), 500 MiB in the windowed client (`WldFile::kWindowedRetainBudget`). The
   set is not emptied on a zone change. Ordinary zone WLDs stay eager.
 - What was built from the global archives alone (models, appearances, item models) is shared across zones
   (`SharedCharacterCache`). Each entry records the names its build looked up (`CharacterLookups`), and a zone's library
   takes an entry only when its own archives define none of them, so a zone's override never comes from, or goes into,
-  the cache. The renderer keeps those meshes and textures on the GPU across a zone change (`ActorRenderer::release_kept`).
+  the cache. What a zone did not use goes at the next zone change, except the playable races' models, which stay
+  (docs/graphics.md "Loading screen: models ahead").
+  The renderer keeps those meshes and textures on the GPU across a zone change (`ActorRenderer::release_kept`).
 - The global archives' name tables are built once (`CharacterArchiveIndex`, again after `clear()`); a zone's library
   indexes only its own archives on top, and resolves exactly as one library over all the archives would.
 

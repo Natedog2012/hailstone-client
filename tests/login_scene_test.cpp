@@ -1035,6 +1035,71 @@ TEST_CASE("login scene prep: the picked server's files are found on the thread a
     CHECK_FALSE(game.exists("new.eqg"));
 }
 
+TEST_CASE("login scene prep: a server's files that change no model leave the client's models as they are") {
+    test::ScratchDir dir("login_scene_harmless");
+    const auto base = dir.path() / "base", server = dir.path() / "servers" / "s1";
+    std::filesystem::create_directories(base);
+    std::filesystem::create_directories(server / "assets");
+    const auto bytes = test::portable_actor_fixtures::archive_bytes();
+    std::ofstream(base / "global_chr.s3d", std::ios::binary)
+        .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    std::ofstream(server / "assets" / "clz_EnvironmentEmitters.txt") << "emitters";
+    const GameDir game(base);
+
+    app::LoginScenePrep prep;
+    REQUIRE(prep.start(prep_request(game)));
+    REQUIRE(wait_prep_ready(prep));
+    auto first = prep.take();
+    REQUIRE(first.characters);
+    const auto model = first.characters->library_for_zone(game, "clz")->model("HUM");
+    REQUIRE(model);
+
+    auto in = prep_request(game);
+    in.overlay = server / "assets";
+    in.characters = *first.characters;
+    bool kept = true;
+    SUBCASE("neither this server's nor the last one's change a model") {}
+    SUBCASE("the last one's did") {
+        in.server_characters = true;
+        kept = false;
+    }
+    SUBCASE("this one's do") {
+        std::ofstream(server / "assets" / "new_chr.s3d") << "new";
+        kept = false;
+    }
+    REQUIRE(start_prep_soon(prep, in));
+    REQUIRE(wait_prep_ready(prep));
+    const auto files = prep.take_files();
+    REQUIRE(files);
+    CHECK(files->any);
+    CHECK(files->changed);
+    CHECK((files->characters || in.server_characters) == !kept);
+    auto second = prep.take();
+    REQUIRE(second.characters);
+    CHECK(second.objects); // the rest is read from the server's files either way
+    CHECK((second.characters->library_for_zone(files->game, "clz")->model("HUM") == model) == kept);
+}
+
+TEST_CASE("server folder files: what it holds, links and subfolders included") {
+    test::ScratchDir dir("server_folder_files");
+    const auto assets = dir.path() / "assets";
+    const auto files = [&](const std::vector<GameDir::OverlayLink>& links = {}) {
+        return app::server_folder_files(assets, links);
+    };
+    CHECK_FALSE(app::server_folder_files(std::nullopt, {}).any);
+    CHECK_FALSE(files().any); // not made yet
+    std::filesystem::create_directories(assets / "Resources");
+    CHECK_FALSE(files().any); // folders alone
+    CHECK(files({{"spells_us.txt", dir.path() / "x"}}).any);
+    CHECK_FALSE(files({{"spells_us.txt", dir.path() / "x"}}).characters);
+    CHECK(files({{"global_chr.s3d", dir.path() / "x"}}).characters);
+    std::ofstream(assets / "spells_us.txt") << "x";
+    CHECK(files().any);
+    CHECK_FALSE(files().characters);
+    std::ofstream(assets / "Resources" / "moddat.ini") << "x";
+    CHECK(files().characters);
+}
+
 TEST_CASE("object index: Resources/OnDemandResources.txt's models by name") {
     const auto index = app::parse_object_index("Trade.eqg^it1.mod^IT1_ACTORDEF^EQGM\r\nb.eqg^b.mod^b_actordef^eqgs\n"
                                                "a.eqg^a.lay^A^EQGL\n../x.eqg^x^X_ACTORDEF^EQGM\ntoo^short\n"

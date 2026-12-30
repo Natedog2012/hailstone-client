@@ -795,6 +795,20 @@ bool chr_txt_entry_is_s3d(const GameDir& game, std::string_view code, std::strin
     return game.exists(lower(file) + ".s3d");
 }
 
+bool may_change_character_files(std::string_view relative) {
+    const std::string name = GameDir::normalize(relative);
+    for (const std::string_view ext : {".mp3", ".wav", ".xmi", ".emt"})
+        if (name.ends_with(ext)) return false;
+    if (!name.ends_with(".txt")) return true;
+    if (name.starts_with("maps/")) return false;
+    if (name.find('/') != std::string::npos) return true; // Resources/ holds the models' own tables
+    if (name.ends_with("_environmentemitters.txt")) return false;
+    for (const std::string_view table : {"spells_us.txt", "spells_us_str.txt", "spellstackinggroups.txt", "dbstr_us.txt",
+                                         "eqstr_us.txt", "eqlsstr_us.txt", "skillcaps.txt", "basedata.txt"})
+        if (name == table) return false;
+    return true;
+}
+
 std::vector<std::string> global_character_archives(const GameDir& game, bool luclin) {
     const auto& ini = game.client_defaults();
     const bool elementals = eqclient_ini_bool(ini.get("Defaults", "UseLuclinElementals"), true);
@@ -950,7 +964,7 @@ void CharacterLookups::note_one(char table, std::string_view name) {
 void SharedCharacterCache::next_zone() {
     auto stale = [this](const auto& kv) { return kv.second.used < generation_; };
     std::erase_if(models, [&](const auto& kv) {
-        if (!stale(kv)) return false;
+        if (!stale(kv) || (kv.second.value && game::is_player_model(kv.first))) return false;
         owners.erase(kv.second.value.get());
         return true;
     });
@@ -1588,19 +1602,24 @@ std::shared_ptr<const CharacterModel> CharacterLibrary::model(std::string_view c
     return m;
 }
 
-void CharacterLibrary::build_ahead(std::string_view code_view) const {
+bool CharacterLibrary::build_ahead(std::string_view code_view) const {
     Lock lock(*mutex_);
     const std::string code = upper(code_view);
-    if (cache_.contains(code)) return;
+    if (cache_.contains(code)) return false;
     // In the shared cache it stays as the last zone left it (0: made here) until a spawn asks.
     std::uint64_t used = 0;
+    std::shared_ptr<const CharacterModel> had;
     if (shared_)
-        if (auto it = shared_->models.find(code); it != shared_->models.end()) used = it->second.used;
+        if (auto it = shared_->models.find(code); it != shared_->models.end()) {
+            used = it->second.used;
+            had = it->second.value;
+        }
     const auto built = model(code);
     if (shared_)
         if (auto it = shared_->models.find(code); it != shared_->models.end() && it->second.value == built)
             it->second.used = used;
     cache_.at(code).ahead = Ahead::Unworn;
+    return !had || had != built;
 }
 
 CharacterLibrary::AheadUse CharacterLibrary::finish_ahead() const {
@@ -1610,6 +1629,7 @@ CharacterLibrary::AheadUse CharacterLibrary::finish_ahead() const {
         const CachedModel& cached = kv.second;
         if (cached.ahead == Ahead::Worn) ++out.worn;
         if (cached.ahead != Ahead::Unworn) return false;
+        if (cached.value && game::is_player_model(kv.first)) return true; // the shared cache keeps it (next_zone)
         ++out.unworn;
         if (shared_)
             if (auto it = shared_->models.find(kv.first);

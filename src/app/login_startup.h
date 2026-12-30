@@ -34,6 +34,7 @@ class WorkerPool;
 namespace app {
 
 struct ClientOptions;
+struct InstalledAddon;
 
 struct LoginAssetSettings {
     std::filesystem::path textures;
@@ -51,6 +52,9 @@ void apply_login_asset_settings(const Config& config, const LoginAssetSettings& 
 bool animation_pack_switched_off(const std::filesystem::path& folder, const AddonSwitches& addons);
 void apply_login_animation_packs(const LoginAssetSettings& settings);
 
+// The installed animation add-ons that are on, a line each with name and version: what a change of them is told by.
+std::string animation_addon_versions(const std::vector<InstalledAddon>& installed);
+
 struct EarlyLoginStart {
     using Clock = std::chrono::steady_clock;
     bool asset_folder_resolved = false;
@@ -61,6 +65,7 @@ struct EarlyLoginStart {
     std::filesystem::path eqhost;
     bool early_prepared = false; // the first preparation is running in the prep handed to early_login_start
     std::optional<LoginAssetSettings> asset_settings;
+    std::string animation_addons; // animation_addon_versions at the start
     bool cover = false;          // show the login cover until the scene's first frame is ready
     ui::LoginView login_view;
     std::vector<std::string> scene_zones;

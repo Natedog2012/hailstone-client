@@ -24,22 +24,6 @@
 
 namespace hailstone::app::client_internal {
 
-namespace {
-
-// True when the folder holds a file at any depth (an overlay that changes nothing has none).
-bool has_files(const std::optional<std::filesystem::path>& dir) {
-    if (!dir) return false;
-    std::error_code ec;
-    for (auto it = std::filesystem::recursive_directory_iterator(*dir, ec);
-         !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec)) {
-        std::error_code type_ec;
-        if (it->is_regular_file(type_ec)) return true;
-    }
-    return false;
-}
-
-} // namespace
-
 void ClientApp::start_token_login(bool named_server, const std::filesystem::path& eqhost) {
     drop_login_scene();
     const ServerProfile* named = nullptr;
@@ -355,8 +339,9 @@ void ClientApp::apply_server_profile(const ServerProfile& profile) {
     std::vector<GameDir::OverlayLink> links;
     if (overlay) links = net::asset_folder_links(overlay->parent_path());
     // What was read last came from an overlay with files (even if they are gone since), or this one has files.
-    const bool with_files = has_files(overlay) || !links.empty();
-    const bool changed = overlay_loaded_ || with_files;
+    const ServerFolderFiles own = server_folder_files(overlay, links);
+    const bool changed = overlay_loaded_ || own.any;
+    const bool characters_changed = overlay_characters_ || own.characters;
     if (overlay) apply_asset_rules(overlay->parent_path());
     else apply_asset_rules({});
     game_.set_overlay_links(std::move(links));
@@ -369,8 +354,9 @@ void ClientApp::apply_server_profile(const ServerProfile& profile) {
                   "a RoF2 server (spells, messages, skill caps)",
                   list);
     }
-    if (changed) reload_server_files();
-    overlay_loaded_ = with_files;
+    if (changed) reload_server_files(true, characters_changed);
+    overlay_loaded_ = own.any;
+    overlay_characters_ = own.characters;
 }
 
 void ClientApp::refresh_ui_packs(bool force) {
@@ -611,12 +597,18 @@ bool ClientApp::apply_asset_rules(const std::filesystem::path& profile_dir, cons
     return true;
 }
 
-void ClientApp::reload_server_files(bool at_login) {
+void ClientApp::forget_characters() {
+    models_ahead_.stop(); // reads the archives too
+    characters_.clear(); // global_chr.s3d and the other global archives, the EQG models, the appearance tables
+    actor_kept_.reset(); // the meshes and textures read from them
+}
+
+void ClientApp::reload_server_files(bool at_login, bool characters) {
     // What was read from the game files before this login and kept: by the constructor, or during an earlier login
     // (the character models, the world objects' archives, icons, the EQ menu). The connection reads its own files
     // (strings, spells, race data) when it is made, and each zone reads its own when it loads.
-    log::info("server files changed: reading the login strings, stat tables, UI art, sounds, models and spell "
-              "effects again");
+    log::info("server files changed: reading the login strings, stat tables, UI art, sounds{} and spell effects again{}",
+              characters ? ", models" : "", characters ? "" : " (none changes the character models)");
     if (auto strings = game_.find("eqlsstr_us.txt")) net::load_login_strings(*strings);
     bool stats_open = stats_ui_ && stats_ui_->is_open();
     stats_ui_ = std::make_unique<StatsUi>(game_);
@@ -643,9 +635,7 @@ void ClientApp::reload_server_files(bool at_login) {
         sound_events_ = std::make_unique<SoundEvents>(*audio_, game_);
         if (at_login) audio_->music_selection(audio::kMusicLogin, pregame_music_);
     }
-    models_ahead_.stop(); // reads the archives too
-    characters_.clear(); // global_chr.s3d and the other global archives, the EQG models, the appearance tables
-    actor_kept_.reset(); // the meshes and textures read from them
+    if (characters) forget_characters();
     if (world_objects_) world_objects_->reset_game_files();
     if (ui_api_) ui_api_->reload_game_files();
     display_.wait_idle();
@@ -1293,12 +1283,16 @@ void ClientApp::update_connection() {
     if (conn_->take_server_files_changed() || assets_ruled) {
         // The server's files came at this zone-in: read again what was read from the old ones, before the zone
         // loads.
+        std::vector<GameDir::OverlayLink> links;
         if (!server_profile_.id.empty())
-            game_.set_overlay_links(net::asset_folder_links(profile_dir(server_profile_.id, login_view_.servers_dir)));
+            links = net::asset_folder_links(profile_dir(server_profile_.id, login_view_.servers_dir));
+        const ServerFolderFiles own = server_folder_files(game_.overlay(), links);
+        if (!server_profile_.id.empty()) game_.set_overlay_links(std::move(links));
         game_.rescan();
         conn_->reload_game_files();
-        reload_server_files(false);
+        reload_server_files(false, overlay_characters_ || own.characters);
         overlay_loaded_ = true;
+        overlay_characters_ = own.characters;
     }
     if (rules_changed) refresh_ui_packs(true); // retire a blocked UI before the frontend/add-on gate can hold it
     // /loadskin's user interface (loaded between frames: its Lua state may have run the command), /quit and /exit,
