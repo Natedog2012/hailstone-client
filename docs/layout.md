@@ -528,7 +528,7 @@ modifier or leave the state to return to the latest manually selected page. A Sh
 key press only when that chord (Shift+1, say) is itself bound to the slot. Reducing the visible button count
 preserves the actions and keys of every slot.
 
-**Options → Interface → Idle fading** sets the character's managed HUD defaults (`hud.idleFade.*`).
+**Options → Interface → HUD & Windows → HUD & Windows - Idle Fading** sets the character's managed HUD defaults (`hud.idleFade.*`).
 The Network Bar and minimap keep their overrides in `hud.idleFade.NetworkBarWindow` and
 `hud.idleFade.Minimap`. Like chat, each stores custom values by frame, such as `hud.fadeOpacity.Minimap`.
 Each chat window saves **Ignore background tabs** separately (`hud.fadeVisibleOnly.Chat1` for the first

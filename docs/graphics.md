@@ -3100,7 +3100,7 @@ the part reaching over a ledge). Behind the scene it shows only with **Target Ri
   pulses at 1.25 Hz.
 - The haze fades it with distance, as it does the spell bolts.
 
-Options > Interface > Target Ring also sets each con's colour, Gray to Red, in the colour picker
+Options > Interface > Targeting > Targeting - Target Ring (Gamepad: Options > Interface) also sets each con's colour, Gray to Red, in the colour picker
 (`display.target_ring_color.<Section>`, RRGGBB, the ini's section names; Default Colors erases them and the ini's
 colours return). The free-target sections are not the player's to colour. **Opacity** is 25 .. 200 % of the section's
 alpha (`display.target_ring_opacity`, at most opaque).
@@ -3340,7 +3340,8 @@ appearances are the same as without it.
 
 #### Login screen scene
 
-With `login.show_character` on (Options, Interface: **Character on Login Screen**; Settings on Modern's login screen),
+With `login.show_character` on (**Character on Login Screen** under Options, Graphics & Display, Character & NPC, Character & NPC - Select Screen in Modern
+and Options, Interface in Gamepad; Settings on Modern's login screen),
 that screen shows character select's scene ("Character select scene" below) with the picked saved character beside the
 card. The camera (`game/login_scene_camera.h`) frames the whole model within the area the script leaves free
 (`hs.LoginSet("sceneArea", ...)`, ui-api.md "Login screen scene").
@@ -6352,7 +6353,7 @@ labels.
 | `display.banner_sway` | 0 .. 200 | 100 | how far hanging banners sway, percent (Banner Movement), never past the wall behind them; 0 still; modern only |
 | `display.banner_sway_speed` | 0 .. 200 | 100 | how fast they sway, percent (Banner Speed); modern only |
 | `display.target_ring_cues` | 0, 1 | 1 | target ring's sweep on a new target, pulse while attacking (Target Ring Cues; The target ring) |
-| `display.find_trail_style` | 0, 1 | 0 | Find paths: 0 gold ground line, 1 rainbow strands; Options > Interface, per character, immediate; docs/navigation.md "The trail" |
+| `display.find_trail_style` | 0, 1 | 0 | Find paths: 0 gold ground line, 1 rainbow strands; Options > Interface (Modern: Map & Navigation), per character, immediate; docs/navigation.md "The trail" |
 | `display.target_ring_xray` | 0, 1 | 0 | target ring's hidden part faintly through what stands in front (Target Ring Through Models) |
 | `display.target_ring_color.<Section>` | RRGGBB | (TargetIndicator.ini's) | target ring's colour for a con, Trivial .. Deadly (Target Ring) |
 | `display.target_ring_opacity` | 25 .. 200 | 100 | target ring's alpha, % of its con's |

@@ -1076,7 +1076,7 @@ hides the book unless it was open before, mode 2 goes on, else the cast window r
 - Hailstone: hovering a memorized gem shows a countdown ("Recast in") while its recast overlay is active. Both
   shipped packs and the C++ spell bar read it from the same display timer as the overlay (`hs.UI.spells.GemInfo`'s
   `left` field, in milliseconds), so the global recovery alone shows none.
-- Hailstone: **Spell Slot Details** (`show_extended_spell_data`, Modern Options > Interface or Gamepad Options > QoL; per character, on by default) adds recovery and recast times, range, area
+- Hailstone: **Spell Slot Details** (`show_extended_spell_data`, Modern Options > Interface > Items & Spells or Gamepad Options > QoL; per character, on by default) adds recovery and recast times, range, area
   range, each effect slot (MacroQuest's ParseSpellEffect text) and the landing and wear-off messages to Spell Info and
   the books' details. CSpellDisplayWnd::SetSpell shows none of them. With it, a detrimental spell also shows its
   resist type and adjustment (MacroQuest's names), and an instant one with mana its damage per mana: the losses of
@@ -1102,7 +1102,7 @@ hides the book unless it was open before, mode 2 goes on, else the cast window r
   Effect:" periwinkle `#8AA3FF`, and the words of an effect slot line pale aqua `#BFE6DC` (its numbers nested in
   gold). Those lines of
   the original's are coloured with Spell Slot Details off too; the extra lines come and go with it. Each colour can be
-  changed under **Nameplate, spell and map conveniences** in Modern's Options > Interface or in Gamepad's Options > QoL (`qol_color_label`, `_number`, `_duration`, `_message`, `_description`, `_recast`, `_effect`,
+  changed under **Items & Spells - Text Colors** in Modern's Options > Interface or in Gamepad's Options > QoL (`qol_color_label`, `_number`, `_duration`, `_message`, `_description`, `_recast`, `_effect`,
   `_slot_text`, 0xRRGGBB;
   hailstone.ini `qol.color_*` as RRGGBB, written only when not the default; -1 or Default Colors restores it). The
   older C++ item window shows plain text.
@@ -1147,7 +1147,7 @@ overwrites the slot.
 The original memorizes a book spell onto a gem only when the gem is empty. Checked: HandleSpellLeftClick,
 StartSpellMemorization(slot, gem, bReplace 0) @0x75bf30.
 
-Enhancement (option `replace_gem_spell`, hailstone.ini `spells.replace_gem`, Options > Interface "Drop Replaces a
+Enhancement (option `replace_gem_spell`, hailstone.ini `spells.replace_gem`, Options > Interface > Items & Spells "Drop Replaces a
 Memorized Spell", on by default; `UiHost::gem_takes_book_spell`): a usable full gem takes it too. The gem keeps the
 old spell until 0 ticks; stock EQEmu's `Client::MemSpell` then forgets the old one (OP_MemorizeSpell 2, no "You
 forget") and memorizes the new.
@@ -1674,7 +1674,7 @@ Inspect. Each row runs its command's path (`/invite`, `/raidinvite`, the trade r
 /toggleinspect) and does nothing once the player has left. Invite to Group is greyed while we hold a group invitation
 (`/invite` would accept it).
 
-Modern Options > Interface "Player Right-Click Menu" (hailstone.ini `mouse.player_menu`, on by default) switches it off. With
+Modern Options > Interface > Targeting - Right-Click "Player Right-Click Menu" (hailstone.ini `mouse.player_menu`, on by default) switches it off. With
 context menus off (the ContextMenus option, or the player down) the original's right click happens; the gamepad's
 Interact keeps the original's.
 
@@ -1686,7 +1686,7 @@ target, as in RoF2 (CEverQuest::RightClickedOnPlayer, call at 0x537cf8). Merchan
 boat controls and corpse looting take priority. Click-to-move still walks into range before acting.
 
 The setting is on by default and saved in `hailstone.ini` as `mouse.right_click_consider`. In Modern it is under
-Options > Interface. In Gamepad it is under Options > Interface and applies to the mouse. The controller's
+Options > Interface > Targeting - Right-Click. In Gamepad it is under Options > Interface and applies to the mouse. The controller's
 Interact button and the `/click right target` command keep their existing interactions.
 
 A mouse right click on a corpse considers it when looting cannot start locally, such as when it is out of range or
@@ -2689,7 +2689,7 @@ items 11050, 10099 and 14383, or a two-hander (item type 1, 4 or 35) with SPA 22
 
 #### More Hot Button States
 
-Enhancement (option `hotbutton_extras`, hailstone.ini `ui.hotbutton_extras`, Options > Interface "More Hot Button
+Enhancement (option `hotbutton_extras`, hailstone.ini `ui.hotbutton_extras`, Options > Interface > HUD & Windows "More Hot Button
 States"; on by default).
 
 | Button | Without the option | With the option |
@@ -2786,7 +2786,7 @@ eqgame's callback 0x5c5860 sweeps a 0.25 sphere through the world from 1 over th
 spawn and is stopped. The options below apply to the nearest NPC key and the forward and backward NPC cycles.
 Eligible targets are still ordered by distance within the 500-unit range.
 
-- Enhancement (option `tab_skip_pets`, hailstone.ini `target.skip_pets`, Options > Interface "Tab Skips Pets", on by
+- Enhancement (option `tab_skip_pets`, hailstone.ini `target.skip_pets`, Options > Interface > Targeting - Tab Key "Tab Skips Pets", on by
   default): leaves out a spawn whose MasterID is a player, and mercenaries. An NPC's own pet stays.
 - Line of sight, on by default as in the original: the NPC must be clear of the zone, placed objects and doors as they
   stand, to a point at the spawn's middle, its eyes or its lower body; one clear point is enough. Without the zone's
@@ -2795,11 +2795,11 @@ Eligible targets are still ordered by distance within the 500-unit range.
   has been drawn), so it offers what is visible on screen. The isometric view skips each sight hit that its cutaway
   hides, using the same half-cut threshold as mouse picking. In a third-person view it can pick an NPC the camera sees
   but the character does not, and the server may then refuse spells for line of sight. Hailstone option **Tab Target Through Walls
-  and Doors** (`tab_target_through_walls`, Options > Interface; Gamepad Options > Interface "Target through walls and
+  and Doors** (`tab_target_through_walls`, Options > Interface > Targeting - Tab Key; Gamepad Options > Interface "Target through walls and
   doors") turns the test off. It is stored as hailstone.ini `target.line_of_sight` (true, the test on, by default),
   so profiles that turned off the old **Tab Needs Line of Sight** keep that choice, and the script option
   `tab_line_of_sight` keeps its old polarity.
-- Change from the original (option `tab_target_offscreen`, hailstone.ini `target.offscreen`, Options > Interface "Tab
+- Change from the original (option `tab_target_offscreen`, hailstone.ini `target.offscreen`, Options > Interface > Targeting - Tab Key "Tab
   Target Off-Screen", Gamepad "Target off-screen", off by default): only NPCs on screen, with one of those points
   inside the view of the camera that drew the scene (third-person and isometric too) and within the actor clip
   distance. The original has no view test. Turned on, NPCs off-screen and behind the camera are offered too.

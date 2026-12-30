@@ -415,7 +415,7 @@ the number pad moves you and **D** ducks.
 
 **Tab is Hailstone's change:** the original put Tab on "toggle target" and F8 on the nearest NPC. Tab, F8 and the NPC
 cycle skip NPCs you cannot see, as the original's F8 does, and (Hailstone) NPCs off screen. In Modern, Options >
-Interface has **Tab Target Through Walls and Doors** and **Tab Target Off-Screen**. In Gamepad, Options > Interface has
+Interface > Targeting > Targeting - Tab Key has **Tab Target Through Walls and Doors** and **Tab Target Off-Screen**. In Gamepad, Options > Interface has
 **Target through walls and doors** and **Target off-screen**. Each turns its test off on its own
 (docs/mechanics.md "The NPC target keys").
 

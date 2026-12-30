@@ -139,10 +139,13 @@ end
 -- The section being drawn: its title counts in every row's search ("target ring" finds the Target Ring section's
 -- rows; a plugin's section is its name). While a search is typed its heading and table wait for the first row that
 -- matches (open: nil outside a section, "pending", "open", or "failed" when BeginTable said no).
-local cur = { title = nil, open = nil }
+-- `aliases`: what else a section is searched by, such as the name it had.
+local cur = { title = nil, open = nil, aliases = {
+  ["HUD & Windows - Group Arrows"] = "HUD & Windows - Group Arrows Offscreen Group Indicators",
+} }
 
 local function matches(label, tooltip)
-  return searchMatch(label, tooltip, cur.title)
+  return searchMatch(label, tooltip, cur.aliases[cur.title] or cur.title)
 end
 
 -- A tooltip as a block of text: it wraps at a fixed width (never wider than the screen) and does not run off it.
@@ -514,7 +517,11 @@ end
 local INDICATOR_VIEWS = { "Arrows", "Labels", "Opacity and Fade", "Colors" }
 local INDICATOR_EDGES = { "Auto", "Left/right edges", "Top/bottom edges", "Left only", "Right only", "Top only", "Bottom only" }
 local INDICATOR_SHAPES = { "Arrow", "Chevron", "Triangle" }
-local INDICATOR_COLORS = { "Above", "Level", "Below", "Text", "Panel" }
+local INDICATOR_COLORS = { "Above", "Level", "Below", "Text", "Panel", help = {
+  Above = "The arrow of a member above you.", Level = "The arrow of a member level with you.",
+  Below = "The arrow of a member below you.", Text = "The names and numbers beside the arrows.",
+  Panel = "The panel behind the text, with Label Background on.",
+} }
 local indicatorView = 1
 
 local function indicatorDistance(name, label, lo, hi, tooltip)
@@ -541,7 +548,7 @@ local function indicatorOptions()
     note("Pin a member in the Group window or right-click their name to switch their arrow on or off.")
   end
   if not searching then
-    row("Customize Indicators", nil, function()
+    row("Customize Indicators", "Choose which settings of the arrows show below: their look, their labels, how they fade with distance or their colors.", function()
       if ui.BeginCombo("##group_indicator_view", INDICATOR_VIEWS[indicatorView]) then
         for i, title in ipairs(INDICATOR_VIEWS) do
           if ui.Selectable(title, i == indicatorView) then indicatorView = i end
@@ -595,7 +602,7 @@ local function indicatorOptions()
       local rgb = API.settings.Option(name)
       if rgb then
         any, canReset = true, canReset and canChange(name)
-        row(part .. " Color", "Click to choose a color.", function()
+        row(part .. " Color", INDICATOR_COLORS.help[part] .. " Click to choose a color.", function()
           colorButton(name, rgb, "##" .. name, "GroupIndicatorColor" .. part)
         end, name)
       end
@@ -627,15 +634,15 @@ local function idleFadeOptions()
       if changed then ui.SetSetting(Fade.keys[key], v) end
     end)
   end
-  toggle("fade", "Fade while idle", "Set the default for this character's HUD. Numbered hotbars can fade together in Hotbar Manager.")
+  toggle("fade", "Fade while idle", "HUD pieces fade once nothing has happened for a while, and come back by the choices that show below. This sets the default for this character. Numbered hotbars can fade together in Hotbar Manager.")
   note("Override these defaults in UI Managers or the frame menus for the Network Bar and minimap.")
   if not values.fade then return end
-  range("fadeOpacity", "Idle opacity", 100, "%d %%", "At 0% a transparent window can still respond to hover.")
+  range("fadeOpacity", "Idle opacity", 100, "%d %%", "How solid a piece stays once it has faded. At 0% it cannot be seen, but still comes back when you point at it if Show on hover is on.")
   range("fadeDelay", "Stay visible", 30000, "%d ms", "How long to stay visible after the last trigger.")
   range("fadeDuration", "Fade duration", 3000, "%d ms", "Time to fade in or out. Set to zero for an instant change.")
   toggle("fadeHover", "Show on hover", "Keep the element visible while the pointer is over it.")
   toggle("fadeChange", "Show on change", "Reveal the element when its contents change. Chat Window Manager can exclude background tabs. Timers and counters are ignored.")
-  toggle("fadeCombat", "In combat", "Stay visible during server combat or while melee auto attack or ranged autofire is on.")
+  toggle("fadeCombat", "In combat", "Stay visible while the server has you in combat or while melee auto attack or ranged autofire is on.")
   toggle("fadeTarget", "Have a target", "Stay visible while you have a target.")
   toggle("fadePet", "Have a pet", "Stay visible while you have a pet.")
 end
@@ -718,135 +725,6 @@ local function displayTab()
     check("iso_marker", "Click Marker", "A ring on the ground where a click is taking you.")
     check("iso_hover", "Highlight Under Cursor", "A ring under the character, door or item the mouse is over.")
   end)
-  section("Idle fading", idleFadeOptions)
-  section("Interface", function()
-    row("Settings Profiles", "Save, copy or share settings. Review a code before importing it.", function()
-      if ui.Button("Open Settings Profiles", -1, 0) then API.chat.Submit(1, "/settingsprofiles") end
-    end)
-    if API.layoutProfiles and API.layoutProfiles.List then
-      row("Layout Profiles", "Save and switch between named window layouts and chat settings.", function()
-        if ui.Button("Manage Profiles", -1, 0) then API.windows.Show("LayoutProfilesWindow", true) end
-      end)
-    end
-    local uiName = API.settings.Option("ui_name")
-    if uiName ~= nil then
-      local names, info = API.settings.OptionChoices("ui_name"), API.settings.OptionChoices("ui_name_info")
-      local packs = API.Supports("interfaces", "List") and API.interfaces.List() or {}
-      local function infoOf(i)
-        local d, input = (info[i] or ""):match("^(.-)\n(.*)$")
-        return (d or "") .. ((input and input ~= "") and ("\nMade for: " .. input) or "")
-      end
-      row("User Interface", "The look and layout of every window, kept for this server. Installed UI addons appear here automatically.", function()
-        if ui.BeginCombo("##ui_name", names[uiName + 1] or "?") then
-          for i, n in ipairs(names) do
-            local available = not packs[i] or packs[i].available ~= false
-            ui.BeginDisabled(not available)
-            if ui.Selectable(n .. "##ui" .. i, i - 1 == uiName) then setOption("ui_name", i - 1) end
-            ui.EndDisabled()
-            if ui.IsItemHovered(ui.HoveredFlags.DelayShort | ui.HoveredFlags.AllowWhenDisabled) then
-              showTip(infoOf(i) .. (available and "" or ("\nUnavailable: " .. (packs[i].reason or ""))))
-            end
-          end
-          ui.EndCombo()
-        end
-      end, "ui_name")
-    end
-    if API.Supports("interfaces", "Status") then
-      for _, entry in ipairs(interfaceStatus(API.interfaces.Status())) do
-        row(entry[1], "Interface loading information and diagnostics", function() ui.TextWrapped(entry[2]) end)
-      end
-    end
-    -- The running UI's colour palettes (the global ui_palette its theme sets up: classic's palette.lua, modern's
-    -- lib/theme.lua); a pick shows at once and is kept in the UI's own settings.
-    if ui_palette then
-      local list, current = ui_palette.list(), ui_palette.current()
-      local shown = list[1] and list[1].name or "?"
-      for _, p in ipairs(list) do if p.id == current then shown = p.name end end
-      row("Colour Palette", "The colours of every window of this interface. Changes at once.", function()
-        if ui.BeginCombo("##ui_palette", shown) then
-          for _, p in ipairs(list) do
-            if ui.Selectable(p.name .. "##pal" .. p.id, p.id == current) then ui_palette.set(p.id) end
-            tip(p.description)
-          end
-          ui.EndCombo()
-        end
-      end)
-    end
-    row("Pet layout", "Stock uses your Unit Frame Manager design. Pack view shows additional pets when available.",
-      petLayout.Combo)
-    if petLayout.Current() ~= "Stock" then
-      row("Show pet banner", "Use the larger illustrated header on all three pet dashboards.", petLayout.BannerCheckbox)
-    end
-    -- The original's General page font button and list (the system's faces; /fontface).
-    local fonts = API.settings.OptionChoices("font_face")
-    if fonts and #fonts > 0 then
-      combo("font_face", "Current Font", fonts, "The face every window's text is drawn in (/fontface).")
-    end
-    combo("font_size", "Font Size", FONT_SIZE_NAMES,
-      "The size of the text in every window. Takes effect at once. UI Scale sizes the windows too.", FONT_SIZES)
-    combo("ui_scale", "UI Scale", SCALE_NAMES,
-      "The size of the windows and text. Takes effect the next time the game starts.", SCALES)
-    local want, now = API.settings.Option("ui_scale"), API.settings.Option("ui_scale_now")
-    if want and want > 0 and now and want ~= now then
-      note("Restart the game to change the UI scale (now " .. now .. " %).")
-    end
-    local refresh = API.settings.Option("ui_refresh_fps")
-    if refresh ~= nil then
-      local uncapped = 121 -- slider endpoint after 120 FPS, saved as 0 by the host option
-      row("UI Refresh Rate", "Hailstone: caps routine HUD redraws independently of the game frame rate. Input can refresh the HUD immediately. Uncapped redraws it every frame.", function()
-        local shown = refresh == 0 and "Uncapped" or (refresh .. " FPS")
-        local v, changed = ui.SliderInt("##ui_refresh_fps", refresh == 0 and uncapped or refresh, 15, uncapped, shown)
-        if changed then setOption("ui_refresh_fps", v >= uncapped and 0 or v) end
-      end, "ui_refresh_fps")
-    end
-    combo("find_trail_style", "Find Trail", { "Gold line (default)", "Rainbow trail" },
-      "Choose the gold ground line or thin, winding rainbow strands hovering a few feet above the terrain along your Find route.")
-    check("item_compare", "Compare Items",
-      "Hailstone: an item's tooltip and its details show what wearing it instead of what you wear would change: your HP, mana, AC, stats and resists as the game works them out, caps included.")
-    check("login_character", "Character on Login Screen",
-      "Show your picked character behind the login card from the start. Takes extra work when Hailstone starts and more power.")
-    check("item_compare_verdict", "Upgrade Verdict",
-      "Hailstone: the comparison also says Upgrade, Downgrade or Mixed, weighing the changes by what matters for your class. It is a guide: the numbers are always shown.")
-    check("item_show_id", "Show Item ID",
-        "Hailstone: shows the item ID at the bottom of the inspection window's description.")
-    check("show_target_ring", "Show 3D Target Ring", "Show ground rings under your target and your raid's main assist targets.")
-    check("tab_skip_pets", "Tab Skips Pets",
-      "Hailstone: the NPC target keys (Tab, F8) skip players' pets and mercenaries.")
-    check("tab_target_through_walls", "Tab Target Through Walls and Doors",
-      "Hailstone: the NPC target keys (Tab, F8) also select NPCs behind walls and closed doors. Off, they skip them, as in the original.")
-    check("tab_target_offscreen", "Tab Target Off-Screen",
-      "Hailstone: the NPC target keys (Tab, F8) also select nearby NPCs outside the camera view, including behind you, as the original does.")
-    check("replace_gem_spell", "Drop Replaces a Memorized Spell",
-      "Hailstone: a spell dragged from the spell book onto a gem that holds another spell memorizes in its place. Off, forget the old spell first, as in the original.")
-    check("hotbutton_extras", "More Hot Button States",
-      "Hailstone: hot buttons of the Actions window's skills show their timers, Melee Attack lights while auto attack is on, Sit while sitting.")
-    check("offer_layout_copy", "Offer Layouts to New Characters",
-      "Hailstone: a character's first time in the world opens Copy Layout, to start from another character's windows, hot buttons and settings.")
-    check("context_menus", "Allow Context Menus", "Right-clicking a window opens its menu.")
-    check("player_menu", "Player Right-Click Menu",
-      "Hailstone: right-clicking another player opens a menu (Send Tell, Invite to Group, Invite to Raid, Trade, Inspect) instead of inspecting them. Needs context menus allowed.")
-    check("right_click_consider", "Right-Click to Consider",
-      "Right-click an NPC to consider it, as the original client always does. Hailstone: turn it off to make the right click do nothing. NPCs with their own right-click interaction, such as merchants, keep that action.")
-    check("right_click_corpse_consider", "Right-Click Corpse Consider",
-      "Right-click a corpse you cannot loot, such as one out of range, to consider it and see its decay timer, as the original client always does. Hailstone: turn it off to make that right click do nothing.")
-    -- menus.lua's menus.scale (this pack's look: the size its context menus draw at; Ctrl+wheel over a menu too)
-    row("Menu Size", "The size of right-click menus and their text. Ctrl+mouse wheel over a menu changes it too.", function()
-      local v = math.floor((tonumber(ui.GetSetting("menus.scale")) or 1.25) * 100 + 0.5)
-      local nv, changed = ui.SliderInt("##menus.scale", v, 75, 200, v .. " %")
-      if changed then ui.SetSetting("menus.scale", string.format("%.2f", nv / 100)) end
-    end)
-    -- inventory.lua's inventory.slot_size (default 36 px; 32..64 px)
-    row("Inventory Slot Size", "The default size of worn and carried slots in the Inventory window (32 to 64 px). Resizing the window still scales the paper doll slots up to 64 px.", function()
-      local v = math.floor((tonumber(ui.GetSetting("inventory.slot_size")) or 36) + 0.5)
-      if v < 32 then v = 32 elseif v > 64 then v = 64 end
-      local nv, changed = ui.SliderInt("##inventory.slot_size", v, 32, 64, v .. " px")
-      if changed then ui.SetSetting("inventory.slot_size", tostring(nv)) end
-    end)
-    check("pet_window_popup", "Pet Window Auto-Popup", "The pet window opens when you get a pet.")
-    check("target_click_help", "Target Click Shows Help",
-      "Show help text when you left click on a target object or player.")
-  end)
-  section("Offscreen Group Indicators", indicatorOptions)
   -- Hailstone's accessibility options (game/accessibility.h; docs/dev-ui.md "Accessibility"), the player's own
   -- (hailstone.ini accessibility.*, shared by every character).
   section("Accessibility", function()
@@ -858,103 +736,6 @@ local function displayTab()
     slider("screen_effects", "Screen Effects", 0, 100, pct,
       "Hailstone: how strongly full-screen effects show: the lightning's flash, the camera shaking and being drunk "
       .. "warping the view. 0 % turns them off.")
-  end)
-  -- Hailstone's target ring settings (app/target_ring.cpp; docs/graphics.md "The target ring"): its color for each
-  -- con (the color picker, hs.ClickChild TargetRingColor<n>), how opaque and how bright it is, and its cues.
-  section("Target Ring", function()
-    check("target_ring_cues", "Cues",
-      "Hailstone: the ring sweeps in when you change target, and turns faster and pulses while you auto attack.")
-    check("target_ring_xray", "Through Models",
-      "Hailstone: the part of the ring hidden behind characters and walls shows faintly through them.")
-    slider("target_ring_opacity", "Opacity", 25, 200, pct, "How solid the ring is, against the con color's own.")
-    slider("target_ring_glow", "Glow", 0, 100, pct, "How brightly the ring's core shines (with the bloom).")
-    -- Max Size (game::cap_ring_radius): 4 .. 40 units, and the slider's top end (41) is Off, the original's size.
-    local maxSize = API.settings.Option("target_ring_max_size")
-    if maxSize ~= nil then
-      row("Max Size", "Hailstone: the largest the ring gets, so a giant's or a dragon's does not fill the screen; "
-          .. "a smaller ring is left as it is. About 6 is a human's. All the way right is Off: every ring at its "
-          .. "own size, as on the original client.", function()
-        local v = maxSize == 0 and 41 or maxSize
-        local nv, changed = ui.SliderInt("##target_ring_max_size", v, 4, 41, v > 40 and "Off" or tostring(v))
-        if changed and nv ~= v then setOption("target_ring_max_size", nv > 40 and 0 or nv) end
-      end, "target_ring_max_size")
-    end
-    local canResetColours = true
-    for i, con in ipairs(RING_CONS) do
-      local name = "target_ring_color_" .. (i - 1)
-      local rgb = API.settings.Option(name)
-      if rgb then
-        canResetColours = canResetColours and canChange(name)
-        row(con[1], "Hailstone: the ring's color for a target that cons " .. con[2] .. ". Click to change it.", function()
-          colorButton(name, rgb, "##ringcolor" .. i, "TargetRingColor" .. (i - 1))
-        end, name)
-      end
-    end
-    row("", nil, function()
-      if not canResetColours then ui.BeginDisabled() end
-      if ui.Button("Default Colors") and canResetColours then API.windows.ClickChild(WINDOW, "TargetRingColorDefault") end
-      if not canResetColours then ui.EndDisabled() end
-    end)
-  end)
-  -- The original's window fade sliders (COptionsWnd::WndNotification, CXWndManager::SetGlobal*): they set every
-  -- window's value at once and keep it in the UI ini's [Main].
-  section("Windows", function()
-    local function global(label, key, default, count, write, text, tooltip)
-      local raw = tonumber(API.settings.UiIni("Main", key) or "") or default
-      local v = write.from(raw)
-      row(label, tooltip, function()
-        local nv, changed = ui.SliderInt("##" .. key, v, 0, count - 1, text(v))
-        if changed and nv ~= v then API.settings.SetUiIni("Main", key, tostring(write.to(nv))) end
-      end)
-    end
-    global("Window Transparency", "GlobalAlpha", 255, 230,
-      { from = function(a) return math.max(0, a - 26) end, to = function(v) return v + 26 end },
-      function(v) return string.format("%d %%", (v + 26) * 100 // 255) end,
-      "How opaque every window is when the mouse is over it.")
-    global("Fade-to Transparency", "GlobalFadeToAlpha", 128, 256,
-      { from = function(a) return a end, to = function(v) return v end },
-      function(v) return string.format("%d %%", v * 100 // 255) end,
-      "How opaque a window becomes once the mouse has left it: the windows with Fades ticked in their right-click menu.")
-    global("Fade Delay (seconds)", "GlobalFadeDelay", 2000, 21,
-      { from = function(ms) return ms // 500 end, to = function(v) return v * 500 end },
-      function(v) return string.format("%.1f", v * 0.5) end,
-      "How long a window with Fades waits after the mouse leaves it before it fades.")
-    global("Fade Duration (seconds)", "GlobalFadeDuration", 500, 20,
-      { from = function(ms) return math.max(0, ms // 500 - 1) end, to = function(v) return (v + 1) * 500 end },
-      function(v) return string.format("%.1f", v * 0.5 + 0.5) end,
-      "How long a window takes to fade, in or out.")
-    -- Hailstone: the window dock (dock.lua, lib/hud.lua)
-    row("Window Dock",
-      "Hailstone: the roll-up button beside a window's close box puts the window in the dock, a strip with a button " ..
-      "for each. Off: the window rolls up to its title bar.", function()
-        local v, changed = ui.Checkbox("##hud.dock", ui.GetSetting("hud.dock") == "1")
-        if changed then ui.SetSetting("hud.dock", v and "1" or "0") end
-      end)
-    -- Hailstone: whether a window closed rolled up opens rolled up again (lib/hud.lua hud.Dialog; hud.reopen)
-    row("Reopened Windows",
-      "Hailstone: a window you close while it is rolled up opens rolled up again (Keep rolled up), or always opens " ..
-      "unrolled (Always unrolled).", function()
-        local current = ui.GetSetting("hud.reopen") == "unrolled" and 2 or 1
-        if ui.BeginCombo("##hud.reopen", REOPEN_LABELS[current]) then
-          for i, label in ipairs(REOPEN_LABELS) do
-            if ui.Selectable(label, i == current) then ui.SetSetting("hud.reopen", REOPEN_VALUES[i]) end
-          end
-          ui.EndCombo()
-        end
-      end)
-    -- Hailstone: grid snapping for dragged windows (lib/snap.lua; also in every window's right-click menu)
-    local snapOn = snap.On()
-    row("Snap Windows to Grid",
-      "Hailstone: a dragged window lines up on a grid. Hold Shift while dragging to place it freely.", function()
-        local v, changed = ui.Checkbox("##hud.snap", snapOn)
-        if changed then ui.SetSetting("hud.snap", v and "1" or "0") end
-      end)
-    if snapOn then
-      row("Grid Size", "The grid's spacing, in pixels at a UI scale of 100 %.", function()
-        local v, changed = ui.SliderInt("##hud.snap.size", snap.Size(), snap.MIN_SIZE, snap.MAX_SIZE)
-        if changed then ui.SetSetting("hud.snap.size", tostring(v)) end
-      end)
-    end
   end)
   -- The original's Particles tabs (Spell, Environment, Actor): each kind's density (COptionsWnd's density combos;
   -- /particledensity sets the environment's).
@@ -1712,8 +1493,11 @@ local function graphicsTab()
     end)
     -- The scene behind character select (display.select_scene): Hailstone's, the original's, then each of select-scenes/.
     local scene = API.settings.Option("select_scene")
-    if scene ~= nil then
+    if scene ~= nil or API.settings.Option("login_character") ~= nil then
       panel("Character & NPC - Select Screen", function()
+        check("login_character", "Character on Login Screen",
+          "Show your picked character behind the login card from the start. Takes extra work when Hailstone starts and more power.")
+        if scene == nil then return end
         row("Scene", "The scene behind character select and creation, and your character on the login screen. Install more from Add-ons.",
           function()
             local choices = API.settings.OptionChoices("select_scene")
@@ -2301,59 +2085,330 @@ local QOL_COLOURS = {
   { "Slot Text Colour", "qol_color_slot_text", "the words of each effect slot line (its numbers take the Number Colour)" },
 }
 
-local function qolTab()
-  section("NPCs", function()
-    qolCheck("qol_npc_level", "NPC Level",
-      "Hailstone: an NPC's level after its name, on its name plate, in the target window and on the map, as [12]. Merchants, bankers and trainers show none.")
-    qolCheck("qol_npc_class", "NPC Class",
-      "Hailstone: an NPC's class after its name, on its name plate and in the target window, as [12 WAR]. Only the classes players can be.")
+-- The Interface page: what most players set first, then a panel for each part of the HUD and the windows.
+local interface = {}
+
+function interface.profiles()
+  row("Settings Profiles", "Save, copy or share settings. Review a code before importing it.", function()
+    if ui.Button("Open Settings Profiles", -1, 0) then API.chat.Submit(1, "/settingsprofiles") end
   end)
-  section("Spells", function()
-    qolCheck("show_extended_spell_data", "Spell Slot Details",
-      "Hailstone: the Spell Info window and the books' spell details also show recovery and recast times, range, each effect slot and the landing and wear-off messages. Off, only what the original shows.")
-    qolCheck("qol_buff_slot_details", "Buff Slot Details",
-      "Hailstone: a buff or song's tooltip also lists its effect slots, in the colours below, with the values at your level.")
-    -- The spell and item windows' colours (game/spell_slot_colors.h), with Spell Slot Details off too: ImGui's
-    -- colour editor per colour (a click on its swatch opens the picker); Default Colors puts all four back.
-    local canReset = true
-    for _, c in ipairs(QOL_COLOURS) do
-      local name = c[2]
-      local rgb = API.settings.Option(name)
-      if rgb then
-        canReset = canReset and canChange(name)
-        row(c[1], "Hailstone: the colour of " .. c[3] .. " in the spell and item windows.", function()
-          if not canChange(name) then ui.BeginDisabled() end
-          ui.SetNextItemWidth(220 * U)
-          local r, g, b, changed = ui.ColorEdit3("##" .. name, (rgb >> 16 & 0xff) / 255, (rgb >> 8 & 0xff) / 255, (rgb & 0xff) / 255)
-          if changed then
-            local function byte(v) return math.max(0, math.min(255, math.floor(v * 255 + 0.5))) end
-            setOption(name, byte(r) << 16 | byte(g) << 8 | byte(b))
-          end
-          if not canChange(name) then ui.EndDisabled() end
-        end, name)
-      end
-    end
-    row("", nil, function()
-      if not canReset then ui.BeginDisabled() end
-      if ui.Button("Default Colors##qol") and canReset then
-        for _, c in ipairs(QOL_COLOURS) do setOption(c[2], -1) end
-      end
-      if not canReset then ui.EndDisabled() end
+  if API.layoutProfiles and API.layoutProfiles.List then
+    row("Layout Profiles", "Save and switch between named window layouts and chat settings.", function()
+      if ui.Button("Manage Profiles", -1, 0) then API.windows.Show("LayoutProfilesWindow", true) end
     end)
-  end)
-  section("Map", function()
-    qolCheck("qol_map_npcs", "NPCs in Consider Colours",
-      "Hailstone: the map and minimap mark living NPCs in their consider colours (/mapfilter npc and npcconcolor).")
-    qolCheck("qol_map_target_line", "Line to Your Target",
-      "Hailstone: the map and minimap draw a line from you to your target (/mapfilter target and targetline).")
-    qolCheck("qol_map_click_target", "Click an NPC to Target It",
-      "Hailstone: a click on an NPC's mark on the map or minimap targets it. A click elsewhere on the minimap still opens the map.")
-    qolCheck("qol_map_shift_nav", "Shift-Click to Walk There",
-      "Hailstone: Shift + click on the map or minimap walks you there (the navigator, as /nav), or to the NPC whose mark you clicked.")
-    if API.settings.Option("qol_map_held") == 1 then
-      note("The map draws none of these now: vanilla maps are on, or this server does not allow /mapfilter.")
+  end
+  check("offer_layout_copy", "Offer Layouts to New Characters",
+    "Hailstone: a character's first time in the world opens Copy Layout, to start from another character's windows, hot buttons and settings.")
+end
+
+function interface.appearance()
+  local uiName = API.settings.Option("ui_name")
+  if uiName ~= nil then
+    local names, info = API.settings.OptionChoices("ui_name"), API.settings.OptionChoices("ui_name_info")
+    local packs = API.Supports("interfaces", "List") and API.interfaces.List() or {}
+    local function infoOf(i)
+      local d, input = (info[i] or ""):match("^(.-)\n(.*)$")
+      return (d or "") .. ((input and input ~= "") and ("\nMade for: " .. input) or "")
     end
+    row("User Interface", "The look and layout of every window, kept for this server. Installed UI addons appear here automatically.", function()
+      if ui.BeginCombo("##ui_name", names[uiName + 1] or "?") then
+        for i, n in ipairs(names) do
+          local available = not packs[i] or packs[i].available ~= false
+          ui.BeginDisabled(not available)
+          if ui.Selectable(n .. "##ui" .. i, i - 1 == uiName) then setOption("ui_name", i - 1) end
+          ui.EndDisabled()
+          if ui.IsItemHovered(ui.HoveredFlags.DelayShort | ui.HoveredFlags.AllowWhenDisabled) then
+            showTip(infoOf(i) .. (available and "" or ("\nUnavailable: " .. (packs[i].reason or ""))))
+          end
+        end
+        ui.EndCombo()
+      end
+    end, "ui_name")
+  end
+  if API.Supports("interfaces", "Status") then
+    local state = API.interfaces.Status().state
+    if state == "fallback" or state == "error" then
+      note("The chosen interface did not load as it should. See Interface Details below.")
+    end
+  end
+  -- The running UI's colour palettes (the global ui_palette its theme sets up: classic's palette.lua, modern's
+  -- lib/theme.lua); a pick shows at once and is kept in the UI's own settings.
+  if ui_palette then
+    local list, current = ui_palette.list(), ui_palette.current()
+    local shown = list[1] and list[1].name or "?"
+    for _, p in ipairs(list) do if p.id == current then shown = p.name end end
+    row("Colour Palette", "The colours of every window of this interface. Changes at once.", function()
+      if ui.BeginCombo("##ui_palette", shown) then
+        for _, p in ipairs(list) do
+          if ui.Selectable(p.name .. "##pal" .. p.id, p.id == current) then ui_palette.set(p.id) end
+          tip(p.description)
+        end
+        ui.EndCombo()
+      end
+    end)
+  end
+  -- The original's General page font button and list (the system's faces; /fontface).
+  local fonts = API.settings.OptionChoices("font_face")
+  if fonts and #fonts > 0 then
+    combo("font_face", "Current Font", fonts, "The face every window's text is drawn in (/fontface).")
+  end
+  combo("font_size", "Font Size", FONT_SIZE_NAMES,
+    "The size of the text in every window. Takes effect at once. UI Scale sizes the windows too.", FONT_SIZES)
+  combo("ui_scale", "UI Scale", SCALE_NAMES,
+    "The size of the windows and text. Takes effect the next time the game starts.", SCALES)
+  local want, now = API.settings.Option("ui_scale"), API.settings.Option("ui_scale_now")
+  if want and want > 0 and now and want ~= now then
+    note("Restart the game to change the UI scale (now " .. now .. " %).")
+  end
+end
+
+-- What each line of Interface Details says (lib/interface_status.lua's labels; its "Details <n>" are messages).
+interface.detailHelp = {
+  ["Selected UI"] = "The interface chosen under User Interface.",
+  ["Loaded UI"] = "The interface that is running. It differs from the chosen one while that waits to load or cannot.",
+  ["Interface ID"] = "The running interface's own name, as its files and hailstone.ini use it.",
+  ["Load state"] = "Whether the chosen interface is running, waits to load, or was replaced by another because it cannot run.",
+  Source = "Whether the running interface came with Hailstone or from an add-on.",
+  Unavailable = "Why the chosen interface cannot run.",
+  ["Based on"] = "The interfaces the running one takes its missing windows from.",
+  Scripts = "How many of the interface's script files loaded, and how many had errors.",
+  ["Lua windows"] = "How many windows the interface's scripts have made.",
+}
+
+-- For finding what is wrong with an interface, and for reporting it: nothing here can be changed.
+function interface.details()
+  for _, entry in ipairs(interfaceStatus(API.interfaces.Status())) do
+    row(entry[1], interface.detailHelp[entry[1]] or "A message from loading the interface.",
+      function() ui.TextWrapped(entry[2]) end)
+  end
+end
+
+-- The original's window fade sliders (COptionsWnd::WndNotification, CXWndManager::SetGlobal*): they set every window's
+-- value at once and keep it in the UI ini's [Main]. (The HUD's own fading is idleFadeOptions.)
+function interface.transparency()
+  local function global(label, key, default, count, write, text, tooltip)
+    local raw = tonumber(API.settings.UiIni("Main", key) or "") or default
+    local v = write.from(raw)
+    row(label, tooltip, function()
+      local nv, changed = ui.SliderInt("##" .. key, v, 0, count - 1, text(v))
+      if changed and nv ~= v then API.settings.SetUiIni("Main", key, tostring(write.to(nv))) end
+    end)
+  end
+  global("Window Transparency", "GlobalAlpha", 255, 230,
+    { from = function(a) return math.max(0, a - 26) end, to = function(v) return v + 26 end },
+    function(v) return string.format("%d %%", (v + 26) * 100 // 255) end,
+    "How opaque every window is when the mouse is over it. The health bars, hotbars and other HUD pieces have settings of their own under HUD & Windows - Idle Fading.")
+  global("Fade-to Transparency", "GlobalFadeToAlpha", 128, 256,
+    { from = function(a) return a end, to = function(v) return v end },
+    function(v) return string.format("%d %%", v * 100 // 255) end,
+    "How opaque a window becomes once the mouse has left it: the windows with Fades ticked in their right-click menu.")
+  global("Fade Delay (seconds)", "GlobalFadeDelay", 2000, 21,
+    { from = function(ms) return ms // 500 end, to = function(v) return v * 500 end },
+    function(v) return string.format("%.1f", v * 0.5) end,
+    "How long a window with Fades waits after the mouse leaves it before it fades.")
+  global("Fade Duration (seconds)", "GlobalFadeDuration", 500, 20,
+    { from = function(ms) return math.max(0, ms // 500 - 1) end, to = function(v) return (v + 1) * 500 end },
+    function(v) return string.format("%.1f", v * 0.5 + 0.5) end,
+    "How long a window takes to fade, in or out.")
+end
+
+function interface.windows()
+  local refresh = API.settings.Option("ui_refresh_fps")
+  if refresh ~= nil then
+    local uncapped = 121 -- slider endpoint after 120 FPS, saved as 0 by the host option
+    row("UI Refresh Rate", "How often the HUD and windows are drawn again. A lower rate leaves more time for the game's own frames. A click or key press still shows at once, whatever the rate. Uncapped draws them every frame.", function()
+      local shown = refresh == 0 and "Uncapped" or (refresh .. " FPS")
+      local v, changed = ui.SliderInt("##ui_refresh_fps", refresh == 0 and uncapped or refresh, 15, uncapped, shown)
+      if changed then setOption("ui_refresh_fps", v >= uncapped and 0 or v) end
+    end, "ui_refresh_fps")
+  end
+  check("hotbutton_extras", "More Hot Button States",
+    "Hailstone: hot buttons of the Actions window's skills show their timers, Melee Attack lights while auto attack is on, Sit while sitting.")
+  -- Hailstone: the window dock (dock.lua, lib/hud.lua)
+  row("Window Dock",
+    "Hailstone: the roll-up button beside a window's close box puts the window in the dock, a strip with a button " ..
+    "for each. Off: the window rolls up to its title bar.", function()
+      local v, changed = ui.Checkbox("##hud.dock", ui.GetSetting("hud.dock") == "1")
+      if changed then ui.SetSetting("hud.dock", v and "1" or "0") end
+    end)
+  -- Hailstone: whether a window closed rolled up opens rolled up again (lib/hud.lua hud.Dialog; hud.reopen)
+  row("Reopened Windows",
+    "Hailstone: a window you close while it is rolled up opens rolled up again (Keep rolled up), or always opens " ..
+    "unrolled (Always unrolled).", function()
+      local current = ui.GetSetting("hud.reopen") == "unrolled" and 2 or 1
+      if ui.BeginCombo("##hud.reopen", REOPEN_LABELS[current]) then
+        for i, label in ipairs(REOPEN_LABELS) do
+          if ui.Selectable(label, i == current) then ui.SetSetting("hud.reopen", REOPEN_VALUES[i]) end
+        end
+        ui.EndCombo()
+      end
+    end)
+  -- Hailstone: grid snapping for dragged windows (lib/snap.lua; also in every window's right-click menu)
+  local snapOn = snap.On()
+  row("Snap Windows to Grid",
+    "Hailstone: a dragged window lines up on a grid. Hold Shift while dragging to place it freely.", function()
+      local v, changed = ui.Checkbox("##hud.snap", snapOn)
+      if changed then ui.SetSetting("hud.snap", v and "1" or "0") end
+    end)
+  if snapOn then
+    row("Grid Size", "The grid's spacing, in pixels at a UI scale of 100 %.", function()
+      local v, changed = ui.SliderInt("##hud.snap.size", snap.Size(), snap.MIN_SIZE, snap.MAX_SIZE)
+      if changed then ui.SetSetting("hud.snap.size", tostring(v)) end
+    end)
+  end
+  check("context_menus", "Allow Context Menus", "Right-clicking a window opens its menu, with its lock, fade and other choices. The player menu needs this on too.")
+  -- menus.lua's menus.scale (this pack's look: the size its context menus draw at; Ctrl+wheel over a menu too)
+  row("Menu Size", "The size of right-click menus and their text. Ctrl+mouse wheel over a menu changes it too.", function()
+    local v = math.floor((tonumber(ui.GetSetting("menus.scale")) or 1.25) * 100 + 0.5)
+    local nv, changed = ui.SliderInt("##menus.scale", v, 75, 200, v .. " %")
+    if changed then ui.SetSetting("menus.scale", string.format("%.2f", nv / 100)) end
   end)
+end
+
+function interface.targeting()
+  qolCheck("qol_npc_level", "NPC Level",
+    "Hailstone: an NPC's level after its name, on its name plate, in the target window and on the map, as [12]. Merchants, bankers and trainers show none.")
+  qolCheck("qol_npc_class", "NPC Class",
+    "Hailstone: an NPC's class after its name, on its name plate and in the target window, as [12 WAR]. Only the classes players can be.")
+  check("target_click_help", "Target Click Shows Help",
+    "Show help text when you left click on a target object or player.")
+end
+
+function interface.tabKey()
+  check("tab_skip_pets", "Tab Skips Pets",
+    "Hailstone: the NPC target keys (Tab, F8) skip players' pets and mercenaries.")
+  check("tab_target_through_walls", "Tab Target Through Walls and Doors",
+    "Hailstone: the NPC target keys (Tab, F8) also select NPCs behind walls and closed doors. Off, they skip them, as in the original.")
+  check("tab_target_offscreen", "Tab Target Off-Screen",
+    "Hailstone: the NPC target keys (Tab, F8) also select nearby NPCs outside the camera view, including behind you, as the original does.")
+end
+
+function interface.rightClick()
+  check("player_menu", "Player Right-Click Menu",
+    "Hailstone: right-clicking another player opens a menu (Send Tell, Invite to Group, Invite to Raid, Trade, Inspect) instead of inspecting them. Needs context menus allowed.")
+  check("right_click_consider", "Right-Click to Consider",
+    "Right-click an NPC to consider it, as the original client always does. Hailstone: turn it off to make the right click do nothing. NPCs with their own right-click interaction, such as merchants, keep that action.")
+  check("right_click_corpse_consider", "Right-Click Corpse Consider",
+    "Right-click a corpse you cannot loot, such as one out of range, to consider it and see its decay timer, as the original client always does. Hailstone: turn it off to make that right click do nothing.")
+end
+
+-- Hailstone's target ring settings (app/target_ring.cpp; docs/graphics.md "The target ring"): its color for each con
+-- (the color picker, hs.ClickChild TargetRingColor<n>), how opaque and how bright it is, and its cues.
+function interface.targetRing()
+  check("show_target_ring", "Show 3D Target Ring", "Show ground rings under your target and your raid's main assist targets. The settings below change how yours looks.")
+  check("target_ring_cues", "Cues",
+    "Hailstone: the ring sweeps in when you change target, and turns faster and pulses while you auto attack.")
+  check("target_ring_xray", "Through Models",
+    "Hailstone: the part of the ring hidden behind characters and walls shows faintly through them.")
+  slider("target_ring_opacity", "Opacity", 25, 200, pct, "How solid the ring is, against the con color's own.")
+  slider("target_ring_glow", "Glow", 0, 100, pct, "How brightly the ring's core shines (with the bloom).")
+  -- Max Size (game::cap_ring_radius): 4 .. 40 units, and the slider's top end (41) is Off, the original's size.
+  local maxSize = API.settings.Option("target_ring_max_size")
+  if maxSize ~= nil then
+    row("Max Size", "Hailstone: the largest the ring gets, so a giant's or a dragon's does not fill the screen; "
+        .. "a smaller ring is left as it is. About 6 is a human's. All the way right is Off: every ring at its "
+        .. "own size, as on the original client.", function()
+      local v = maxSize == 0 and 41 or maxSize
+      local nv, changed = ui.SliderInt("##target_ring_max_size", v, 4, 41, v > 40 and "Off" or tostring(v))
+      if changed and nv ~= v then setOption("target_ring_max_size", nv > 40 and 0 or nv) end
+    end, "target_ring_max_size")
+  end
+  local canResetColours = true
+  for i, con in ipairs(RING_CONS) do
+    local name = "target_ring_color_" .. (i - 1)
+    local rgb = API.settings.Option(name)
+    if rgb then
+      canResetColours = canResetColours and canChange(name)
+      row(con[1], "Hailstone: the ring's color for a target that cons " .. con[2] .. ". Click to change it.", function()
+        colorButton(name, rgb, "##ringcolor" .. i, "TargetRingColor" .. (i - 1))
+      end, name)
+    end
+  end
+  row("", "Put the ring's con colors back to the original's.", function()
+    if not canResetColours then ui.BeginDisabled() end
+    if ui.Button("Default Colors") and canResetColours then API.windows.ClickChild(WINDOW, "TargetRingColorDefault") end
+    if not canResetColours then ui.EndDisabled() end
+  end)
+end
+
+function interface.items()
+  check("item_compare", "Compare Items",
+    "Hailstone: an item's tooltip and its details show what wearing it instead of what you wear would change: your HP, mana, AC, stats and resists as the game works them out, caps included.")
+  check("item_compare_verdict", "Upgrade Verdict",
+    "Hailstone: the comparison also says Upgrade, Downgrade or Mixed, weighing the changes by what matters for your class. It is a guide: the numbers are always shown.")
+  check("item_show_id", "Show Item ID",
+      "Hailstone: shows the item ID at the bottom of the inspection window's description.")
+  -- inventory.lua's inventory.slot_size (default 36 px; 32..64 px)
+  row("Inventory Slot Size", "The default size of worn and carried slots in the Inventory window (32 to 64 px). Resizing the window still scales the paper doll slots up to 64 px.", function()
+    local v = math.floor((tonumber(ui.GetSetting("inventory.slot_size")) or 36) + 0.5)
+    if v < 32 then v = 32 elseif v > 64 then v = 64 end
+    local nv, changed = ui.SliderInt("##inventory.slot_size", v, 32, 64, v .. " px")
+    if changed then ui.SetSetting("inventory.slot_size", tostring(nv)) end
+  end)
+end
+
+function interface.spells()
+  check("replace_gem_spell", "Drop Replaces a Memorized Spell",
+    "Hailstone: a spell dragged from the spell book onto a gem that holds another spell memorizes in its place. Off, forget the old spell first, as in the original.")
+  qolCheck("show_extended_spell_data", "Spell Slot Details",
+    "Hailstone: the Spell Info window and the books' spell details also show recovery and recast times, range, each effect slot and the landing and wear-off messages. Off, only what the original shows.")
+  qolCheck("qol_buff_slot_details", "Buff Slot Details",
+    "Hailstone: a buff or song's tooltip also lists its effect slots, in the colours under Text Colors, with the values at your level.")
+end
+
+function interface.textColors()
+  -- The spell and item windows' colours (game/spell_slot_colors.h), with Spell Slot Details off too: ImGui's
+  -- colour editor per colour (a click on its swatch opens the picker); Default Colors puts them all back.
+  local canReset = true
+  for _, c in ipairs(QOL_COLOURS) do
+    local name = c[2]
+    local rgb = API.settings.Option(name)
+    if rgb then
+      canReset = canReset and canChange(name)
+      row(c[1], "Hailstone: the colour of " .. c[3] .. " in the spell and item windows.", function()
+        if not canChange(name) then ui.BeginDisabled() end
+        ui.SetNextItemWidth(220 * U)
+        local r, g, b, changed = ui.ColorEdit3("##" .. name, (rgb >> 16 & 0xff) / 255, (rgb >> 8 & 0xff) / 255, (rgb & 0xff) / 255)
+        if changed then
+          local function byte(v) return math.max(0, math.min(255, math.floor(v * 255 + 0.5))) end
+          setOption(name, byte(r) << 16 | byte(g) << 8 | byte(b))
+        end
+        if not canChange(name) then ui.EndDisabled() end
+      end, name)
+    end
+  end
+  row("", "Put all eight colours back to their defaults.", function()
+    if not canReset then ui.BeginDisabled() end
+    if ui.Button("Default Colors##qol") and canReset then
+      for _, c in ipairs(QOL_COLOURS) do setOption(c[2], -1) end
+    end
+    if not canReset then ui.EndDisabled() end
+  end)
+end
+
+function interface.map()
+  qolCheck("qol_map_npcs", "NPCs in Consider Colours",
+    "Hailstone: the map and minimap mark living NPCs in their consider colours (/mapfilter npc and npcconcolor).")
+  qolCheck("qol_map_target_line", "Line to Your Target",
+    "Hailstone: the map and minimap draw a line from you to your target (/mapfilter target and targetline).")
+  qolCheck("qol_map_click_target", "Click an NPC to Target It",
+    "Hailstone: a click on an NPC's mark on the map or minimap targets it. A click elsewhere on the minimap still opens the map.")
+  qolCheck("qol_map_shift_nav", "Shift-Click to Walk There",
+    "Hailstone: Shift + click on the map or minimap walks you there (the navigator, as /nav), or to the NPC whose mark you clicked.")
+  if API.settings.Option("qol_map_held") == 1 then
+    note("The map draws none of these now: vanilla maps are on, or this server does not allow /mapfilter.")
+  end
+  combo("find_trail_style", "Find Trail", { "Gold line (default)", "Rainbow trail" },
+    "Choose the gold ground line or thin, winding rainbow strands hovering a few feet above the terrain along your Find route.")
+end
+
+function interface.pet()
+  row("Pet layout", "Stock: the usual window, with your Unit Frame Manager design. Commands: attack and movement buttons with switches for Taunt, Hold and Focus. Compact: the main six commands in two rows. Pack view: health bars for more pets too, where the server sends them.",
+    petLayout.Combo)
+  if petLayout.Current() ~= "Stock" then
+    row("Show pet banner", "Use the larger illustrated header on all three pet dashboards.", petLayout.BannerCheckbox)
+  end
+  check("pet_window_popup", "Pet Window Auto-Popup", "The pet window opens by itself when you get a pet.")
 end
 
 -- Add-ons own their sections and the values behind these controls. Browse by owner, then by the order the add-on
@@ -2410,8 +2465,6 @@ end
 
 -- ---------------------------------------------------------------- window
 local WINDOW_SECTIONS = { Window = true, Picture = true, ["Frame Rates"] = true }
-local HUD_SECTIONS = { Interface = true, ["Idle fading"] = true, ["Offscreen Group Indicators"] = true,
-  ["Target Ring"] = true, Windows = true }
 local CHARACTER_SECTIONS = { Character = true, Combat = true, Items = true, Purchases = true,
   ["Mercenaries and Offline Mode"] = true, ["Movement and Clicking"] = true }
 local SOCIAL_SECTIONS = { Social = true, Mail = true }
@@ -2455,8 +2508,26 @@ local function interfacePage()
   drawLink(nameplateLink)
   drawLink(overlayLink)
   drawLink(mapLink)
-  drawSections(displayTab, HUD_SECTIONS)
-  if search ~= "" or ui.CollapsingHeader("Nameplate, spell and map conveniences") then qolTab() end
+  section("Profiles", interface.profiles)
+  section("Appearance", interface.appearance)
+  panel("HUD & Windows", interface.windows, function()
+    panel("HUD & Windows - Transparency", interface.transparency)
+    panel("HUD & Windows - Idle Fading", idleFadeOptions)
+    panel("HUD & Windows - Group Arrows", indicatorOptions)
+    panel("HUD & Windows - Pet Window", interface.pet)
+  end)
+  panel("Targeting", interface.targeting, function()
+    panel("Targeting - Tab Key", interface.tabKey)
+    panel("Targeting - Right-Click", interface.rightClick)
+    panel("Targeting - Target Ring", interface.targetRing)
+  end)
+  panel("Items & Spells", nil, function()
+    panel("Items & Spells - Items", interface.items)
+    panel("Items & Spells - Spells", interface.spells)
+    panel("Items & Spells - Text Colors", interface.textColors)
+  end)
+  panel("Map & Navigation", interface.map)
+  if API.Supports("interfaces", "Status") then panel("Interface Details", interface.details) end
 end
 
 local function controlsPage()

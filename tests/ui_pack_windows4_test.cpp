@@ -1850,6 +1850,164 @@ TEST_CASE("UI packs (modern): the Options window's graphics settings are in pane
     ImGui::DestroyContext(ctx);
 }
 
+// Interface: the managers, profiles and the look of the UI in view; the rest in panels, closed at first.
+TEST_CASE("UI packs (modern): the Options window's interface settings are in panels, with sub panels") {
+    fs::path src = fs::path(__FILE__).parent_path().parent_path() / "ui" / "modern";
+    hailstone::test::ScratchDir dir_scratch("ui_pack_interface_panels_test");
+    fs::path dir = dir_scratch.path();
+    fs::create_directories(dir / "game");
+    fs::copy(src, dir / "modern", fs::copy_options::recursive);
+    ImGuiContext* ctx = ImGui::CreateContext();
+    ImGui::GetIO().IniFilename = nullptr;
+    ImGui::GetIO().BackendFlags |= ImGuiBackendFlags_RendererHasTextures; // 1.92: the atlas is built by NewFrame
+    {
+        Session s(dir, "modern");
+        s.host.find_option = [](std::string_view o) -> std::optional<int> {
+            if (o.ends_with("_blocked")) return 0;
+            return 1;
+        };
+        s.host.option_choices = [](std::string_view) { return std::vector<std::string>{"Default", "Other"}; };
+        ui::InterfaceStatus status;
+        status.selected.id = status.loaded.id = "modern";
+        status.selected.name = status.loaded.name = "Modern";
+        status.state = "ready";
+        status.script_count = status.loaded_script_count = 12;
+        status.window_count = 35;
+        s.host.interface_status = [&] { return status; };
+        lua_State* L = s.lua.state();
+        REQUIRE(s.lua.set_setting("options.section", "Interface"));
+        REQUIRE(s.lua.set_setting("hud.idleFade.fade", "1"));
+        // `forced`: the panels held open. `order`: the last frame's panels; `inside`: the panel each row was drawn in.
+        REQUIRE(luaL_dostring(L, R"lua(
+            forced, order, inside, headings, query, panelNow = {}, {}, {}, {}, "", nil
+            local header, wrapped, separator, input = ui.CollapsingHeader, ui.TextWrapped, ui.SeparatorText,
+                ui.InputTextWithHint
+            ui.CollapsingHeader = function(label, ...)
+                order[#order + 1] = label
+                local open = header(label, ...)
+                if all or forced[label] then open = true end
+                panelNow = open and label or nil
+                return open
+            end
+            ui.TextWrapped = function(label, ...)
+                inside[label] = panelNow or "none"
+                return wrapped(label, ...)
+            end
+            ui.SeparatorText = function(label, ...)
+                headings[label] = true
+                return separator(label, ...)
+            end
+            ui.InputTextWithHint = function(label, ...)
+                local value, changed = input(label, ...)
+                if label == "##optionssearch" then return query, value ~= query end
+                return value, changed
+            end
+            hs.ShowWindow("OptionsWindow", true)
+        )lua") == LUA_OK);
+        auto run = [&](const char* code) {
+            const int rc = luaL_dostring(L, code);
+            const std::string error = rc == LUA_OK ? "" : lua_tostring(L, -1);
+            INFO(error);
+            REQUIRE(rc == LUA_OK);
+        };
+        auto frame = [&](const char* setup) {
+            run(setup);
+            s.frames(3);
+            run("order, inside, headings, panelNow = {}, {}, {}, nil");
+            s.frames(1);
+            CHECK(ImGui::FindWindowByName("UI errors") == nullptr);
+        };
+        frame("");
+        run(R"lua(
+            local names = table.concat(order, "|")
+            assert(names == "HUD & Windows|Targeting|Items & Spells|Map & Navigation|Interface Details", names)
+            assert(headings["Managers"] and headings["Profiles"] and headings["Appearance"])
+            assert(inside["Settings Profiles"] == "none" and inside["UI Scale"] == "none")
+            assert(not inside["Menu Size"] and not inside["Window Dock"] and not inside["Character on Login Screen"])
+            assert(not inside["Selected UI"] and not inside["Lua windows"])
+        )lua");
+        frame("all = true");
+        run(R"lua(
+            local names = table.concat(order, "|")
+            assert(names == "HUD & Windows|HUD & Windows - Transparency|HUD & Windows - Idle Fading|"
+                .. "HUD & Windows - Group Arrows|HUD & Windows - Pet Window|Targeting|Targeting - Tab Key|Targeting - Right-Click|Targeting - Target Ring|"
+                .. "Items & Spells|Items & Spells - Items|Items & Spells - Spells|Items & Spells - Text Colors|"
+                .. "Map & Navigation|Interface Details", names)
+            local expected = {
+                ["Window Dock"] = "HUD & Windows", ["Snap Windows to Grid"] = "HUD & Windows",
+                ["Allow Context Menus"] = "HUD & Windows", ["Menu Size"] = "HUD & Windows",
+                ["UI Refresh Rate"] = "HUD & Windows", ["More Hot Button States"] = "HUD & Windows",
+                ["Window Transparency"] = "HUD & Windows - Transparency",
+                ["Fade Duration (seconds)"] = "HUD & Windows - Transparency", ["NPC Level"] = "Targeting", ["Target Click Shows Help"] = "Targeting",
+                ["Tab Skips Pets"] = "Targeting - Tab Key", ["Right-Click to Consider"] = "Targeting - Right-Click",
+                ["Show 3D Target Ring"] = "Targeting - Target Ring", ["Red Con"] = "Targeting - Target Ring",
+                ["Compare Items"] = "Items & Spells - Items", ["Inventory Slot Size"] = "Items & Spells - Items",
+                ["Spell Slot Details"] = "Items & Spells - Spells", ["Recast Colour"] = "Items & Spells - Text Colors",
+                ["Find Trail"] = "Map & Navigation", ["Line to Your Target"] = "Map & Navigation",
+                ["Pet layout"] = "HUD & Windows - Pet Window",
+                ["Pet Window Auto-Popup"] = "HUD & Windows - Pet Window",
+                ["Selected UI"] = "Interface Details", ["Loaded UI"] = "Interface Details",
+                ["Interface ID"] = "Interface Details", Scripts = "Interface Details",
+                ["Lua windows"] = "Interface Details",
+            }
+            -- Idle fading is one feature: every one of its settings in the one panel.
+            for _, label in ipairs({ "Fade while idle", "Idle opacity", "Stay visible", "Fade duration", "Show on hover",
+                "Show on change", "In combat", "Have a target", "Have a pet" }) do
+                expected[label] = "HUD & Windows - Idle Fading"
+            end
+            for label, panel in pairs(expected) do
+                assert(inside[label] == panel, label .. " is in " .. tostring(inside[label]))
+            end
+        )lua");
+        // Every setting on the page has a tooltip.
+        frame(R"lua(
+            tips, rows = {}, {}
+            local wrapped, text, begin, finish = ui.TextWrapped, ui.Text, ui.BeginTable, ui.EndTable
+            local tipRow, tipping, table
+            ui.BeginTable = function(...) table = begin(...) return table end
+            ui.EndTable = function(...) table = false return finish(...) end
+            ui.TextWrapped = function(label, ...)
+                tipRow = label
+                if table then rows[label] = true end
+                return wrapped(label, ...)
+            end
+            ui.IsItemHovered = function() return true end
+            ui.BeginTooltip = function() tipping = true return true end
+            ui.EndTooltip = function() tipping = false end
+            ui.Text = function(label, ...)
+                if tipping then tips[tipRow] = label return end
+                return text(label, ...)
+            end
+        )lua");
+        run(R"lua(
+            assert(rows["UI Scale"] and rows["Menu Size"] and rows["Idle opacity"] and rows["Red Con"])
+            for label in pairs(rows) do
+                assert(tips[label] and tips[label] ~= "", "'" .. label .. "' has no tooltip")
+            end
+            assert(tips["Pet layout"]:find("Compact:", 1, true) and inside["Pet layout"])
+        )lua");
+        // An interface that could not run says so beside the choice, with the details closed.
+        run(R"lua(
+            all, notes = false, {}
+            local disabled = ui.TextDisabled
+            ui.TextDisabled = function(label, ...) notes[label] = true return disabled(label, ...) end
+        )lua");
+        s.frames(2);
+        run("for text in pairs(notes) do assert(not text:find('did not load')) end");
+        status.state = "fallback";
+        s.frames(2);
+        run("assert(notes['The chosen interface did not load as it should. See Interface Details below.'])");
+        status.state = "ready";
+        // The arrows are found by the name their section had.
+        frame("all = false; query = 'offscreen group indicators'");
+        run("assert(headings['HUD & Windows - Group Arrows'] and inside['Show Offscreen Arrows'] and #order == 0)");
+        // The login screen's character is with the scene it stands in, on Graphics & Display.
+        frame("query = 'character on login screen'");
+        run("assert(headings['Character & NPC - Select Screen'] and inside['Character on Login Screen'])");
+    }
+    ImGui::DestroyContext(ctx);
+}
+
 TEST_CASE("UI packs (modern): the Options window adds a light tweak of the player's own by name, and removes it") {
     fs::path src = fs::path(__FILE__).parent_path().parent_path() / "ui" / "modern";
     hailstone::test::ScratchDir dir_scratch("ui_pack_light_tweaks_test");
@@ -2535,24 +2693,20 @@ TEST_CASE("UI packs (modern): Interface edits group indicators and search finds 
     // Record real mouse targets. Sliders are clicked at their upper limit.
     REQUIRE(luaL_dostring(L, R"lua(
         points = {}
+        local header = ui.CollapsingHeader
+        ui.CollapsingHeader = function(label, ...)
+            return header(label, ...) or label == "HUD & Windows" or label == "HUD & Windows - Group Arrows"
+        end
         local input = ui.InputTextWithHint
         ui.InputTextWithHint = function(label, ...)
             local v, changed = input(label, ...)
             if label == "##optionssearch" then
-                interfaceHeadings, interfaceTables, labels = 0, 0, {}
+                labels = {}
                 if query then return query, true end
             end
             return v, changed
         end
-        local heading, beginTable, wrapped = ui.SeparatorText, ui.BeginTable, ui.TextWrapped
-        ui.SeparatorText = function(label, ...)
-            if label == "Interface" then interfaceHeadings = interfaceHeadings + 1 end
-            return heading(label, ...)
-        end
-        ui.BeginTable = function(id, ...)
-            if id == "##Interface" then interfaceTables = interfaceTables + 1 end
-            return beginTable(id, ...)
-        end
+        local wrapped = ui.TextWrapped
         ui.TextWrapped = function(label, ...)
             if labels then labels[label] = true end
             return wrapped(label, ...)
@@ -2576,10 +2730,10 @@ TEST_CASE("UI packs (modern): Interface edits group indicators and search finds 
     ImGui::SetWindowPos("Options##hailstone", {410, 40});
     ImGui::SetWindowSize("Options##hailstone", {780, 1350});
     s.frames(3);
-    // Layout and interaction settings share one heading and one ImGui table.
+    // Profiles are always in view; what is in a closed panel is not drawn.
     REQUIRE(luaL_dostring(L, R"lua(
-        assert(interfaceHeadings == 1 and interfaceTables == 1)
-        assert(labels["Settings Profiles"] and labels["Menu Size"] and labels["Inventory Slot Size"])
+        assert(labels["Settings Profiles"] and labels["Show Offscreen Arrows"])
+        assert(labels["Menu Size"] and not labels["Window Transparency"] and not labels["Inventory Slot Size"])
     )lua") == LUA_OK);
     auto click = [&](const char* label) {
         INFO(label);
@@ -2644,11 +2798,10 @@ TEST_CASE("UI packs (modern): Interface edits group indicators and search finds 
     CHECK(settings.at("group_indicator_fade_span") == 1000);
     CHECK(settings.at("group_indicator_fade_min") == 100);
     CHECK(settings.at("group_indicators") == 0);
-    REQUIRE(luaL_dostring(L, "query = 'interface'") == LUA_OK);
+    REQUIRE(luaL_dostring(L, "query = 'inventory slot size'") == LUA_OK); // in a closed panel
     s.frames(3);
     REQUIRE(luaL_dostring(L, R"lua(
-        assert(interfaceHeadings == 1 and interfaceTables == 1)
-        assert(labels["Settings Profiles"] and labels["Menu Size"])
+        assert(labels["Inventory Slot Size"] and not labels["Settings Profiles"])
     )lua") == LUA_OK);
     CHECK(ImGui::FindWindowByName("UI errors") == nullptr);
 }
@@ -2844,6 +2997,10 @@ TEST_CASE("UI packs: Options changes the Find trail style, Tab targeting and res
                 ui.TextWrapped = function(label, ...)
                     wrapped(label, ...)
                     if notices[label] then record(notices[label]) end
+                end
+                local header = ui.CollapsingHeader
+                ui.CollapsingHeader = function(label, ...)
+                    return header(label, ...) or label == "Map & Navigation"
                 end
                 ui.BeginCombo = function(label, ...)
                     local open = combo(label, ...)
@@ -4378,7 +4535,7 @@ TEST_CASE("UI packs (modern): Options global search edits settings and finds nat
     run(R"lua(assert(labels["Server Chat Filtering"]))lua");
     search("target ring");
     run(R"lua(
-        assert(headings["Target Ring"])
+        assert(headings["Targeting - Target Ring"])
         assert(not headings["Name Plates"])
         assert(not headings["Volume"])
     )lua");
@@ -4390,7 +4547,7 @@ TEST_CASE("UI packs (modern): Options global search edits settings and finds nat
     search("fov");
     run(R"lua(
         assert(labels["Field of View"])
-        assert(not headings["Target Ring"])
+        assert(not headings["Targeting - Target Ring"])
     )lua");
     // Inventory is in UI, outside the selected Movement key filter.
     run("captureAlternate = true");
