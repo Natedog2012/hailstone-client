@@ -14,6 +14,7 @@
 #include <string_view>
 #include <thread>
 #include <utility>
+#include <vector>
 
 #include "app/login_cover.h"
 #include "app/object_index.h"
@@ -24,14 +25,23 @@
 
 namespace hailstone::app {
 
+// What a server's assets folder and the files linked into it (net::asset_folder_links) hold.
+struct ServerFolderFiles {
+    bool any = false;        // a file at all: an overlay that changes nothing has none
+    bool characters = false; // one that may change the character models (assets::may_change_character_files)
+};
+ServerFolderFiles server_folder_files(const std::optional<std::filesystem::path>& folder,
+                                      const std::vector<GameDir::OverlayLink>& links);
+
 // What LoginScenePrep works from: copies, so nothing of the client is read on its thread.
 struct LoginSceneRequest {
     GameDir game;
     std::optional<std::filesystem::path> overlay; // the picked server's assets folder; none without a server
     std::string zone;                             // the scene whose character archives are prepared
     // The archives when the client has them (a copy shares them). Left out, or when the server's files are others than
-    // `game` shows, they are read anew.
+    // `game` shows and these or the last ones may change the models, they are read anew.
     std::optional<assets::CharacterArchiveCache> characters;
+    bool server_characters = false; // `characters` may hold what a server's files changed
     bool luclin = true;
     game::Spawn model;                         // the picked character, dressed (dress_model_player)
     std::optional<std::uint32_t> armor_filter; // display.hero_forge_filter, when it is set
@@ -41,6 +51,7 @@ struct LoginSceneRequest {
 // The picked server's files, looked up on the preparing thread before anything else.
 struct LoginSceneFiles {
     bool any = false;     // the server has files of its own
+    bool characters = false; // some of which may change the character models (ServerFolderFiles)
     bool changed = false; // `game`'s overlay is another than the request's: the client takes it (GameDir::take_overlay)
     std::optional<std::set<std::string>> only; // the overlay files that count (net::server_asset_only)
     GameDir game;

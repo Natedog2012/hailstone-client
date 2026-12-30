@@ -2,6 +2,7 @@
 // --window-size asked for a size) and the display flags as settings for the run (app/display_flags.h).
 #include <doctest/doctest.h>
 
+#include "app/addon_install.h"
 #include "app/display_flags.h"
 #include "app/login_startup.h"
 #include "app/window_desc.h"
@@ -51,6 +52,24 @@ TEST_CASE("window_desc: another --window-size and no saved settings") {
     app::ClientOptions plain;
     CHECK(app::window_desc(plain, nullptr).width == 1280);
     CHECK(app::window_desc(plain, nullptr).height == 720);
+}
+
+TEST_CASE("animation add-ons: told apart by name and version, those switched off and other kinds left out") {
+    std::vector<app::InstalledAddon> installed(3);
+    installed[0].name = "moves";
+    installed[0].kind = AddonKind::Animation;
+    installed[0].version = "1.0";
+    installed[1].name = "script";
+    installed[1].kind = AddonKind::Script;
+    installed[2].name = "more";
+    installed[2].kind = AddonKind::Animation;
+    installed[2].version = "2.1";
+    CHECK(app::animation_addon_versions({}).empty());
+    CHECK(app::animation_addon_versions(installed) == "moves 1.0\nmore 2.1\n");
+    installed[0].version = "1.1";
+    CHECK(app::animation_addon_versions(installed) == "moves 1.1\nmore 2.1\n");
+    installed[0].switched_off = true;
+    CHECK(app::animation_addon_versions(installed) == "more 2.1\n");
 }
 
 TEST_CASE("login scene: an early preparation belongs to its server, scene and look") {

@@ -64,8 +64,8 @@ TEST_CASE("Box sets: the file keeps every set, its options and its entries") {
     CHECK(r.entries[1].character.empty());
     const BoxSet& g = back.sets[1];
     CHECK(g.pacing == BoxPacing::Ready); // the defaults
-    CHECK(g.delay == 3);
-    CHECK(g.max_loading == 4);
+    CHECK(g.delay == 1);
+    CHECK(g.max_loading == 6);
     CHECK_FALSE(g.launcher);
     REQUIRE(g.entries.size() == 2);
     CHECK_FALSE(g.entries[0].headless);

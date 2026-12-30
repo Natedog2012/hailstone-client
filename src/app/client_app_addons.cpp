@@ -386,10 +386,8 @@ void ClientApp::update_addons() {
         if (automation_) automation_->refresh_managed_addons();
         refresh_ui_packs(true);
         // An animation pack installed, updated, removed or switched: its key, and the models that play a pack read again.
-        std::string packs;
-        for (const auto& a : installed_now)
-            if (a.kind == AddonKind::Animation && addon_enabled(a)) packs += a.name + ' ' + a.version + '\n';
-        // (At start too: a reload reaches only the models built so far, none on the login screen.)
+        // (Not at start with the add-ons the packs were set with: the login screen's models have them already.)
+        std::string packs = animation_addon_versions(installed_now);
         if (packs != anipack_addons_) {
             anipack_addons_ = std::move(packs);
             const bool had_packs = !assets::animation_packs().empty();

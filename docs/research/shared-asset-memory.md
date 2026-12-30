@@ -22,7 +22,7 @@ For `N` clients holding `S` identical asset bytes and `P` private bytes each, sh
 
 With the cache, `TrackFrames` and `BoneFrames` keep a checked view into the mapped WLD and decode a key with
 `ByteReader` when sampled (mutation makes an owned copy), so neither the decoded WLD nor the built model holds
-private key arrays. The deferred WLD's decode budget (128 MiB, 160 while a loading screen is up) is separate from the
+private key arrays. The deferred WLD's decode budget (128 MiB, 500 in the windowed client) is separate from the
 cache's disk budget; a view stays valid after its decoded WLD is evicted.
 
 Without a mapping (cache off or failed), `WldFile::parse(ImmutableFileBytes)` decodes private keys as usual, so the

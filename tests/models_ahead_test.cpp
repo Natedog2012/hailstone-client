@@ -1,10 +1,14 @@
 // assets/models_ahead.h: the list of the models a zone's spawns wore. Building them is in character_share_test.cpp.
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <string>
+#include <string_view>
 #include <vector>
 
+#include "assets/character.h"
 #include "assets/models_ahead.h"
+#include "game/race_models.h"
 
 using namespace hailstone::assets;
 
@@ -13,6 +17,35 @@ TEST_CASE("model list: written and read back") {
     CHECK(model_list_text(list) == "models 1\nHUM 0\nT05 0\nPHX 2\n");
     CHECK(parse_model_list(model_list_text(list)) == list);
     CHECK(parse_model_list(model_list_text({})).empty());
+}
+
+TEST_CASE("player models: every playable race's two, once each") {
+    const auto& codes = hailstone::game::player_model_codes();
+    CHECK(codes.size() == 32); // sixteen races
+    for (const char* code : {"HUM", "HUF", "IKM", "KEF", "FRM", "DKF"}) {
+        CAPTURE(code);
+        CHECK(std::ranges::count(codes, std::string_view(code)) == 1);
+        CHECK(hailstone::game::is_player_model(code));
+    }
+    for (const char* code : {"ELE", "SKE", "WOL", "hum", ""}) {
+        CAPTURE(code);
+        CHECK_FALSE(hailstone::game::is_player_model(code));
+    }
+}
+
+TEST_CASE("character files: only a server's files known to hold no model leave the models as they are") {
+    for (const char* name : {"freeporttemple_EnvironmentEmitters.txt", "spells_us.txt", "dbstr_us.txt", "SkillCaps.txt",
+                             "maps/poknowledge_1.txt", "maps\\qeynos.txt", "music/bothunder.mp3", "sounds/a.WAV",
+                             "qeynos.xmi", "qeynos_sounds.emt"}) {
+        CAPTURE(name);
+        CHECK_FALSE(may_change_character_files(name));
+    }
+    for (const char* name : {"global_chr.s3d", "drakkin.eqg", "HUM.glb", "Resources/GlobalLoad_chr.txt",
+                             "Resources/moddat.ini", "Resources/spells_us.txt", "qeynos_chr.txt", "racedata.txt",
+                             "humch0001.dds", "unknown.txt", "unknown", ""}) {
+        CAPTURE(name);
+        CHECK(may_change_character_files(name));
+    }
 }
 
 TEST_CASE("model list: a file that is not one is ignored whole") {
