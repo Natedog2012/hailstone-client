@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Box sets start faster: a new set waits 1 second between starts and lets 6 characters log in or load at once (before, 3 seconds and 4). Sets you already have keep their own numbers; change them under **Options** on the Box set screen. The Gamepad interface's **Start** choices gain **Wait until ready, 6 at once**.
 - Zoning with an animation pack takes less time on **Dressing characters**. Hailstone keeps a pack's animations in memory after you leave a zone instead of reading them again for the next one, reads each file on several processor threads, and skips a donor race's animations when the race's own file has them. The kept animations stay in memory until you change or reload the pack.
 - Crowded zones take less time on **Dressing characters**: Hailstone keeps up to 500 MiB of unpacked character files in memory, up from 128 MiB (160 MiB behind the loading screen), so it seldom unpacks the same file twice. Headless boxes keep to 128 MiB.
 - The first login of a session takes less time on **Dressing characters**. Hailstone builds the player races' models in the background from the login screen on and keeps them between zones. A server with files of its own no longer has all character models read again at login unless those files can change a model. `display.models_ahead=0` in hailstone.ini turns the background building off.
