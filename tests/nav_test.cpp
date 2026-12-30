@@ -1333,11 +1333,14 @@ struct StickHarness {
         e.spawn = [this](std::uint32_t id) -> const game::Spawn* { return id == mob.id ? &mob : nullptr; };
         e.interaction_context = [this] { return context; };
         e.melee_range = [](std::uint32_t) -> std::optional<float> { return 8.0f; };
-        e.line_of_sight = [this](const glm::vec3& a, const glm::vec3& b) { return collision.line_of_sight(a, b); };
+        e.line_of_sight = [this](const glm::vec3& a, const glm::vec3& b) {
+            return los && collision.line_of_sight(a, b);
+        };
         return e;
     }()};
     glm::vec3 feet{20, 20, 0};
     double now = 0.0;
+    bool los = true;
     bool sitting = false; // the player sits: it cannot move until it stands (SteerOutput::stand)
     StickHarness() {
         mob.id = 7;
@@ -1619,6 +1622,40 @@ TEST_CASE("nav: /stick behind walks round to the spawn's back; a /nav walk ends 
     REQUIRE(h.nav.go_to_point({20, 20, 0}, 2.0f, "back", true).empty());
     CHECK(h.nav.status().stick_spawn == 0);
     CHECK(h.nav.status().active);
+}
+
+TEST_CASE("nav: /stick maintain backs out facing the spawn even over the mesh fallback") {
+    StickHarness h;
+    h.nav.zone_loaded(h.collision, nullptr, {});
+    wait_for_mesh_of(h.nav, h.feet);
+    h.feet = {20, 20, 0};
+    h.mob.position = {27, 20, 0}; // 7 away from player, spot is at (5, 20)
+    // Force the straight-line check to fail so stick_frame takes the mesh walk path.
+    h.los = false;
+    nav::StickOptions opt;
+    opt.distance = 15.0f;
+    opt.maintain = true;
+    REQUIRE(h.nav.stick(7, opt).empty());
+    const nav::SteerOutput o = h.frame();
+    CHECK(o.active);
+    CHECK_FALSE(o.forward);
+    CHECK(o.back);
+    CHECK(o.yaw == doctest::Approx(0.0f).epsilon(0.05f)); // still facing +x toward the spawn
+
+    // Standing directly on the spawn's center also backs out instead of turning away.
+    StickHarness h2;
+    h2.nav.zone_loaded(h2.collision, nullptr, {});
+    wait_for_mesh_of(h2.nav, h2.feet);
+    h2.feet = {20, 20, 0};
+    h2.mob.position = {20, 20, 0};
+    h2.mob.heading = 128.0f; // facing +y (yaw pi/2), so spot is at (20, 5)
+    h2.los = false;
+    REQUIRE(h2.nav.stick(7, opt).empty());
+    const nav::SteerOutput o2 = h2.frame();
+    CHECK(o2.active);
+    CHECK_FALSE(o2.forward);
+    CHECK(o2.back);
+    CHECK(o2.yaw == doctest::Approx(game::heading_to_yaw(h2.mob.heading)).epsilon(0.05f));
 }
 
 TEST_CASE("nav: /stick does not walk straight into a shut door: over the mesh, the door clicked, then on") {
