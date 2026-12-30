@@ -854,7 +854,9 @@ font and scale) in view. The rest is in panels as on **Graphics & Display**: **H
 dock, grid, right-click menus, transparency, idle fading, group arrows, the pet window), **Targeting** (NPC level and class, the Tab
 key, right clicks, the target ring), **Items & Spells** and **Map & Navigation**. **Interface Details** shows
 what is loaded (`API.interfaces.Status`), and a note under **User Interface** when the chosen one did not load. The bodies are
-`interface.*` in `options.lua`. `cur.aliases` gives a section other words a search finds it by, such as its old name.
+`interface.*` in `options.lua`. **Controls** has the key list, at a set height with its own scroll bar, then the
+panels **Mouse** (with **Mouse - Clicking**) and **Isometric Camera** (`controls.*`); on every page what is always in
+view comes before the panels. `cur.aliases` gives a section other words a search finds it by, such as its old name.
 
 Turn on **Fade while idle** under **HUD & Windows → HUD & Windows - Idle Fading** to set defaults for
 this character. The feature starts off. By default each element has its own timer.
@@ -1060,7 +1062,7 @@ Slots act as classic's (`lib/items.lua`): the same button phases, and drags to h
 
 #### Click casting
 
-**EQ → Character → Click Casting**, `/clickcast` and **Options → Controls** all use the same
+**EQ → Character → Click Casting**, `/clickcast` and **Options → Controls** (Modern: **Mouse - Clicking**) all use the same
 `ClickCastingWindow` in both packs. The editor in `click_casting.lua` and
 its helper in `lib/click_casting.lua` reuse the [spell view](ui-api.md#click-casting). The view's owner
 changes when the character settings reload so an unfinished edit cannot transfer to the next character.

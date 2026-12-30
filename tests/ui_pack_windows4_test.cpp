@@ -1850,6 +1850,181 @@ TEST_CASE("UI packs (modern): the Options window's graphics settings are in pane
     ImGui::DestroyContext(ctx);
 }
 
+namespace {
+
+// A page of Modern's Options window, with what it draws recorded: `order` the last frame's panels, `inside` the panel
+// each row was drawn in ("none" outside them), `headings` its plain headings. `forced`: the panels held open, or all
+// of them with `all`; `query`: the search.
+struct OptionsPage {
+    test::ScratchDir scratch;
+    std::unique_ptr<ImGuiContext, decltype(&ImGui::DestroyContext)> context{ImGui::CreateContext(), ImGui::DestroyContext};
+    std::optional<Session> session;
+
+    OptionsPage(const char* name, const char* page) : scratch(name) {
+        const auto dir = scratch.path();
+        fs::create_directories(dir / "game");
+        fs::copy(fs::path(__FILE__).parent_path().parent_path() / "ui" / "modern", dir / "modern",
+                 fs::copy_options::recursive);
+        ImGui::GetIO().IniFilename = nullptr;
+        ImGui::GetIO().BackendFlags |= ImGuiBackendFlags_RendererHasTextures; // 1.92: the atlas is built by NewFrame
+        session.emplace(dir, "modern");
+        session->host.find_option = [](std::string_view o) -> std::optional<int> { return o.ends_with("_blocked") ? 0 : 1; };
+        session->host.option_choices = [](std::string_view) { return std::vector<std::string>{"Default", "Other"}; };
+        REQUIRE(session->lua.set_setting("options.section", page));
+        run(R"lua(
+            forced, order, inside, headings, query, panelNow = {}, {}, {}, {}, "", nil
+            local header, wrapped, separator, input = ui.CollapsingHeader, ui.TextWrapped, ui.SeparatorText,
+                ui.InputTextWithHint
+            ui.CollapsingHeader = function(label, ...)
+                order[#order + 1] = label
+                local open = header(label, ...)
+                if all or forced[label] then open = true end
+                panelNow = open and label or nil
+                return open
+            end
+            ui.TextWrapped = function(label, ...)
+                inside[label] = panelNow or "none"
+                return wrapped(label, ...)
+            end
+            ui.SeparatorText = function(label, ...)
+                headings[label] = true
+                return separator(label, ...)
+            end
+            ui.InputTextWithHint = function(label, ...)
+                local value, changed = input(label, ...)
+                if label == "##optionssearch" then return query, value ~= query end
+                return value, changed
+            end
+            hs.ShowWindow("OptionsWindow", true)
+        )lua");
+    }
+    void run(const char* code) {
+        lua_State* L = session->lua.state();
+        const int rc = luaL_dostring(L, code);
+        const std::string error = rc == LUA_OK ? "" : lua_tostring(L, -1);
+        INFO(error);
+        REQUIRE(rc == LUA_OK);
+    }
+    // The page as it settles after `setup`, one frame of it recorded.
+    void frame(const char* setup) {
+        run(setup);
+        session->frames(3);
+        run("order, inside, headings, panelNow = {}, {}, {}, nil");
+        session->frames(1);
+        CHECK(ImGui::FindWindowByName("UI errors") == nullptr);
+    }
+    // Every row of the page's settings tables has a tooltip, all its panels open.
+    void check_tooltips() {
+        frame(R"lua(
+            all, tips, rows = true, {}, {}
+            local wrapped, text, begin, finish = ui.TextWrapped, ui.Text, ui.BeginTable, ui.EndTable
+            local hovered, tipBegin, tipEnd = ui.IsItemHovered, ui.BeginTooltip, ui.EndTooltip
+            local tipRow, tipping, table
+            ui.BeginTable = function(...) table = begin(...) return table end
+            ui.EndTable = function(...) table = false return finish(...) end
+            ui.TextWrapped = function(label, ...)
+                tipRow = label
+                if table then rows[label] = true end
+                return wrapped(label, ...)
+            end
+            ui.IsItemHovered = function() return true end
+            ui.BeginTooltip = function() tipping = true return true end
+            ui.EndTooltip = function() tipping = false end
+            ui.Text = function(label, ...)
+                if tipping then tips[tipRow or ""] = label return end
+                return text(label, ...)
+            end
+            restore = function()
+                ui.TextWrapped, ui.Text, ui.BeginTable, ui.EndTable = wrapped, text, begin, finish
+                ui.IsItemHovered, ui.BeginTooltip, ui.EndTooltip = hovered, tipBegin, tipEnd
+            end
+        )lua");
+        run(R"lua(
+            assert(next(rows), "no settings")
+            for label in pairs(rows) do
+                assert(tips[label] and tips[label] ~= "", "'" .. label .. "' has no tooltip")
+            end
+            restore()
+            all = false
+        )lua");
+    }
+};
+
+} // namespace
+
+// Controls: the key list first, then the mouse and the isometric camera in panels.
+TEST_CASE("UI packs (modern): the Options window's Controls page has the key list first, at a height of its own, then its panels") {
+    OptionsPage page("ui_pack_controls_panels_test", "Controls");
+    Config config;
+    app::ActionsUi actions(config, page.scratch.path() / "hailstone.ini");
+    page.session->host.actions = &actions;
+    page.run(R"lua(
+        local begin, finish, header = ui.BeginTable, ui.EndTable, ui.CollapsingHeader
+        local keys
+        ui.BeginTable = function(id, ...) keys = id == "##keys" return begin(id, ...) end
+        ui.EndTable = function(...)
+            finish(...)
+            if keys then local _, y0, _, y1 = ui.GetItemRect() keyTop, keyBottom, keys = y0, y1, false end
+        end
+        ui.CollapsingHeader = function(label, ...)
+            local open = header(label, ...)
+            local _, y0 = ui.GetItemRect()
+            if label == "Mouse" then mouseTop = y0 end
+            return open
+        end
+    )lua");
+    page.frame("");
+    // The list scrolls at a height of its own, and at the window's first size the closed panels' headers are in view
+    // under it: the page does not scroll.
+    page.run("assert(keyBottom <= mouseTop and keyBottom - keyTop == 340, (keyBottom - keyTop) .. ' tall')");
+    const ImGuiWindow* body = nullptr;
+    for (const ImGuiWindow* window : ImGui::GetCurrentContext()->Windows)
+        if (window->WasActive && std::string_view(window->Name).find("##options-body") != std::string_view::npos &&
+            std::string_view(window->Name).find("##keys") == std::string_view::npos)
+            body = window;
+    REQUIRE(body);
+    CHECK(body->ScrollMax.y == 0.0f);
+    // All the commands, more than it shows: it scrolls.
+    page.run(R"lua(
+        local choices = hs.UI.windows.ComboInfo("OptionsWindow", "OKP_KeyboardFilterCombobox")
+        assert(choices[#choices] == "All")
+        hs.UI.windows.ComboSelect("OptionsWindow", "OKP_KeyboardFilterCombobox", #choices - 1)
+    )lua");
+    page.frame("");
+    const ImGuiWindow* keys = nullptr;
+    for (const ImGuiWindow* window : ImGui::GetCurrentContext()->Windows)
+        if (window->WasActive && std::string_view(window->Name).find("##keys") != std::string_view::npos) keys = window;
+    REQUIRE(keys);
+    CHECK(keys->ScrollMax.y > 0.0f);
+    // Another window size leaves the list as it is.
+    ImGui::SetWindowSize(body->RootWindow, {900.0f, 800.0f});
+    page.frame("");
+    page.run("assert(keyBottom - keyTop == 340 and mouseTop - keyBottom < 20)");
+    page.run(R"lua(
+        local names = table.concat(order, "|")
+        assert(names == "Mouse|Isometric Camera", names)
+        assert(headings["Key Bindings"])
+        assert(not inside["Mouse Sensitivity"] and not inside["Pitch"])
+    )lua");
+    page.frame("all = true");
+    page.run(R"lua(
+        local names = table.concat(order, "|")
+        assert(names == "Mouse|Mouse - Clicking|Isometric Camera", names)
+        for label, panel in pairs({
+            ["Mouse Sensitivity"] = "Mouse", ["Right-handed Mouse"] = "Mouse",
+            ["Click to Move in Every Camera"] = "Mouse - Clicking", ["Click Through Self"] = "Mouse - Clicking",
+            ["Click Through Pets"] = "Mouse - Clicking", ["Click Through Mercs"] = "Mouse - Clicking",
+            ["Isometric Camera"] = "Isometric Camera", ["Movement Keys"] = "Isometric Camera",
+            ["Click Marker"] = "Isometric Camera", ["Highlight Under Cursor"] = "Isometric Camera",
+        }) do
+            assert(inside[label] == panel, label .. " is in " .. tostring(inside[label]))
+        end
+    )lua");
+    page.check_tooltips();
+    page.frame("query = 'click through'");
+    page.run("assert(headings['Mouse - Clicking'] and inside['Click Through Pets'] and #order == 0)");
+}
+
 // Interface: the managers, profiles and the look of the UI in view; the rest in panels, closed at first.
 TEST_CASE("UI packs (modern): the Options window's interface settings are in panels, with sub panels") {
     fs::path src = fs::path(__FILE__).parent_path().parent_path() / "ui" / "modern";

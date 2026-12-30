@@ -444,9 +444,6 @@ local function generalTab()
       "Hailstone: while you cast a spell, hot buttons that run socials (with their plugin and script commands), actions, pet commands or leadership abilities still work. Commands that cast or use an item refuse on their own. Socials also work while you are stunned. Spell gem, skill, combat ability, attack and item buttons stay blocked. Off: as in the original, every hot button says you can't use that command until the cast ends.")
     check("cast_reply_timeout", "Unlock Gems the Server Never Answers",
       "Hailstone: when the server never answers a cast, your spell gems unlock once the cast time and the spell's recovery (at least 1.5 seconds) have passed. Off: as in the original, every gem stays locked until you zone.")
-    bit("click_through", 1, "Click Through Self", "Clicks pass through your own character to what is behind it, so you do not target yourself by accident.")
-    bit("click_through", 2, "Click Through Pets", "Clicks pass through players' pets to what is behind them.")
-    bit("click_through", 4, "Click Through Mercs", "Clicks pass through mercenaries to what is behind them.")
   end)
   section("Mail", function()
     check("mail_forwarding", "Mail Forwarding", "Forward mail to the address registered in my Station Account.")
@@ -702,29 +699,6 @@ local function displayTab()
       BG_FPS)
   end)
   -- Hailstone's isometric camera (docs/isometric.md): the iso_* options, also /camera.
-  section("Isometric Camera", function()
-    check("click_move", "Click to Move in Every Camera",
-      "Click the ground to walk there, and click a door, an item or an NPC out of reach to walk to it and use it, "
-      .. "in the other cameras too. The isometric camera always moves this way.")
-    check("iso_camera", "Isometric Camera",
-      "Look down on your character from above and to one side, and click to move. /camera iso and /camera behind "
-      .. "switch too; a hot button with /camera toggle gives it a key.")
-    slider("iso_pitch", "Pitch", 20, 89, deg, "How steeply the camera looks down.")
-    slider("iso_fov", "Field of View", 10, 90, deg, "Degrees across the screen. Narrower looks flatter, more isometric.")
-    combo("iso_wasd", "Movement Keys", { "Relative to the camera", "Classic" },
-      "Relative to the camera: W, A, S and D move up, left, down and right on the screen and the turn keys turn the "
-      .. "camera. Classic: as in the other cameras.")
-    slider("iso_reveal", "See-Through Circle", 0, 60, function(v) return v == 0 and "Off" or (v .. " units") end,
-      "Walls, trees and hills between the camera and your character are cut away in a circle this size round you.")
-    check("iso_reveal_always", "See-Through Always",
-      "Cut the circle even when nothing is in the way. Off: only while something hides your character.")
-    check("iso_roof", "Lift Roofs and Ceilings",
-      "Under a roof or a ceiling, everything above your head round you is taken away, so rooms and caves show "
-      .. "from above.")
-    check("iso_silhouette", "Silhouette Behind Walls", "Your character's outline shows where something still hides them.")
-    check("iso_marker", "Click Marker", "A ring on the ground where a click is taking you.")
-    check("iso_hover", "Highlight Under Cursor", "A ring under the character, door or item the mouse is over.")
-  end)
   -- Hailstone's accessibility options (game/accessibility.h; docs/dev-ui.md "Accessibility"), the player's own
   -- (hailstone.ini accessibility.*, shared by every character).
   section("Accessibility", function()
@@ -1741,6 +1715,8 @@ local function restoreKeyFilter()
   end
 end
 
+-- Controls' list has a height of its own (340, about 16 commands) and scrolls, so the panels under it start at the same
+-- place on every window; Pings' has the rest of its page.
 local function keyBindings(pings)
   local list = pings and "PingAssignmentList" or KEYS_LIST
   local choices, selected
@@ -1777,6 +1753,7 @@ local function keyBindings(pings)
     ui.TextWrapped("Select a key and press its replacement. Escape clears it. Red marks a shared key.")
   else
     if ui.Button("Default Keys", 0, 0) then API.windows.Button(WINDOW, "OKP_DefaultKeysButton") end
+    tip("Puts every key back to its default, for all commands and not only those shown. Asks first.")
     local count = API.settings.KeyDiagnosticCount()
     if count ~= diagnosticCount then
       diagnosticCount, diagnosticLabel = count, "Diagnostics (" .. count .. ")"
@@ -1794,7 +1771,7 @@ local function keyBindings(pings)
   local availW, availH = ui.GetContentRegionAvail()
   local keyWidth = math.min(120 * U, availW * 0.25)
   local flags = ui.TableFlags.Borders | ui.TableFlags.RowBg | ui.TableFlags.ScrollY | ui.TableFlags.Resizable
-  local height = search == "" and availH or math.min(availH, 180 * U)
+  local height = search ~= "" and math.min(availH, 180 * U) or pings and availH or 340 * U
   if ui.BeginTable("##keys", 3, flags, 0, math.max(height, 120 * U)) then
     ui.TableSetupColumn("Command", ui.TableColumnFlags.WidthStretch, 0)
     ui.TableSetupColumn("Key", ui.TableColumnFlags.WidthFixed, keyWidth)
@@ -1861,28 +1838,6 @@ local function pingsPage()
   section("Beacon pings", pingSettings)
   -- Controls already includes these commands in a global search.
   if search == "" then keyBindings(true) end
-end
-
-local function controlsTab()
-  section("Mouse", function()
-    check("mouse_invert_y", "Invert Mouse Y", "Moving the mouse up looks down.")
-    check("mouse_wheel_zoom", "Mouse Wheel Zoom", "The mouse wheel moves the camera in and out.")
-    check("mouse_look", "Mouse Look", "Holding the right mouse button turns the view.")
-    check("look_spring", "Look Spring", "The view springs back level when you move.")
-    check("mouse_turn_zoom", "Turn Zoom Camera", "Holding the left mouse button also turns the camera while it is zoomed out behind your character.")
-    check("mouse_right_handed", "Right-handed Mouse", "Off: the mouse's left and right buttons are swapped.")
-    slider("mouse_sensitivity", "Mouse Sensitivity", 0, 20, nil, "How far the view turns for a mouse movement.")
-    if API.spells and API.spells.ClickCasting then
-      row("Click Casting", "Bind a memorized spell to a mouse button and modifiers over group and raid members.",
-        function()
-          if ui.Button("Click Casting...", FILL_WIDTH, AUTO_SIZE) then
-            API.windows.Show("ClickCastingWindow", true)
-            openedManager = true
-          end
-        end)
-    end
-  end)
-  keyBindings()
 end
 
 -- ---------------------------------------------------------------- Chat
@@ -2468,7 +2423,6 @@ local WINDOW_SECTIONS = { Window = true, Picture = true, ["Frame Rates"] = true 
 local CHARACTER_SECTIONS = { Character = true, Combat = true, Items = true, Purchases = true,
   ["Mercenaries and Offline Mode"] = true, ["Movement and Clicking"] = true }
 local SOCIAL_SECTIONS = { Social = true, Mail = true }
-local CAMERA_SECTIONS = { ["Isometric Camera"] = true }
 local ACCESS_SECTIONS = { Accessibility = true }
 
 local function graphicsPage()
@@ -2530,9 +2484,65 @@ local function interfacePage()
   if API.Supports("interfaces", "Status") then panel("Interface Details", interface.details) end
 end
 
+-- The Controls page: the key list, then what the mouse does and the isometric camera in panels. (On every page what is
+-- always in view comes first, and the panels after it.)
+local controls = {}
+
+function controls.mouse()
+  slider("mouse_sensitivity", "Mouse Sensitivity", 0, 20, nil, "How far the view turns when you move the mouse. Higher turns further for the same movement. 10 is the default.")
+  check("mouse_invert_y", "Invert Mouse Y", "Moving the mouse up while you turn the view looks down, and down looks up.")
+  check("mouse_wheel_zoom", "Mouse Wheel Zoom", "The mouse wheel moves the camera in towards your character and out again. How far out is Max Camera Zoom, under Graphics & Display > Camera.")
+  check("mouse_look", "Mouse Look", "Hold the right mouse button and move the mouse to turn your character and the view. Off: the right button only clicks.")
+  check("look_spring", "Look Spring", "After you look up or down, the view goes back to level by itself.")
+  check("mouse_turn_zoom", "Turn Zoom Camera", "While the camera is zoomed out behind your character, hold the left mouse button to turn the camera round you without turning your character. Needs Mouse Look.")
+  check("mouse_right_handed", "Right-handed Mouse", "On: the left button selects and the right button turns the view. Off: the two buttons change places, for a mouse in the left hand.")
+end
+
+function controls.clicking()
+  if API.spells and API.spells.ClickCasting then
+    row("Click Casting", "Bind a memorized spell to a mouse button and modifiers over group and raid members.",
+      function()
+        if ui.Button("Click Casting...", FILL_WIDTH, AUTO_SIZE) then
+          API.windows.Show("ClickCastingWindow", true)
+          openedManager = true
+        end
+      end)
+  end
+  check("click_move", "Click to Move in Every Camera",
+    "Click the ground to walk there, and click a door, an item or an NPC out of reach to walk to it and use it, "
+    .. "in the other cameras too. The isometric camera always moves this way.")
+  bit("click_through", 1, "Click Through Self", "Clicks pass through your own character to what is behind it, so you do not target yourself by accident.")
+  bit("click_through", 2, "Click Through Pets", "Clicks pass through players' pets to what is behind them.")
+  bit("click_through", 4, "Click Through Mercs", "Clicks pass through mercenaries to what is behind them.")
+end
+
+function controls.isometric()
+  check("iso_camera", "Isometric Camera",
+    "Look down on your character from above and to one side, and click to move. /camera iso and /camera behind "
+    .. "switch too; a hot button with /camera toggle gives it a key.")
+  slider("iso_pitch", "Pitch", 20, 89, deg, "How steeply the camera looks down.")
+  slider("iso_fov", "Field of View", 10, 90, deg, "Degrees across the screen. Narrower looks flatter, more isometric.")
+  combo("iso_wasd", "Movement Keys", { "Relative to the camera", "Classic" },
+    "Relative to the camera: W, A, S and D move up, left, down and right on the screen and the turn keys turn the "
+    .. "camera. Classic: as in the other cameras.")
+  slider("iso_reveal", "See-Through Circle", 0, 60, function(v) return v == 0 and "Off" or (v .. " units") end,
+    "Walls, trees and hills between the camera and your character are cut away in a circle this size round you.")
+  check("iso_reveal_always", "See-Through Always",
+    "Cut the circle even when nothing is in the way. Off: only while something hides your character.")
+  check("iso_roof", "Lift Roofs and Ceilings",
+    "Under a roof or a ceiling, everything above your head round you is taken away, so rooms and caves show "
+    .. "from above.")
+  check("iso_silhouette", "Silhouette Behind Walls", "Your character's outline shows where something still hides them.")
+  check("iso_marker", "Click Marker", "A ring on the ground where a click is taking you.")
+  check("iso_hover", "Highlight Under Cursor", "A ring under the character, door or item the mouse is over.")
+end
+
 local function controlsPage()
-  drawSections(displayTab, CAMERA_SECTIONS)
-  controlsTab()
+  keyBindings()
+  panel("Mouse", controls.mouse, function()
+    panel("Mouse - Clicking", controls.clicking)
+  end)
+  panel("Isometric Camera", controls.isometric)
 end
 
 local chatViews = {

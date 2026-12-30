@@ -2274,7 +2274,7 @@ returned to the zone is targeted even if their corpse is still there.
 ## Click casting
 
 Open **EQ → Character → Click Casting** or type `/clickcast` to show or hide the editor. On Gamepad,
-use **All Windows → Character → Click Casting**. Both packs also offer **Options → Controls → Click Casting**.
+use **All Windows → Character → Click Casting**. Both packs also offer **Options → Controls → Click Casting** (Modern: in **Mouse - Clicking**).
 It starts off for each character. Enable it for the group, the raid or both.
 Add-on windows that [support click casting](ui-api.md#add-on-group-and-raid-frames) share these settings.
 Pick a memorized beneficial single-target spell and record a mouse shortcut.
