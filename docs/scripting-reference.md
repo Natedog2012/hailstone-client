@@ -2037,7 +2037,7 @@ or -1 and say so in the chat window. Only call these on the client's thread, fro
 | `write_chat_color(text, color)` | | a chat line in one of the game's chat colours |
 | `do_command(line)` | per command | |
 | `add_command`, `remove_command` | `commands` | |
-| `command_exists(name)` | | whether a typed `/name` would run a command, in the order the line would: `HAILSTONE_COMMAND_ADDED` (1) when a plugin, a script or the client added it, else `HAILSTONE_COMMAND_GAME` (2) for the game's own (any prefix of its names; GM commands only for a GM), else 0. The `/` is optional; a name with a space is 0. Added later in ABI 3: test `HAILSTONE_HOST_HAS(host, command_exists)` |
+| `command_exists(name)` | | whether a typed `/name` would run a command, in the order the line would: `HAILSTONE_COMMAND_ADDED` (1) when a plugin, a script or the client added it, else `HAILSTONE_COMMAND_GAME` (2) for the game's own (any prefix of its names; GM commands only for a GM), else 1 for the start of an added command's name, else 0. The `/` is optional; a name with a space is 0. Added later in ABI 3: test `HAILSTONE_HOST_HAS(host, command_exists)` |
 | `parse(text, out, size)` | `read` | |
 | `add_tlo`, `remove_tlo` | | |
 | `send_packet(stream, opcode, data, size)` | `packets` | to the server, through the other plugins' outgoing hooks |
@@ -2142,7 +2142,7 @@ the original client's functions that a hook stands in for.
 | `const char* list_level(const HailstoneItem*)` | the merchant and bazaar lists' Lvl column |
 | `int reuse_focus_dropped(uint32_t spell)` | [CharacterZoneClient::GetFocusReuseMod]: nonzero = no reuse focus |
 | `int before_use_skill(uint32_t skill, int* allowed)` | before [CharacterZoneClient::UseSkill] |
-| `const char* command_line(const char* line)` | a typed or scripted line after `${...}` parsing: a replacement line, or NULL to keep it |
+| `const char* command_line(const char* line)` | a typed or scripted line after `${...}` parsing, an added command's short form written whole: a replacement line (an added command by its whole name), or NULL to keep it |
 | `int map_spawn(const HailstoneSpawn*, HailstoneMapSpawn* out)` | the game's maps show only the group by themselves: nonzero shows this spawn as `*out` says |
 
 Hooks added later in ABI 3 are described in docs/plugins.md: `map_policy`, `map_visible`, `merchant_right_click`,

@@ -386,6 +386,8 @@ A script whose `events` permission the server takes away gets no more lines: tho
 - The client's own commands cannot be bound: the game's (with their abbreviations, so not `/g` or `/r` either),
   `/lua`, `/plugin` and MQ's (`/echo`, ...).
 - Nor can a name another script or plugin holds (an error naming it).
+- A bind also runs by the start of its name (`/mytoo` for `/mytool`), unless that is a game command or fits an
+  earlier added command in the alphabet.
 - A bind runs with the script's capabilities and those of whoever ran the command (another script, a plugin, the
   player) together, at its start and after each `mq.delay`.
 - At most 256 binds a script; binding a command again replaces it (an error past them).
@@ -1211,8 +1213,9 @@ Host functions:
 - `AddCommand` (needs `commands`; 0 for one of the client's own commands, as `mq.bind`), `RemoveCommand`;
 - `host->command_exists(host->host, name)`: whether a typed `/name` would run, and what: `HAILSTONE_COMMAND_ADDED`
   (a plugin's, a script's or the client's own, such as `/echo`), `HAILSTONE_COMMAND_GAME` (the game's own, which
-  takes any prefix of its names, its GM commands only for a GM) or `HAILSTONE_COMMAND_NONE`. Added commands are
-  looked up first, as a typed line is. Needs no capability. Added later in ABI 3: test
+  takes any prefix of its names, its GM commands only for a GM) or `HAILSTONE_COMMAND_NONE`. The order is a typed
+  line's: whole names of added commands, the game's, then the start of an added command's name
+  (docs/commands.md "How a typed line is read"). Needs no capability. Added later in ABI 3: test
   `HAILSTONE_HOST_HAS(host, command_exists)` first;
 - `host->lend_thread(host->host, 1 / 0)`: lends the client's thread to the plugin's own threads while its callback
   waits for them (see **Threads** below). Added later in ABI 4: test `HAILSTONE_HOST_HAS(host, lend_thread)` first;
@@ -1679,7 +1682,8 @@ With `actions` a plugin can:
   saved with the character.
 
 Hooks: `before_use_skill` may refuse a skill's use, and `command_line` may rewrite a typed or scripted line before
-the client runs it.
+the client runs it. It gets the short form of an added command written whole (`/makemevis` as `/makemevisible`), and
+its own line must name an added command by the whole name.
 
 #### Spawns on the maps
 

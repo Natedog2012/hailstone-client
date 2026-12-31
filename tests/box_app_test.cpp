@@ -1038,8 +1038,11 @@ TEST_CASE("box: a display's command runs once, attached, in the zone it was type
     CHECK(said("typed on the display") == 1);
     CHECK(said("an older one") == 0);
 
+    send(4, "/ech by a short form");
+    CHECK(said("by a short form") == 1);
+
     // Typed in another zone: dropped.
-    send(4, "/echo another zone", 1);
+    send(5, "/echo another zone", 1);
     CHECK(said("another zone") == 0);
 
     // Another display counts its commands from 1 again.
@@ -2382,6 +2385,8 @@ TEST_CASE("box: the display's window keys open and close the box's windows, in t
         line("/viewport 0 0 800 600");
         REQUIRE_FALSE(asked.empty());
         CHECK(asked.back() == net::box::DisplayRequest{net::box::DisplayRequestKind::RunLine, 0, "/viewport 0 0 800 600"});
+        line("/screens"); // a short form goes there whole
+        CHECK(asked.back() == net::box::DisplayRequest{net::box::DisplayRequestKind::RunLine, 0, "/screenshot"});
         asked.clear();
         rig.box.connection()->send_command("/fullscreen"); // (as a script's line)
         REQUIRE(asked.size() == 1);

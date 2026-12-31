@@ -2964,6 +2964,9 @@ public:
         return me && me->gm;
     }
     bool can_use_petitions() const;
+    // Whether the game's staff commands count when the first word of `line` is looked up: all of them for a GM, and
+    // the soulmark ones (/inquire, /praise, /warn) for a guide whose GM flag is off, as send_command runs them.
+    bool reads_staff_command(std::string_view line) const;
     const PetitionDesk& petitions() const { return petitions_; }
     bool refresh_petitions();
     bool checkout_petition(std::uint32_t number);
