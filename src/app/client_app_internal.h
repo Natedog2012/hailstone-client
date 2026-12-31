@@ -683,8 +683,9 @@ public:
         automation_->hooks().add_command(plugin::Hooks::kClient, "/lighting",
                                          [this](std::string_view args) { lighting_command(args); });
         // /hssetting <name> [value]: a setting of the list in app/hs_settings.h, from chat, a social or a script.
-        automation_->hooks().add_command(plugin::Hooks::kClient, "/hssetting",
-                                         [this](std::string_view args) { hssetting_command(args); });
+        automation_->hooks().add_command(
+            plugin::Hooks::kClient, "/hssetting", [this](std::string_view args) { hssetting_command(args); },
+            plugin::kCapCommands);
         // MacroQuest's commands that act for the player (app/player_commands.h), shared with a headless box.
         player_commands_ = std::make_unique<PlayerCommands>(PlayerCommandEnv{
             [this] { return conn_.get(); }, [this] { return ui_api_.get(); }, &ui_host_,
