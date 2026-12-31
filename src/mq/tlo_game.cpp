@@ -341,15 +341,35 @@ V item_value(const Context& c, const net::ItemSlot& s) {
     return c.conn && c.conn->inventory().at(s) ? V::object(g.item, pack_slot(s)) : V::nil();
 }
 
-// The player's carried items (worn, general slots and their bags, the cursor), in slot order.
+// The item in a top slot, then what it holds, each item before its own contents (MQ's ItemContainer::FindItem and
+// VisitItems with no depth limit): a bag's items and their augments, or a common item's augments. True once `fn` is.
+// A top item's augment is given one level down (`sub`), as MQ's ItemIndex has it; a bagged item's in `aug`.
+template <typename F> bool each_in_slot(std::int16_t type, std::int16_t slot, const net::Item& it, F& fn) {
+    net::ItemSlot at{type, slot, -1, -1, 0, 0};
+    if (fn(at, it)) return true;
+    for (const auto& b : it.contents) {
+        at.sub = static_cast<std::int16_t>(b.index);
+        at.aug = -1;
+        if (fn(at, b.item)) return true;
+        if (b.item.item_class != 0) continue; // only a common item has augments (item_of)
+        for (const auto& aug : b.item.contents) {
+            at.aug = static_cast<std::int16_t>(aug.index);
+            if (fn(at, aug.item)) return true;
+        }
+    }
+    return false;
+}
+
+// The player's carried items, bags' contents and augments included: the cursor first (MQ's FindItem), then the worn
+// and general slots in slot order.
 template <typename F> void each_carried(const Context& c, F&& fn) {
     if (!c.conn) return;
-    for (const auto& [key, it] : c.conn->inventory().items()) {
-        if (key.first != net::kInvPossessions) continue;
-        net::ItemSlot top = net::ItemSlot::possessions(key.second);
-        if (fn(top, it)) return;
-        for (const auto& b : it.contents)
-            if (fn(net::ItemSlot::possessions(key.second, static_cast<std::int16_t>(b.index)), b.item)) return;
+    const auto& items = c.conn->inventory().items();
+    const auto cursor = items.find(game::Inventory::Key{net::kInvPossessions, net::kSlotCursor});
+    if (cursor != items.end() && each_in_slot(net::kInvPossessions, net::kSlotCursor, cursor->second, fn)) return;
+    for (const auto& [key, it] : items) {
+        if (key.first != net::kInvPossessions || key.second == net::kSlotCursor) continue;
+        if (each_in_slot(key.first, key.second, it, fn)) return;
     }
 }
 
@@ -359,15 +379,12 @@ bool item_name_matches(const net::Item& it, std::string_view query) {
 }
 
 // The bank's items, then the shared bank's (MQ's FindBankItem / CountBankItems: BankItems, then SharedBankItems),
-// each slot with its bag's contents after it. The client holds them whether or not a banker is open.
+// each slot with its bag's contents and augments after it. The client holds them whether or not a banker is open.
 template <typename F> void each_banked(const Context& c, F&& fn) {
     if (!c.conn) return;
     for (const std::int16_t type : {net::kInvBank, net::kInvSharedBank}) {
         for (const auto& [key, it] : c.conn->inventory().items()) {
-            if (key.first != type) continue;
-            if (fn(net::ItemSlot{type, key.second, -1, -1, 0, 0}, it)) return;
-            for (const auto& b : it.contents)
-                if (fn(net::ItemSlot{type, key.second, static_cast<std::int16_t>(b.index), -1, 0, 0}, b.item)) return;
+            if (key.first == type && each_in_slot(type, key.second, it, fn)) return;
         }
     }
 }
@@ -1659,8 +1676,8 @@ V aggro_pct(const Context& c, int type) {
     return V::integer(c.conn->aggro().pct[static_cast<std::size_t>(type)]);
 }
 
-// MQ's FindItemByID / FindItemByName over the carried items (worn, packs and their bags, the cursor): a number is an
-// item id, "=name" the exact name, else part of the name.
+// MQ's FindItemByID / FindItemByName over the carried items (each_carried): a number is an item id, "=name" the exact
+// name, else part of the name. The place may be an augment's in a bagged item (`aug`): read it with item_of.
 std::optional<net::ItemSlot> find_carried(const Context& c, std::string_view index) {
     std::optional<net::ItemSlot> found;
     std::int64_t id = 0;
@@ -1818,9 +1835,9 @@ void register_e3_members() {
         return V::object(g.timestamp, left);
     });
     // MQ's ItemReady: the carried item has a click effect whose timer has run out.
-    me_member("ItemReady", [](const Context& ctx, const GameConnection& c, std::string_view index) {
+    me_member("ItemReady", [](const Context& ctx, const GameConnection&, std::string_view index) {
         auto at = find_carried(ctx, index);
-        const net::Item* it = at ? c.inventory().at(*at) : nullptr;
+        const net::Item* it = at ? item_of(ctx, V::object(g.item, pack_slot(*at))) : nullptr;
         auto secs = it ? item_click_seconds(ctx, *it) : std::nullopt;
         return V::boolean(secs && *secs == 0);
     });

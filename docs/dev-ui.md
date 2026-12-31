@@ -1014,11 +1014,12 @@ Each entry names the window and what is particular to it; the `hs.*` calls behin
   - resizable; wheel zoom around the cursor (around the player while following); drag to pan;
   - the Zone and World views keep their zoom and centre when the map closes, until zoning or logging out;
   - Fit / Follow / Labels / Auto Z, and your own markers per zone in `map.markers.<zone>`;
+  - **Layers**, beside Breadcrumb trail: a dropdown with a checkbox per layer (Base, 1, 2, 3; the original's Visible row, `MVW_Layer<n>Button`) and the layer new lines and labels go on (1, 2, 3; its Active row, `MVW_Layer<n>ActiveButton`). Picking a hidden layer to edit on shows it, as Gamepad does. The choice is the shared map view's, so the minimap follows it. NPC and other spawn marks show whichever layers are on. Hiding a layer keeps the view's centre and scale;
   - with Labels off, hovering an add-on dot shows its name if the marker opts in;
   - right click: Find a path here (`hs.FindMapLocation`), the cursor's /loc and distance; Edit opens the map toolbar;
   - the side panel's Find page is Hailstone's Find window (`app/lua_ui_find.cpp`, docs/navigation.md "Find"); its NPCs button marks the listed NPCs on the map.
   - `/mapfilter` draws MQ2Map-style spawn and ground marks directly in the shared C++ map view, on the large map and minimap; there are no pack-owned filter controls.
-  - The places of mobs, corpses and ground objects on every map are looked up every 0.25 seconds (`kMapLook`, `app/lua_ui_map.cpp` `map_markers`), at once after a new target, filter, layer, zone or server policy. In between the marks move with the map. You, your group and the target line's start move at every draw, and what the server hides goes at the next draw.
+  - The places of mobs, corpses and ground objects on every map are looked up every 0.25 seconds (`kMapLook`, `app/lua_ui_map.cpp` `map_markers`), at once after a new target, filter, zone or server policy. In between the marks move with the map. You, your group and the target line's start move at every draw, and what the server hides goes at the next draw.
 
 - **Pack1..10, BankPack1..24, SharedBankPack1..2** (`bags.lua`): one window per bag slot (Pack<n> is general slot 22 + n, BankPack<n> bank slot n - 1, SharedBankPack<n> shared bank slot n - 1), so a bag always opens in its slot's window, with the place, size and Esc setting it was left with; a larger bank needs only longer lists. A bag whose slot is picked up or swapped for another bag closes. Rows of up to five. Resizable (Hailstone's): a set size (`hud.size.Bag<n>`) fits as many slots to a row as its width holds.
 
@@ -2011,7 +2012,8 @@ when they arrive. The player can type a name while waiting. Create requires 4 to
       login starts with them; it is backed up and undone as Copy settings is. The Characters list leaves unchecked
       characters out. The Gamepad pack has it as a page under the Box set page.
     - *Options*: start spacing, either *Wait until ready* (start the next window once fewer than `max_loading` are
-      still logging in or entering the world; a window slower than three minutes stops holding the queue) or a fixed
+      still logging in or entering the world, by default 6, and at least a second after the last; a window slower than
+      three minutes stops holding the queue) or a fixed
       delay in seconds; whether this window plays the first account that is not a box (an entry ticked Box always
       starts as one; with only boxes ticked this window stays the launcher and shows them);
       the started windows' background frame rate; start a crashed window again (three times at most); and open the

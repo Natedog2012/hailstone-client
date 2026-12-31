@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- Scripts: `${FindItem[...]}`, `${FindItemCount[...]}` and `${Me.ItemReady[...]}` now find an augment in an item inside a bag, and `${FindItemBank[...]}` and `${FindItemBankCount[...]}` one in an item inside a banked bag, as MacroQuest's do. Counts can be higher than before. `FindItem` and `Me.ItemReady` look at the cursor first.
+- Box sets start faster: a new set waits 1 second between starts and lets 6 characters log in or load at once (before, 3 seconds and 4). Sets you already have keep their own numbers; change them under **Options** on the Box set screen. The Gamepad interface's **Start** choices gain **Wait until ready, 6 at once**.
 - Zoning with an animation pack takes less time on **Dressing characters**. Hailstone keeps a pack's animations in memory after you leave a zone instead of reading them again for the next one, reads each file on several processor threads, and skips a donor race's animations when the race's own file has them. The kept animations stay in memory until you change or reload the pack.
 - Crowded zones take less time on **Dressing characters**: Hailstone keeps up to 500 MiB of unpacked character files in memory, up from 128 MiB (160 MiB behind the loading screen), so it seldom unpacks the same file twice. Headless boxes keep to 128 MiB.
 - The first login of a session takes less time on **Dressing characters**. Hailstone builds the player races' models in the background from the login screen on and keeps them between zones. A server with files of its own no longer has all character models read again at login unless those files can change a model. `display.models_ahead=0` in hailstone.ini turns the background building off.
@@ -45,6 +47,7 @@
 - The Target frame now names the main assist's target when you're off assist. Any raid MA target counts, with the group MA as a fallback. Change **Assist Source** or turn the indicator off in **Unit Frame Manager → Target → Frame → Visibility**.
 - Removing the group main assist now clears the old target for `/assist group`, NPC assist brackets and scripts, even if the server resends it.
 - Windows: starting many clients at once after installing or updating a plugin no longer leaves some of them without it ("cannot write ..."). One client now writes the shared copy in `cache/plugins` and the others use it.
+- Modern: **Layers** in the map window shows or hides the map's base layer and layers 1 to 3, on the minimap too, and picks the layer your new lines and labels go on. NPC and other spawn marks stay visible whichever layers are off.
 - Turn on **Breadcrumb trail** in the map window to see your last 30 seconds of travel as fading blue dots on the map and minimap. It starts off for each character.
 - An add-on can ask for a line in `InGame.cfg`, such as `/mono e3`, once you install it. Hailstone shows the line and asks where to add it: for every character, the picked server or one character, or not at all. It adds nothing that is there already. **Add to InGame.cfg...** in My add-ons asks again later, and Remove offers to take the line out. Add-on authors: the manifest's `ingame` record (`make_addon.py --ingame`).
 - The Box Set window in the world starts characters from any set while those of another set still run. It used to refuse with "The set ... still runs from this window".
