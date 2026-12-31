@@ -116,6 +116,9 @@ struct PoseInput {
 // the scratch buffer for the previous pose.
 void pose_actor(const assets::CharacterModel& model, const PoseInput& in, std::vector<assets::BonePose>& local,
                 std::vector<assets::BonePose>& previous, std::vector<glm::mat4>& world);
+// `bone`'s matrix in that pose before `look` turns anything: only it and the bones it hangs from are sampled (a model
+// with live bones is posed whole).
+glm::mat4 pose_actor_bone(const assets::CharacterModel& model, const PoseInput& in, std::size_t bone);
 
 // /debug_animinfo's readout of one actor's pose (Hailstone's debugging aid, not the original's), a line each: the
 // model and its clip donor; what each bone group plays, by the clip's code in `model` ("?" for a clip the model does

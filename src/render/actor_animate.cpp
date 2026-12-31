@@ -281,32 +281,43 @@ ActorDraw animate_spawn(SpawnAnimation& st, const SpawnAnimationStep& step) {
     a.motion_key = std::uint64_t{id} + 1;
 
     // Hailstone's head tracking (render/head_look.h, look-only): the neck and head turn toward whom the spawn looks
-    // at, from the head's joint as the model is placed (a rider's on its mount). Not in first person (the camera is
-    // the eyes), nor over /debug_anipack_play's clip. Actions keep it: it turns on top of the clip's own head motion,
-    // and a repeated attack would otherwise flick it in and out. An NPC that looks at nobody else looks at the player
-    // close in front of it. A spawn with nobody to look at and its head at rest, nearly all of them, does nothing here.
+    // at, from the head's joint where its clips put it (sitting, crouching, a rider's on its mount). Not in first
+    // person (the camera is the eyes), nor over /debug_anipack_play's clip. Actions keep it: it turns on top of the
+    // clip's own head motion, and a repeated attack would otherwise flick it in and out. An NPC that looks at nobody
+    // else looks at the player close in front of it. One that others may look at keeps where its head is for them
+    // (HeadLookState::drawn_at), read up to a frame later. Every other spawn with nobody to look at and its head at
+    // rest, nearly all of them, does nothing here.
     const HeadLookTargets* look_targets = step.look_targets;
     std::uint32_t at = 0;
     if (look_targets && look_targets->enabled && !in.first_person && !debug) {
         at = head_look_at(id, world, *look_targets);
         if (!at) at = head_near_at(id, world, *look_targets);
     }
-    if (at || !head_look_idle(st.look)) {
+    const bool watched = look_targets && look_targets->enabled && !dead && head_look_watched(id, world, *look_targets);
+    st.look.drawn_at.reset();
+    if (at || watched || !head_look_idle(st.look)) {
         std::optional<glm::vec3> aim;
-        if (prepare_head_look(st.look, *model) && at) {
-            const glm::mat4 placed = actor_draw_matrix(a);
+        const bool turns = prepare_head_look(st.look, *model);
+        glm::vec3 eye{0.0f};
+        if (turns && (at || watched)) eye = actor_head_place(a, st.look.head, st.look.head_at);
+        if (turns && watched) st.look.drawn_at = eye;
+        if (turns && at) {
             // From the head as drawn to the other's head as drawn (HeadLookTargets::head_at; a dead one's body on the
-            // ground, head_look_eye), so the spawns' sizes as seen count, not their races' heights.
-            const glm::vec3 eye(placed * glm::vec4(st.look.head_rest, 1.0f));
+            // ground, head_look_eye), so the spawns' sizes and postures as seen count, not their races' heights.
             const game::Spawn& other = world.spawns.at(at);
             glm::vec3 their_eye = head_look_eye(other);
-            if (look_targets->head_at && !spawn_dead(other.is_corpse, other.stand_state))
-                if (const auto head = look_targets->head_at(at)) their_eye = *head;
+            if (!spawn_dead(other.is_corpse, other.stand_state)) {
+                // The player in first person is not drawn: their eye is the camera, which goes down as they sit.
+                if (at == world.player_id && player.first_person && step.camera_view)
+                    their_eye = glm::vec3(glm::inverse(*step.camera_view)[3]);
+                else if (look_targets->head_at)
+                    if (const auto head = look_targets->head_at(at)) their_eye = *head;
+            }
             const glm::vec3 to = their_eye - eye;
             // A target fighting the player and the player looking back at it heed no distance (head_look_unlimited).
             if (glm::dot(to, to) <= head_look_limits::kRange * head_look_limits::kRange ||
                 head_look_unlimited(id, at, world, *look_targets)) {
-                const glm::vec3 toward = glm::inverse(glm::mat3(placed)) * to;
+                const glm::vec3 toward = glm::inverse(glm::mat3(actor_draw_matrix(a))) * to;
                 // Not through a wall: the sight line runs head to head. Only for one in front: the cone, which costs
                 // nothing beside it, first.
                 if (!head_look_in_cone(st.look, toward)) st.look.sight_wait -= dt;

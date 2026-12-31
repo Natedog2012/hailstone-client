@@ -22,6 +22,7 @@
 #include "app/box_view_input.h"
 #include "app/crew_actors.h"
 #include "app/guide_path.h"
+#include "app/light_tweak_book.h"
 #include "app/box_console_stats.h"
 #include "app/box_ui_call.h"
 #include "app/connection_settings.h"
@@ -1802,9 +1803,13 @@ void BoxLogin::run_display_command(const net::box::Header& h, const net::box::Co
         // /debug_ and /perf hooks: app/box_view_input.h box_line_home) goes back to it; the rest runs as the window
         // runs a typed line (its submit_chat): the plugins' and scripts' commands first (the hooks), then the game's.
         // What it says comes back as the box's chat lines (3c).
-        if (box_line_home(c.text, conn_->player_is_gm(), &conn_->strings()) == BoxLineHome::Display) {
-            if (!send_display_request({net::box::DisplayRequestKind::RunLine, 0, c.text}))
-                log::info("box: a line of the display's not sent back to it: {}", c.text);
+        // A shortened command is written whole first, so the display gets its own ("/screens") by their names.
+        if (const std::string line = automation_ ? automation_->hooks().with_whole_command(
+                                                       c.text, conn_->reads_staff_command(c.text), &conn_->strings())
+                                                 : c.text;
+            box_line_home(line, conn_->player_is_gm(), &conn_->strings()) == BoxLineHome::Display) {
+            if (!send_display_request({net::box::DisplayRequestKind::RunLine, 0, line}))
+                log::info("box: a line of the display's not sent back to it: {}", line);
             break;
         }
         conn_->send_command(c.text);
@@ -2338,6 +2343,16 @@ void BoxLogin::set_ui_host_hooks() {
     // The Individual Sounds' test, the chat windows' fonts: the display's speakers and chat.
     h.play_sound_test = [this](std::string_view o) {
         return send_display_request({net::box::DisplayRequestKind::SoundTest, 0, std::string(o)});
+    };
+    // The display's light sliders and its hailstone.ini. The box can only tell a name that will not do.
+    h.save_light_tweak = [this](std::string_view name) -> std::string {
+        if (auto error = light_tweak_name_error(name); !error.empty()) return error;
+        return send_display_request({net::box::DisplayRequestKind::LightTweak, 0, std::string(name)})
+                   ? std::string()
+                   : "No display shows this box.";
+    };
+    h.remove_light_tweak = [this](std::string_view name) {
+        return send_display_request({net::box::DisplayRequestKind::LightTweak, 1, std::string(name)});
     };
     h.chat_font_faces = [this](const std::vector<std::string>& families) {
         std::string text;

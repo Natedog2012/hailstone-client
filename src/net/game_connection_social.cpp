@@ -48,6 +48,10 @@ namespace {
 constexpr std::string_view kAutosplitSection = "Hailstone";
 constexpr std::string_view kAutosplitKey = "Autosplit";
 
+bool soulmark_handler(std::string_view handler) {
+    return handler == "Cmd_inquire" || handler == "Cmd_praise" || handler == "Cmd_warn";
+}
+
 void copy_layout_chat_colors(const IniFile& source, IniFile& destination) {
     constexpr std::string_view section = "TextColors";
     for (int number = 1; number <= game::kChatUserColorCount; ++number) {
@@ -394,6 +398,13 @@ bool GameConnection::soulmark_command(std::string_view handler, std::string_view
     return true;
 }
 
+bool GameConnection::reads_staff_command(std::string_view line) const {
+    if (player_is_gm()) return true;
+    if (!can_use_petitions()) return false;
+    const auto staff = game::find_slash_command(game::next_cmd_arg(line), true, files_ ? &files_->strings : nullptr);
+    return staff && soulmark_handler(game::slash_commands()[*staff].handler);
+}
+
 void GameConnection::send_command(const std::string& typed, CommandSource source) {
     if (iequals(typed, "/chatcopy off")) {
         chat_copy_recipient_.clear();
@@ -402,6 +413,9 @@ void GameConnection::send_command(const std::string& typed, CommandSource source
         return;
     }
     std::string line = typed;
+    // A shortened added command is written whole before anything reads the line.
+    if (options_.hooks)
+        line = options_.hooks->with_whole_command(line, reads_staff_command(line), files_ ? &files_->strings : nullptr);
     // Plugin commands and line filters first (plugin/hooks.h): they can take any line, the client's commands too.
     if (options_.hooks && options_.hooks->command(line, [this](std::string_view name) { return allow_server_command(name); }))
         return;
@@ -445,8 +459,7 @@ void GameConnection::send_command(const std::string& typed, CommandSource source
         if (can_use_petitions()) {
             if (const auto staff = game::find_slash_command(cl.word, true, &files_->strings)) {
                 const auto& command = game::slash_commands()[*staff];
-                if (command.handler == std::string_view("Cmd_inquire") || command.handler == std::string_view("Cmd_praise") ||
-                    command.handler == std::string_view("Cmd_warn")) {
+                if (soulmark_handler(command.handler)) {
                     if (allow_server_command(command.name) && !pstatus_.dead) soulmark_command(command.handler, rest);
                     return;
                 }

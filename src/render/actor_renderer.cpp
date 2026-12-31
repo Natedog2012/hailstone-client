@@ -950,13 +950,10 @@ std::vector<std::string> ActorRenderer::describe_animation(std::uint32_t id) con
 void ActorRenderer::set_head_look(const HeadLookTargets& targets) {
     head_look_ = targets;
     head_look_.head_at = [this](std::uint32_t id) -> std::optional<glm::vec3> {
-        const auto drawn = last_draws_.find(id);
+        // From the state, not last_draws_: that is emptied before the spawns are animated, so whether it holds this
+        // one yet would depend on their order.
         const auto state = spawns_.find(id);
-        if (drawn == last_draws_.end() || state == spawns_.end() || !drawn->second.model) return std::nullopt;
-        // Prepared here too: one that looks at nobody itself has not been.
-        HeadLookState& look = state->second.look;
-        if (!prepare_head_look(look, *drawn->second.model)) return std::nullopt;
-        return glm::vec3(actor_draw_matrix(drawn->second) * glm::vec4(look.head_rest, 1.0f));
+        return state == spawns_.end() || state->second.hidden ? std::nullopt : state->second.look.drawn_at;
     };
 }
 

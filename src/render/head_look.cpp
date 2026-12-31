@@ -9,7 +9,6 @@
 #include <glm/gtc/quaternion.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 
-#include "assets/animation_packs.h"
 #include "assets/character.h"
 #include "core/ascii_case.h"
 #include "game/world_state.h"
@@ -98,6 +97,11 @@ std::uint32_t head_look_at(std::uint32_t id, const game::WorldState& world, cons
     if (at == id || !find_spawn(world, at)) return 0;
     if (self->is_npc && targets.invisible && targets.invisible(at)) return 0;
     return at;
+}
+
+bool head_look_watched(std::uint32_t id, const game::WorldState& world, const HeadLookTargets& targets) {
+    return id && (id == world.player_id || id == world.target_id || id == targets.target_of_target ||
+                  id == targets.pet_target);
 }
 
 bool head_look_in_sight(HeadLookState& st, std::uint32_t at, const glm::vec3& from, const glm::vec3& to, float dt,
@@ -270,17 +274,6 @@ std::shared_ptr<const HeadLookRig> make_rig(const assets::CharacterModel& model)
         rig->head_at = model.key_head_at;
     }
     rig->turned = head_look_turned_bones(model, rig->neck, rig->head);
-    // The head joint as the model stands (P01, else O01, else its rest pose): an EQG model's rest pose need not
-    // stand at all (AHF's lies on its side, sunk to its middle, until its clips stand it up), and a head
-    // placed by it aims at the wrong height.
-    if (model.clip("P01") || model.clip("O01") || model.clips.contains("")) {
-        std::vector<assets::BonePose> local;
-        std::vector<glm::mat4> world;
-        model.sample_local(model.first_clip({"P01", "O01"}), 0.0f, true, local);
-        model.compose(local, world);
-        if (static_cast<std::size_t>(rig->head) < world.size())
-            rig->head_rest = glm::vec3(world[static_cast<std::size_t>(rig->head)] * glm::vec4(rig->head_at, 1.0f));
-    }
     return rig;
 }
 
@@ -290,38 +283,26 @@ std::shared_ptr<const HeadLookRig> head_look_rig(const assets::CharacterModel& m
     // By the model's serial, which no other model ever has. The spawns' states own the rigs, so one goes with the last
     // spawn that uses it, and its entry here when the next is made. Thread-local, so that no lock is needed: the
     // spawns are animated on the frame's thread alone.
-    struct Entry {
-        std::uint32_t clip_revision = 0;
-        bool packs = false;
-        std::weak_ptr<const HeadLookRig> rig;
-    };
-    thread_local std::unordered_map<std::uint64_t, Entry> rigs;
-    const bool packs = assets::animation_packs_enabled();
-    if (const auto it = rigs.find(model.serial.value());
-        it != rigs.end() && it->second.clip_revision == model.clip_revision && it->second.packs == packs)
-        if (auto rig = it->second.rig.lock()) return rig;
-    std::erase_if(rigs, [](const auto& kv) { return kv.second.rig.expired(); });
+    thread_local std::unordered_map<std::uint64_t, std::weak_ptr<const HeadLookRig>> rigs;
+    if (const auto it = rigs.find(model.serial.value()); it != rigs.end())
+        if (auto rig = it->second.lock()) return rig;
+    std::erase_if(rigs, [](const auto& kv) { return kv.second.expired(); });
     auto rig = make_rig(model);
-    rigs[model.serial.value()] = {model.clip_revision, packs, rig};
+    rigs[model.serial.value()] = rig;
     return rig;
 }
 
 bool prepare_head_look(HeadLookState& st, const assets::CharacterModel& model) {
-    const bool same = st.model == &model && st.model_serial == model.serial.value();
-    const bool packs = assets::animation_packs_enabled();
-    if (!same || st.clip_revision != model.clip_revision || st.packs != packs) {
-        if (!same) st = {};
+    if (st.model != &model || st.model_serial != model.serial.value()) {
+        st = {};
         st.model = &model;
         st.model_serial = model.serial.value();
-        st.clip_revision = model.clip_revision;
-        st.packs = packs;
         st.rig = head_look_rig(model);
         st.neck = st.rig->neck;
         st.head = st.rig->head;
         st.neck_at = st.rig->neck_at;
         st.head_at = st.rig->head_at;
         st.neck_chain = st.rig->neck_chain;
-        st.head_rest = st.rig->head_rest;
     }
     return st.head >= 0;
 }

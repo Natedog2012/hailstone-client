@@ -361,9 +361,15 @@ const AnimationClip& CharacterModel::riding_clip(bool running, bool holding) con
     return first_clip({"P01"}, holding);
 }
 
-void CharacterModel::sample_local(const AnimationClip& a, float time_seconds, bool loop,
-                                  std::vector<BonePose>& out) const {
-    out.resize(a.tracks.size());
+namespace {
+
+// The frame of a clip a time falls in, and how far on toward the next.
+struct ClipFrame {
+    std::size_t frame = 0;
+    float frac = 0.0f;
+};
+
+ClipFrame clip_frame(const AnimationClip& a, float time_seconds, bool loop) {
     float t = std::isfinite(time_seconds) ? std::max(time_seconds, 0.0f) : 0.0f;
     std::size_t frame = 0;
     float frac = 0.0f;
@@ -390,15 +396,27 @@ void CharacterModel::sample_local(const AnimationClip& a, float time_seconds, bo
         frame = static_cast<std::size_t>(phase);
         frac = phase - static_cast<float>(frame);
     }
-    for (std::size_t b = 0; b < a.tracks.size(); ++b) {
-        const auto& keys = a.tracks[b];
-        if (keys.size() == 1) {
-            out[b] = keys.front();
-            continue;
-        }
-        auto index = [&](std::size_t f) { return loop ? f % keys.size() : std::min(f, keys.size() - 1); };
-        out[b] = blend(keys[index(frame)], keys[index(frame + 1)], frac);
-    }
+    return {frame, frac};
+}
+
+BonePose track_pose(const AnimationTrack& keys, const ClipFrame& at, bool loop) {
+    if (keys.size() == 1) return keys.front();
+    auto index = [&](std::size_t f) { return loop ? f % keys.size() : std::min(f, keys.size() - 1); };
+    return blend(keys[index(at.frame)], keys[index(at.frame + 1)], at.frac);
+}
+
+} // namespace
+
+void CharacterModel::sample_local(const AnimationClip& a, float time_seconds, bool loop,
+                                  std::vector<BonePose>& out) const {
+    out.resize(a.tracks.size());
+    const ClipFrame at = clip_frame(a, time_seconds, loop);
+    for (std::size_t b = 0; b < a.tracks.size(); ++b) out[b] = track_pose(a.tracks[b], at, loop);
+}
+
+BonePose CharacterModel::sample_bone(const AnimationClip& a, float time_seconds, bool loop, std::size_t bone) const {
+    if (bone >= a.tracks.size()) return {};
+    return track_pose(a.tracks[bone], clip_frame(a, time_seconds, loop), loop);
 }
 
 void CharacterModel::compose(std::span<const BonePose> local, std::vector<glm::mat4>& out) const {

@@ -387,6 +387,8 @@ A script whose `events` permission the server takes away gets no more lines: tho
 - The client's own commands cannot be bound: the game's (with their abbreviations, so not `/g` or `/r` either),
   `/lua`, `/plugin` and MQ's (`/echo`, ...).
 - Nor can a name another script or plugin holds (an error naming it).
+- A bind also runs by the start of its name (`/mytoo` for `/mytool`), unless that is a game command or fits an
+  earlier added command in the alphabet.
 - A bind runs with the script's capabilities and those of whoever ran the command (another script, a plugin, the
   player) together, at its start and after each `mq.delay`.
 - At most 256 binds a script; binding a command again replaces it (an error past them).
@@ -958,8 +960,18 @@ the name written as for `mq.configDir`).
 
 #### Item fields
 
-`item(slot [, sub])` gives `id`, `name`, `type`, `item_class`, `classes`, `races`, `icon`, `stack`, `charges`,
-`req_level`, `bag_slots` (0: not a bag), `click_spell` and `scroll_spell` (0: none).
+`item(slot [, sub])` (or `item{type, slot, sub, aug}`) gives `id`, `name`, `type`, `item_class`, `classes`, `races`,
+`icon`, `stack`, `max_stack`, `charges`, `weight`, `magic`, `size` (0 tiny .. 4 giant), `no_drop`, `no_rent`, `lore`,
+`attuneable`, `tradeskills`, `value`, `tribute`, `equip_slots`, `aug_type`, `aug_slots` (6 entries: `{type, type_name,
+visible}`), stats (`ac`, `hp`, `mana`, `endurance`, `str`, `sta`, `agi`, `dex`, `wis`, `int`, `cha`, `sv_magic`,
+`sv_fire`, `sv_cold`, `sv_disease`, `sv_poison`, `sv_corruption`, `heroic_*`, `attack`, `damage`, `delay`, `range`,
+`haste`, `avoidance`, `accuracy`, `stun_resist`, `strike_through`, `dot_shield`, `damage_shield`, `ds_mitigation`,
+`spell_shield`, `shielding`, `combat_effects`, `clairvoyance`, `heal_amt`, `spell_dmg`, `regen`, `mana_regen`,
+`end_regen`, `purity`), `req_level`, `rec_level`, `bag_slots` (0: not a bag), `click_spell`, `click_spell_name`,
+`scroll_spell`, `proc_spell`, `proc_spell_name`, `focus_spell`, `focus_spell_name`, `worn_spell` and
+`worn_spell_name` (0: none).
+
+- With `aug >= 0`, `item{type, slot, sub, aug}` returns the augment inserted in that socket (0-based), or `nil` when empty.
 
 - With a click effect also `click_type`, `click_level`, `click_cast_time` (ms), `click_recast` (s),
   `click_recast_type` (the timer group), `click_max_charges` (-1: unlimited) and `click_ready_in` (seconds left, 0:
@@ -1225,8 +1237,9 @@ Host functions:
 - `AddCommand` (needs `commands`; 0 for one of the client's own commands, as `mq.bind`), `RemoveCommand`;
 - `host->command_exists(host->host, name)`: whether a typed `/name` would run, and what: `HAILSTONE_COMMAND_ADDED`
   (a plugin's, a script's or the client's own, such as `/echo`), `HAILSTONE_COMMAND_GAME` (the game's own, which
-  takes any prefix of its names, its GM commands only for a GM) or `HAILSTONE_COMMAND_NONE`. Added commands are
-  looked up first, as a typed line is. Needs no capability. Added later in ABI 3: test
+  takes any prefix of its names, its GM commands only for a GM) or `HAILSTONE_COMMAND_NONE`. The order is a typed
+  line's: whole names of added commands, the game's, then the start of an added command's name
+  (docs/commands.md "How a typed line is read"). Needs no capability. Added later in ABI 3: test
   `HAILSTONE_HOST_HAS(host, command_exists)` first;
 - `host->lend_thread(host->host, 1 / 0)`: lends the client's thread to the plugin's own threads while its callback
   waits for them (see **Threads** below). Added later in ABI 4: test `HAILSTONE_HOST_HAS(host, lend_thread)` first;
@@ -1693,7 +1706,8 @@ With `actions` a plugin can:
   saved with the character.
 
 Hooks: `before_use_skill` may refuse a skill's use, and `command_line` may rewrite a typed or scripted line before
-the client runs it.
+the client runs it. It gets the short form of an added command written whole (`/makemevis` as `/makemevisible`), and
+its own line must name an added command by the whole name.
 
 #### Spawns on the maps
 
@@ -3055,7 +3069,8 @@ the game.
 - Servers do not send providers. An opted-in add-on policy can require, allow or block one by repository, checked at
   the character's entry ("Opt-in add-on policies" below).
 - The player installs it with the add-on manager (kind `upscaler`, docs/addons.md "Upscalers") and picks it under
-  Options > Graphics & Display > Advanced rendering > Upscaler in Modern (`display.upscaler = <name>`).
+  Options > Graphics & Display > Graphics > Graphics - Anti-aliasing & Upscaling in Modern
+  (`display.upscaler = <name>`).
   It loads at the next start.
 - docs/graphics.md "Upscaler providers" covers the client's side.
 
@@ -3565,7 +3580,7 @@ players out of the world. Use the versioned form only once your players run a cl
   - A required compiled plugin still needs the player's approval of its bytes ("The server's compiled plugins ask
     first").
   - A required upscaler must be selected in Options and loaded. Find Upscaler in Modern under **Graphics & Display →
-    Advanced rendering**. Choose **Apply** or restart the client to load it.
+    Graphics → Graphics - Anti-aliasing & Upscaling**. Choose **Apply** or restart the client to load it.
   - A required tool is met by its intact installation; the client neither starts it nor can tell whether it runs.
 - **The server's own files** (its `scripts/` and `plugins/`, listed by hash at the zone-in) are not add-ons; the
   policy never refuses them. The server decides by sending them or not.
