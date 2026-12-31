@@ -5,6 +5,7 @@
 #include <set>
 
 #include "assets/actor_model_hooks.h"
+#include "game/eq_names.h"
 
 namespace hailstone::game {
 
@@ -55,6 +56,21 @@ const RaceModel* find_race_model(std::uint16_t race, std::uint8_t gender) {
     if (const auto* m = any_gender(race, gender)) return m;
     const std::uint32_t like = rules_race(race);
     return like != race ? any_gender(static_cast<std::uint16_t>(like), gender) : nullptr;
+}
+
+const std::vector<std::string_view>& player_model_codes() {
+    static const std::vector<std::string_view> codes = [] {
+        std::vector<std::string_view> out;
+        for (const RaceModel& m : kRaceModels)
+            if (m.gender <= 1 && is_playable_race(m.race) && std::ranges::find(out, m.code) == out.end())
+                out.push_back(m.code);
+        return out;
+    }();
+    return codes;
+}
+
+bool is_player_model(std::string_view code) {
+    return std::ranges::find(player_model_codes(), code) != player_model_codes().end();
 }
 
 std::uint32_t rules_race(std::uint32_t race) {

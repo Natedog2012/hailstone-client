@@ -373,6 +373,7 @@ public:
           display_(choice_, window_, options.validation, device_options_, start_upscaler_setting(options, config_)),
           ui_(make_ui(options)) {
         core::wipe(options.login_launch.ticket); // opts_ owns the only application copy now
+        assets::wld::WldFile::set_retain_budget(assets::wld::WldFile::kWindowedRetainBudget);
         if (login_startup_.cover) {
             login_cover_.start();
             window_.set_input_blocked(true);
@@ -1926,7 +1927,9 @@ private:
     // game files before login is read again when the layers change (reload_server_files).
     void apply_server_profile(const ServerProfile& profile);
     // at_login false: the server's files came during the zone-in (net/server_files.h); the login music stays off.
-    void reload_server_files(bool at_login = true);
+    // `characters`: they may change the character models, which are then read again too.
+    void reload_server_files(bool at_login = true, bool characters = true);
+    void forget_characters(); // the character archives, the models built from them and their GPU copies
     // The server's [assets] rule (net::server_asset_only) on the overlay, from what its folder holds now; true when
     // what counts changed.
     bool apply_asset_rules(const std::filesystem::path& profile_dir, const plugin::Rules* rules = nullptr);
@@ -3019,6 +3022,7 @@ private:
     float fps_ = 0.0f;                               // the frame rate draw_ui last had, for bug reports
     bool screenshot_this_frame_ = false; // take_screenshot() ran this frame (the key and the key map's both)
     bool overlay_loaded_ = false; // the game files read last came from a server assets folder with files
+    bool overlay_characters_ = false; // and some of them may change the character models (ServerFolderFiles)
     std::unique_ptr<ui::UiTextures> ui_textures_; // the stock UI art for them (ui/ui_textures.h)
     // The art reload_server_files replaced, kept until the frame whose draw lists may still name it is submitted.
     std::unique_ptr<ui::UiTextures> retired_ui_textures_;
@@ -3134,6 +3138,7 @@ private:
     static std::filesystem::path model_list_path(std::string_view server, std::string_view zone);
     std::vector<assets::ListedModel> read_model_list(std::string_view zone) const;
     void start_models_ahead(const std::string& zone);
+    void start_player_models(); // the players' models, beside the login screen's or character select's scene
     void finish_models_ahead(); // the loading screen goes: what was worn is listed for the next visit
     std::unique_ptr<render::ActorRenderer> actor_renderer_; // character models; boxes for the rest
     // /debug_anipack_play: an animation being read from the packs for your model (assets::read_pack_animation),
@@ -3155,8 +3160,9 @@ private:
     // (poll_debug_anipack), and that reload says nothing in chat.
     bool anipack_reload_wanted_ = false;
     bool anipack_reload_quiet_ = false;
-    // The installed animation add-ons as last seen (name and version a line): a change reads the packs again.
-    std::string anipack_addons_;
+    // The installed animation add-ons as last seen (animation_addon_versions), at first those the packs in use were
+    // set with: a change reads the packs again.
+    std::string anipack_addons_ = login_startup_.animation_addons;
     void poll_debug_anipack();
     // /debug_animtrace: the spawn whose animation goes to the log every frame until `until`
     // (render::ActorRenderer::trace_animation), with the time since the line before.
@@ -3604,7 +3610,6 @@ private:
     void set_dressing_behind_loading_screen(bool behind);
     void begin_zone_settle();
     void update_zone_settle();
-    void update_character_file_room();
     // When the character select screen last appeared (the input script's "c<seconds>" clock); unset off it.
     std::optional<Clock::time_point> select_shown_;
     // When the link death's disconnected screen appeared (update_link_death; the input script's "d<seconds>" clock).

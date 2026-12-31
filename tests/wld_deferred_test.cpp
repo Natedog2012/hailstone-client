@@ -413,6 +413,14 @@ TEST_CASE("released WLD payloads are retained within the budget, least recently 
     }
 }
 
+TEST_CASE("the windowed client has room for a crowded zone's character WLDs, a process that asks for none the default") {
+    constexpr std::size_t mib = std::size_t{1} << 20;
+    CHECK(wld::WldFile::kDefaultRetainBudget == 128 * mib); // a headless box's: it never sets one
+    CHECK(wld::WldFile::kWindowedRetainBudget >= 320 * mib); // freeporttemple's models, none decoded twice
+    RetainBudget windowed{wld::WldFile::kWindowedRetainBudget};
+    CHECK(wld::WldFile::retain_budget() == wld::WldFile::kWindowedRetainBudget);
+}
+
 TEST_CASE("retained WLD payloads stay correct under concurrent leases and releases") {
     const auto bytes = test::wld_fixtures::mesh_wld(false);
     std::vector<wld::WldFile> files;

@@ -904,11 +904,11 @@ void Navigator::trace_frame(const Frame& f, const nav::SteerOutput& out) {
                             c.z - f.feet.z, wet_point(c), along.z - f.feet.z, follower_.arrive_distance(),
                             kStates[static_cast<std::size_t>(follower_.state())], follower_.stuck() ? " stuck" : "");
     }
-    line += std::format(" | steer active={:d} yaw={:.0f} pitch={} fwd={:d} vonly={:d} down={:d} jump={:d} strafe={} "
+    line += std::format(" | steer active={:d} yaw={:.0f} pitch={} fwd={:d} back={:d} vonly={:d} down={:d} jump={:d} strafe={} "
                         "over={:d}",
                         out.active, glm::degrees(out.yaw),
                         out.pitch ? std::format("{:.0f}", glm::degrees(*out.pitch)) : "-",
-                        out.forward, out.vertical_only, out.move_down, out.jump, out.strafe, out.over_point);
+                        out.forward, out.back, out.vertical_only, out.move_down, out.jump, out.strafe, out.over_point);
     log::info("{}", line);
 }
 
@@ -1001,6 +1001,24 @@ nav::SteerOutput Navigator::stick_frame(const Frame& f) {
         return (1.0f - *part) * glm::length(to_spot) <= want;
     };
     auto door_clear = [&] { return !doors_on() || !blocking_door(f.feet + eye, spot + eye); };
+    auto back_out_if_near = [&](nav::SteerOutput& o) {
+        if (!maintain || !o.active || !o.forward || away >= want - reach) return;
+        const glm::vec2 move_dir(std::cos(o.yaw), std::sin(o.yaw));
+        if (away <= 0.01f) {
+            // Standing on the spawn's center: back out along the walk instead of turning away from it.
+            o.yaw = std::atan2(-move_dir.y, -move_dir.x);
+            o.forward = false;
+            o.back = true;
+            return;
+        }
+        if (glm::dot(move_dir, to_me / away) >= std::cos(glm::radians(45.0f))) {
+            // Too near, and moving out along the player's own bearing: back out to the ring still facing
+            // the spawn (MQ2MoveUtils' moveback), instead of turning away from it to walk there.
+            o.yaw = std::atan2(-to_me.y, -to_me.x);
+            o.forward = false;
+            o.back = true;
+        }
+    };
     if (glm::length(to_spot) <= kStickStraight && env_.line_of_sight && env_.line_of_sight(f.feet + eye, spot + eye) &&
         door_clear() && mesh_clear()) {
         if (goal_.kind != GoalKind::None) {
@@ -1010,14 +1028,9 @@ nav::SteerOutput Navigator::stick_frame(const Frame& f) {
         out.active = true;
         out.yaw = std::atan2(to_spot.y, to_spot.x);
         out.forward = glm::length(to_spot) > reach;
-        if (maintain && out.forward && away > 0.01f && glm::length(to_spot) > 0.01f &&
-            away < want - reach && glm::dot(to_spot / glm::length(to_spot), to_me / away) >= std::cos(glm::radians(45.0f))) {
-            // Too near, and the spot is out along the player's own bearing: back out to the ring still facing
-            // the spawn (MQ2MoveUtils' moveback), instead of turning away from it to walk there.
-            out.yaw = std::atan2(-to_me.y, -to_me.x);
-            out.forward = false;
-            out.back = true;
-        } else if (!out.forward) {
+        if (out.forward) {
+            back_out_if_near(out);
+        } else {
             out.yaw = std::atan2(-to_me.y, -to_me.x);
         }
         return out;
@@ -1047,6 +1060,7 @@ nav::SteerOutput Navigator::stick_frame(const Frame& f) {
     last_finish_.clear();
     out = walk_frame(f);
     if (goal_.kind == GoalKind::None && !last_finish_.empty()) stick_.reset(); // no path, stuck: said already
+    back_out_if_near(out);
     return out;
 }
 

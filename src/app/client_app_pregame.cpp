@@ -57,6 +57,7 @@ void ClientApp::load_pre_game_scene(const std::vector<std::string>& zones) {
         if (zone_) break;
     }
     if (set_pre_game_look()) make_pre_game_world(conn_ ? conn_->world().height_tables : nullptr);
+    if (pre_game_loaded_) start_player_models();
 }
 
 bool ClientApp::set_pre_game_look() {

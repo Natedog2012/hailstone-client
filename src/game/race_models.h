@@ -32,6 +32,11 @@ inline constexpr std::uint8_t kHasAnimationFallback = 0x04;
 // row of its own takes the row of the race it is like.
 const RaceModel* find_race_model(std::uint16_t race, std::uint8_t gender);
 
+// The model codes of the playable races (game/eq_names.h is_playable_race), both genders, each once: what players and
+// many NPCs wear in every zone.
+const std::vector<std::string_view>& player_model_codes();
+bool is_player_model(std::string_view code); // upper case, as the table has it
+
 // The race whose rules a spawn of `race` follows (its row, heights, sounds, animation choice, mount and vehicle rules):
 // a new race, one the table has no row for that an extension's model source gives a `like` race with a row
 // (assets/actor_model_hooks.h, docs/m2-models.md "New races"), follows that race's; any other race its own. A race the

@@ -156,6 +156,7 @@ void ClientApp::apply_animation_packs() {
     if (login_scene_preparing_) drop_login_scene();
     login_scene_early_job_ = false;
     login_startup_.early_prepared = false;
+    models_ahead_.stop(); // so the reload that follows a change reaches every model built with the old pack
     apply_login_animation_packs(settings);
     if (applied) {
         applied->animations = settings.animations;
@@ -1397,6 +1398,12 @@ void ClientApp::apply_settings() {
         if (login_scene_preparing_) drop_login_scene();
         login_startup_.early_prepared = false;
         login_scene_early_job_ = false;
+        // Models built before the login wear the shared settings' animation packs: with others they are built again.
+        const auto& last = login_startup_.asset_settings;
+        if (last && (last->animations != asset_settings.animations || last->keys != asset_settings.keys))
+            forget_characters();
+        else
+            models_ahead_.stop(); // builds under these settings; the zone's announcement starts the rest
         apply_login_asset_settings(config_, asset_settings, settings_applied_ || login_startup_.asset_settings.has_value());
         login_startup_.asset_settings = asset_settings;
     }
