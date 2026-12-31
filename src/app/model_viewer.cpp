@@ -431,13 +431,13 @@ int run_model_viewer(const ModelViewerOptions& opts, render::RendererChoice& cho
                 }
             }
         // --look-at-camera: each model's head follows the camera within its cone (render/head_look.h), from its
-        // head joint as it is placed.
+        // head joint where its clip puts it.
         if (opts.look_at_camera)
             for (std::size_t i = 0; i < draws.size() && i < looks.size(); ++i) {
                 auto& a = draws[i];
                 if (!render::prepare_head_look(looks[i], *a.model)) continue;
                 const glm::mat4 placed = render::actor_draw_matrix(a);
-                const glm::vec3 eye(placed * glm::vec4(looks[i].head_rest, 1.0f));
+                const glm::vec3 eye = render::actor_head_place(a, looks[i].head, looks[i].head_at);
                 const glm::vec3 aim = glm::inverse(glm::mat3(placed)) * (camera.position - eye);
                 render::step_head_look(looks[i], aim, dt);
                 a.look = render::head_look_pose(looks[i]);

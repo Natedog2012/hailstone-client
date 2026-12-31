@@ -71,9 +71,9 @@ struct HeadLookTargets {
     // Whether a spawn is invisible (or hidden) as the client knows it, the name plates' "(Name)"; null: nobody is.
     // No NPC looks at someone invisible.
     std::function<bool(std::uint32_t id)> invisible;
-    // Where a spawn's head was drawn last (its head joint as it stands, placed as it was drawn: its size and position
-    // as seen), set by the renderer; none, or null: its ViewHeight eye (head_look_eye). A look aims at it, so a pet
-    // drawn small is looked at where its head is, not where its race's height puts its eyes.
+    // Where a spawn's head was drawn last (HeadLookState::drawn_at), set by the renderer; none, or null: its ViewHeight
+    // eye (head_look_eye). A look aims at it, so one sitting, or a pet drawn small, is looked at where its head is, not
+    // where its race's height puts its eyes standing.
     std::function<std::optional<glm::vec3>(std::uint32_t id)> head_at;
 };
 
@@ -82,7 +82,6 @@ struct HeadLookRig {
     std::int32_t neck = -1, head = -1;      // find_head_look_bones; -1: the model turns no head
     glm::vec3 neck_at{0.0f}, head_at{0.0f}; // HeadLook's
     std::int32_t neck_chain = 1;            // HeadLook's
-    glm::vec3 head_rest{0.0f};              // the head joint as the model stands (model space)
     std::vector<std::uint32_t> turned;      // the bones that turn with the head (head_look_turned_bones)
 };
 
@@ -108,18 +107,17 @@ struct HeadLookState {
     float yaw = 0.0f, pitch = 0.0f;             // the turn now
     float yaw_speed = 0.0f, pitch_speed = 0.0f; // radians a second
     bool engaged = false;                       // following an aim (kReleaseYaw's hysteresis)
-    // The model it was prepared for, and as what (prepare_head_look): its serial, CharacterModel::clip_revision and
-    // whether the animation packs were on, which decide the clip it stands in.
+    // The model it was prepared for (prepare_head_look), and its serial.
     const assets::CharacterModel* model = nullptr;
     std::uint64_t model_serial = 0;
-    std::uint32_t clip_revision = 0;
-    bool packs = false;
     std::shared_ptr<const HeadLookRig> rig;
     // The rig's.
     std::int32_t neck = -1, head = -1;
     glm::vec3 neck_at{0.0f}, head_at{0.0f}; // HeadLook's
     std::int32_t neck_chain = 1;            // HeadLook's
-    glm::vec3 head_rest{0.0f};
+    // Where its head joint was drawn last, in the world, as its clips put it (actor_head_place); kept only for a spawn
+    // others may look at (head_look_watched).
+    std::optional<glm::vec3> drawn_at;
     // The last sight cast (head_look_in_sight): for whom, the seconds until the next, and whether it was clear.
     std::uint32_t sight_at = 0;
     float sight_wait = 0.0f;
@@ -133,6 +131,10 @@ struct HeadLookState {
 //  - the player's pet: its target.
 // Nobody looks at itself, a dead spawn looks at nobody, and an NPC at nobody invisible (HeadLookTargets::invisible).
 std::uint32_t head_look_at(std::uint32_t id, const game::WorldState& world, const HeadLookTargets& targets);
+
+// Whether somebody may look at `id`: the player, their target, its target or the pet's target, the only ones
+// head_look_at and head_near_at answer.
+bool head_look_watched(std::uint32_t id, const game::WorldState& world, const HeadLookTargets& targets);
 
 // Whether the looker sees `at` (from `from` to `to`, eye to eye) by `targets.in_sight`, cast again every
 // kSightEvery seconds of `dt` and at once for someone new; its last answer between. True without `in_sight`.
@@ -200,8 +202,8 @@ bool find_head_look_bones(const assets::CharacterModel& model, std::int32_t& nec
 // HEAD_NECK bone, it and the HEAD_NECK bones below it (up to kMaxNeckChain); else 1.
 std::int32_t head_look_neck_chain(const assets::CharacterModel& model, std::int32_t neck);
 
-// Fills `state`'s bones for `model` when it, or the clips it stands in, changed (another model starts from ahead; the
-// same one keeps its turn); false when the model turns no head.
+// Fills `state`'s bones for `model` when it changed (another model starts from ahead); false when the model turns no
+// head.
 bool prepare_head_look(HeadLookState& state, const assets::CharacterModel& model);
 
 // One frame: eases `state` toward `aim` (a direction in the model's space; none: ahead) over `dt` seconds. An aim

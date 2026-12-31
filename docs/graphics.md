@@ -3171,13 +3171,16 @@ The turn:
   under it by the rest about its own. The neck's other children, a Luclin model's clavicles, keep their place, so
   the shoulders do not turn; a jaw hung from the neck (`JA*`, the global6 wolf's) or an EQG `HEAD_*` bone there
   (HRS's `HEAD_PTAIL_TOP`, KNG's `HEAD_HAIR01`) turns with the head.
-- **Aim.** From the head joint as the model stands (its P01, else O01, else its rest pose; `prepare_head_look`), placed
-  as the model is, to the other's head as it was drawn last (its head joint as it stands, placed with its size and
-  position as seen: `HeadLookTargets::head_at`, from the renderer), so a pet drawn small is looked at where its head
-  is; to its eye (`head_look_eye`, ViewHeight above the feet) for one without a head bone; to a dead spawn's body lying on
-  the ground instead (`kLyingEye`, 15 % of its ViewHeight above its feet), since a corpse's z stays the standing one's
-  and its eye height would turn a look at it up rather than down. Not the rest pose: an EQG model's need not stand (AHF's lies on its side, sunk
-  to its middle, until its clips stand it up), and a head placed by it aims steeply up.
+- **Aim.** From the head joint where the clips played put it this frame (`render::actor_head_place`: the cross-fades and
+  an action on the upper body included, before the head's own turn), placed as the model is, to the other's head as it
+  was drawn last (the same joint, with its size, position and posture as seen: `HeadLookState::drawn_at`, given by the
+  renderer's `HeadLookTargets::head_at`). So one sitting or crouching looks up from there and is looked down at there,
+  and a pet drawn small is looked at where its head is. A Luclin human's head goes down about 3 units as it sits: from its
+  standing place a look at someone standing 5 units off came out level rather than 31° up. The player in first
+  person is looked at where the camera is, which goes down as they sit. One without a head bone is looked at in the eye
+  (`head_look_eye`, ViewHeight above the feet), and a dead spawn at its body lying on the ground (`kLyingEye`, 15 % of its
+  ViewHeight above its feet), since a corpse's z stays the standing one's and its eye height would turn a look at it up
+  rather than down.
 - **Cone.** Yaw up to 55° either side of the body's front, pitch 40° up and 30° down. Once following, an aim keeps
   being followed until it is 70° round, so one at the edge does not flick in and out; beyond that the head eases back
   ahead.
@@ -3196,11 +3199,13 @@ Cost:
 - **Everybody else does nothing.** The player, their target and their pet are found by their ids. A spawn with nobody to
   look at and its head at rest (`head_look_idle`) is not stepped, nor its model looked into; one let go in mid-turn is
   stepped until its head is back ahead.
-- **Per model, once** (`render::HeadLookRig`, `head_look_rig`): the neck and head bones, the bones that turn with the
-  head and the head joint as the model stands, shared by the spawns that use it and freed with the last of them. It is
-  kept by the model's serial, and made again when a pack reload changes the model's clips
-  (`CharacterModel::clip_revision`) or `/debug_anipack` switches the packs, either of which can change the clip it stands
-  in. The turned pose is not kept: the clip under it moves every frame.
+- **The head's place, for few.** It is posed only for a spawn that looks at somebody and for those who may be looked at
+  (`render::head_look_watched`: the player, their target, its target, the pet's target), and by the bones from the root to
+  the head alone (`render::pose_actor_bone`); an M2 creature with live bones is posed whole. The looked-at one's is kept
+  in its state for the others, who read it up to a frame later whichever is animated first.
+- **Per model, once** (`render::HeadLookRig`, `head_look_rig`): the neck and head bones and the bones that turn with the
+  head, shared by the spawns that use it and freed with the last of them. It is kept by the model's serial.
+  The turned pose is not kept: the clip under it moves every frame.
 
 The model viewer shows it with `--look-at-camera`: each model turns its head toward the camera within the cone.
 The log gives each model's neck and head bones, and on its first and last frames how far round and up the camera is

@@ -77,6 +77,9 @@ bool actor_standing(const assets::CharacterModel* model, const assets::Animation
 bool actor_playing(const assets::CharacterModel* model, const PoseInput& pose, bool holding,
                    const assets::PackState& pack, std::string_view code, float& time);
 bool actor_bone_world(const ActorDraw& a, int bone, glm::mat4& world);
+// Where the head joint is in the world as `a`'s clips put it, whatever its posture: bone `head`'s point `head_at`
+// (HeadLookState's), before head tracking turns it.
+glm::vec3 actor_head_place(const ActorDraw& a, std::int32_t head, const glm::vec3& head_at);
 bool actor_seat_rider(const ActorDraw& mount, ActorDraw& rider, const game::HeightTables* tables);
 float actor_model_z_offset(const assets::CharacterModel& model, float scale, const game::HeightTables* tables);
 // A spawn's model placed where the spawn stands, turned its way, at its scale, with no clip yet: the pose a caller

@@ -324,6 +324,17 @@ bool ActorLayers::step(const LayerRequest& req, float dt) {
     return followed;
 }
 
+namespace {
+
+// Cross-fades `pose` in from `from`: `t` is its weight, 0 all `from`, 1 all `pose`.
+void cross_fade(assets::BonePose& pose, const assets::BonePose& from, float t) {
+    pose.rotation = glm::normalize(glm::slerp(from.rotation, pose.rotation, t));
+    pose.translation = glm::mix(from.translation, pose.translation, t);
+    pose.scale = glm::mix(from.scale, pose.scale, t);
+}
+
+} // namespace
+
 void pose_actor(const assets::CharacterModel& model, const PoseInput& in, std::vector<assets::BonePose>& local,
                 std::vector<assets::BonePose>& previous, std::vector<glm::mat4>& world) {
     // One bone group's tracks: the clip, cross-faded from the previous one by the linear weight.
@@ -334,11 +345,7 @@ void pose_actor(const assets::CharacterModel& model, const PoseInput& in, std::v
             // A played-out one-shot holds its last frame; only a looping clip wraps (0x1003fcc0's old track).
             model.sample_local(*from, from_time, from_loop, previous);
             float t = std::clamp(blend, 0.0f, 1.0f);
-            for (std::size_t b = 0; b < out.size() && b < previous.size(); ++b) {
-                out[b].rotation = glm::normalize(glm::slerp(previous[b].rotation, out[b].rotation, t));
-                out[b].translation = glm::mix(previous[b].translation, out[b].translation, t);
-                out[b].scale = glm::mix(previous[b].scale, out[b].scale, t);
-            }
+            for (std::size_t b = 0; b < out.size() && b < previous.size(); ++b) cross_fade(out[b], previous[b], t);
         }
     };
     sample(*in.clip, in.time, in.loop, in.previous, in.previous_time, in.previous_loop, in.blend, local);
@@ -355,6 +362,44 @@ void pose_actor(const assets::CharacterModel& model, const PoseInput& in, std::v
     else
         model.compose(local, world);
     apply_head_look(model, in.look, world);
+}
+
+glm::mat4 pose_actor_bone(const assets::CharacterModel& model, const PoseInput& in, std::size_t bone) {
+    if (!in.clip || bone >= model.parents.size()) return glm::mat4(1.0f);
+    if (!model.live_bones.empty()) {
+        thread_local std::vector<assets::BonePose> local, previous;
+        thread_local std::vector<glm::mat4> world;
+        PoseInput clips = in;
+        clips.look = {};
+        pose_actor(model, clips, local, previous, world);
+        return world[bone];
+    }
+    const auto sample = [&](const assets::AnimationClip& clip, float time, bool loop, const assets::AnimationClip* from,
+                            float from_time, bool from_loop, float blend, std::size_t b) {
+        assets::BonePose pose = model.sample_bone(clip, time, loop, b);
+        if (from && blend < 1.0f && b < clip.tracks.size() && b < from->tracks.size())
+            cross_fade(pose, model.sample_bone(*from, from_time, from_loop, b), std::clamp(blend, 0.0f, 1.0f));
+        return pose;
+    };
+    glm::mat4 world(1.0f);
+    for (auto at = static_cast<std::int32_t>(bone); at >= 0; at = model.parents[static_cast<std::size_t>(at)]) {
+        const auto b = static_cast<std::size_t>(at);
+        const bool upper = in.upper_clip && in.bone_groups && b < in.clip->tracks.size() &&
+                           b < in.upper_clip->tracks.size() && b < in.bone_groups->size() &&
+                           (*in.bone_groups)[b] == game::kUpperBones;
+        const assets::BonePose pose =
+            upper ? sample(*in.upper_clip, in.upper_time, in.upper_loop, in.upper_previous, in.upper_previous_time,
+                           in.upper_previous_loop, in.upper_blend, b)
+                  : sample(*in.clip, in.time, in.loop, in.previous, in.previous_time, in.previous_loop, in.blend, b);
+        // T * R * S, as CharacterModel::compose makes a bone's.
+        glm::mat4 m = glm::mat4_cast(pose.rotation);
+        m[0] *= pose.scale.x;
+        m[1] *= pose.scale.y;
+        m[2] *= pose.scale.z;
+        m[3] = glm::vec4(pose.translation, 1.0f);
+        world = m * world;
+    }
+    return world;
 }
 
 std::vector<std::string> describe_clips(const assets::CharacterModel& model, const PoseInput& in) {
