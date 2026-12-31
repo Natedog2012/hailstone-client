@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Scripts: `hailstone.item` now includes an item's augment sockets (`aug_slots` with `type`, `type_name` and `visible`), `aug_type`, `equip_slots`, stats, resists, heroics, regens, flags, `weight`, `size`, `magic`, `rec_level`, `purity`, and click/proc/focus/worn spell names. Passing `aug >= 0` in `hailstone.item{type, slot, sub, aug}` now returns the augment inserted in that socket (or `nil` when empty).
 - Scripts: `${FindItem[...]}`, `${FindItemCount[...]}` and `${Me.ItemReady[...]}` now find an augment in an item inside a bag, and `${FindItemBank[...]}` and `${FindItemBankCount[...]}` one in an item inside a banked bag, as MacroQuest's do. Counts can be higher than before. `FindItem` and `Me.ItemReady` look at the cursor first.
 - Box sets start faster: a new set waits 1 second between starts and lets 6 characters log in or load at once (before, 3 seconds and 4). Sets you already have keep their own numbers; change them under **Options** on the Box set screen. The Gamepad interface's **Start** choices gain **Wait until ready, 6 at once**.
 - Zoning with an animation pack takes less time on **Dressing characters**. Hailstone keeps a pack's animations in memory after you leave a zone instead of reading them again for the next one, reads each file on several processor threads, and skips a donor race's animations when the race's own file has them. The kept animations stay in memory until you change or reload the pack.
