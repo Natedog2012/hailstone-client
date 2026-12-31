@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Short forms now work for the commands Hailstone, plugins and scripts add, as in MacroQuest: `/makemevis` runs `/makemevisible`. The game's own commands and short forms keep their meaning. `/destroy`, `/destroycursor` and the `/debug_` commands still need their whole name.
 - Scripts: `hailstone.item` now includes an item's augment sockets (`aug_slots` with `type`, `type_name` and `visible`), `aug_type`, `equip_slots`, stats, resists, heroics, regens, flags, `weight`, `size`, `magic`, `rec_level`, `purity`, and click/proc/focus/worn spell names. Passing `aug >= 0` in `hailstone.item{type, slot, sub, aug}` now returns the augment inserted in that socket (or `nil` when empty).
 - Headless boxes: `/hidecorpses looted` now removes a closed corpse on attached box displays as well, even when items remain on it.
 - Scripts: `${FindItem[...]}`, `${FindItemCount[...]}` and `${Me.ItemReady[...]}` now find an augment in an item inside a bag, and `${FindItemBank[...]}` and `${FindItemBankCount[...]}` one in an item inside a banked bag, as MacroQuest's do. Counts can be higher than before. `FindItem` and `Me.ItemReady` look at the cursor first.

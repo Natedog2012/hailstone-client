@@ -1729,9 +1729,13 @@ void BoxLogin::run_display_command(const net::box::Header& h, const net::box::Co
         // /debug_ and /perf hooks: app/box_view_input.h box_line_home) goes back to it; the rest runs as the window
         // runs a typed line (its submit_chat): the plugins' and scripts' commands first (the hooks), then the game's.
         // What it says comes back as the box's chat lines (3c).
-        if (box_line_home(c.text, conn_->player_is_gm(), &conn_->strings()) == BoxLineHome::Display) {
-            if (!send_display_request({net::box::DisplayRequestKind::RunLine, 0, c.text}))
-                log::info("box: a line of the display's not sent back to it: {}", c.text);
+        // A shortened command is written whole first, so the display gets its own ("/screens") by their names.
+        if (const std::string line = automation_ ? automation_->hooks().with_whole_command(
+                                                       c.text, conn_->reads_staff_command(c.text), &conn_->strings())
+                                                 : c.text;
+            box_line_home(line, conn_->player_is_gm(), &conn_->strings()) == BoxLineHome::Display) {
+            if (!send_display_request({net::box::DisplayRequestKind::RunLine, 0, line}))
+                log::info("box: a line of the display's not sent back to it: {}", line);
             break;
         }
         conn_->send_command(c.text);
