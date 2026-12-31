@@ -634,9 +634,6 @@ struct CharacterModel {
     std::array<glm::vec3, 3> grip_places{};
     HandGrips grips{};
     MeshSerial serial; // tells this model from one later made at its address (SpellPoints keys by it)
-    // Grows when a pack reload changes the clips of this built model in place (assets::merge_pack_reload), so what was
-    // measured from a clip is measured again (render::HeadLookRig).
-    std::uint32_t clip_revision = 0;
 
     const AnimationClip* clip(std::string_view code) const;
     // The clip a spawn plays for `code`, `holding` when PlayerClient_UpdateHoldingAnimation gives it a column other
@@ -658,6 +655,8 @@ struct CharacterModel {
     // Local bone poses at a time; frames are interpolated (slerp / lerp).
     // Looping clips wrap, others hold their last frame.
     void sample_local(const AnimationClip& clip, float time_seconds, bool loop, std::vector<BonePose>& out) const;
+    // One bone of sample_local's pose; its rest (no turn, no offset) for a bone past the clip's tracks.
+    BonePose sample_bone(const AnimationClip& clip, float time_seconds, bool loop, std::size_t bone) const;
     // Model-space bone matrices from local poses.
     void compose(std::span<const BonePose> local, std::vector<glm::mat4>& out) const;
     void sample(const AnimationClip& clip, float time_seconds, bool loop, std::vector<glm::mat4>& out) const;

@@ -4,11 +4,15 @@
 
 #include <cmath>
 #include <random>
+#include <optional>
 #include <set>
+#include <unordered_map>
 
+#include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
 
-#include "assets/animation_packs.h"
+#include "assets/character.h"
+#include "game/anim_layers.h"
 #include "game/spell_book.h"
 #include "game/world_state.h"
 #include "render/actor_animate.h"
@@ -44,6 +48,18 @@ assets::CharacterModel luclin_model() {
             p.translation = at[b];
             clip.tracks[b].push_back(p);
         }
+    }
+    return m;
+}
+
+// luclin_model with a sit: the chest goes down 3, the head with it (from 3.5 up to 0.5).
+assets::CharacterModel sitting_model() {
+    auto m = luclin_model();
+    assets::BonePose down;
+    down.translation = {0, 0, -1};
+    for (const char* code : {"P02", "P07"}) {
+        m.clips[code] = m.clips.at("P01");
+        m.clips[code].tracks[1] = {down};
     }
     return m;
 }
@@ -320,24 +336,92 @@ TEST_CASE("Head tracking: a WLD model turns its <code>HEHEAD_TRACK or <code>HE_T
     m2.key_head = 9; // past its bones
     CHECK_FALSE(find_head_look_bones(m2, neck, head));
 
-    // prepare_head_look keeps the head joint at rest.
     HeadLookState st;
     const auto model = luclin_model();
     CHECK(prepare_head_look(st, model));
     CHECK(st.neck == 2);
     CHECK(st.head == 3);
-    check_near(st.head_rest, {0, 0, 3.5f});
+}
 
-    // ...as the model stands (P01), not as its rest pose lies: an EQG model's rest pose may lie on its side.
-    auto lying = luclin_model();
-    assets::BonePose sunk;
-    sunk.translation = {0, 0, -3};
-    sunk.rotation = glm::angleAxis(90.0f * kDeg, glm::vec3(1, 0, 0));
-    lying.clips[""].tracks[0] = {sunk};
-    CHECK(origin_of(rest_pose(lying)[3]).z < 0.0f);
-    HeadLookState stood;
-    CHECK(prepare_head_look(stood, lying));
-    check_near(stood.head_rest, {0, 0, 3.5f});
+TEST_CASE("Head tracking: the head's place is where the clip played puts it, placed as the actor is") {
+    const auto model = sitting_model();
+    ActorDraw a;
+    a.model = &model;
+    a.position = {10, 20, 30};
+    a.scale = 2.0f;
+    a.clip = model.clip("P01");
+    check_near(actor_head_place(a, 3, glm::vec3(0.0f)), {10, 20, 37});
+    a.clip = model.clip("P07");
+    check_near(actor_head_place(a, 3, glm::vec3(0.0f)), {10, 20, 31});
+    // Half way through the cross-fade as it sits down.
+    a.previous_clip = model.clip("P01");
+    a.blend = 0.5f;
+    check_near(actor_head_place(a, 3, glm::vec3(0.0f)), {10, 20, 34});
+    // The turn it was drawn with does not move it: no look feeds on itself.
+    a.look = HeadLook{2, 3, 0.0f, 40.0f * kDeg};
+    check_near(actor_head_place(a, 3, glm::vec3(0.0f)), {10, 20, 34});
+}
+
+TEST_CASE("Head tracking: one bone's pose is the whole pose's, cross-faded, over the upper body and with live bones") {
+    auto m = luclin_model();
+    // Two clips whose every bone turns, moves and scales its own way over three frames.
+    const auto moving = [&](const char* code, float by) {
+        auto& clip = m.clips[code];
+        clip = m.clips.at("P01");
+        clip.frame_count = 3;
+        clip.frame_ms = 100;
+        for (std::size_t b = 0; b < clip.tracks.size(); ++b) {
+            const assets::BonePose rest = clip.tracks[b].front();
+            clip.tracks[b].clear();
+            for (int f = 0; f < 3; ++f) {
+                const float k = by * static_cast<float>(f + 1) * static_cast<float>(b + 1);
+                assets::BonePose p = rest;
+                p.rotation = glm::angleAxis(k * 0.1f, glm::normalize(glm::vec3(1.0f, by, 0.5f)));
+                p.translation += glm::vec3(k * 0.05f, -k * 0.02f, k * 0.03f);
+                p.scale = glm::vec3(1.0f + k * 0.01f);
+                clip.tracks[b].push_back(p);
+            }
+        }
+    };
+    moving("L01", 1.0f);
+    moving("C01", -0.7f);
+    std::vector<std::uint8_t> groups(m.bone_names.size(), game::kUpperBones);
+    groups[0] = groups[1] = game::kLowerBones;
+
+    const auto same = [&](const PoseInput& in) {
+        PoseInput clips = in;
+        clips.look = {};
+        std::vector<assets::BonePose> local, previous;
+        std::vector<glm::mat4> world;
+        pose_actor(m, clips, local, previous, world);
+        for (std::size_t b = 0; b < world.size(); ++b) {
+            const glm::mat4 one = pose_actor_bone(m, in, b);
+            for (int c = 0; c < 4; ++c) check_near(glm::vec3(one[c]), glm::vec3(world[b][c]));
+        }
+    };
+    PoseInput in;
+    in.clip = m.clip("L01");
+    in.time = 0.13f;
+    same(in);
+    in.previous = m.clip("P01");
+    in.blend = 0.3f;
+    same(in);
+    in.upper_clip = m.clip("C01");
+    in.upper_time = 0.17f;
+    in.upper_loop = false;
+    in.upper_previous = m.clip("L01");
+    in.upper_previous_time = 0.05f;
+    in.upper_blend = 0.6f;
+    in.bone_groups = &groups;
+    same(in);
+    in.look = HeadLook{2, 3, 0.5f, 0.2f}; // left out of it
+    same(in);
+    // A bone the model does not have, or no clip: nowhere but the origin.
+    CHECK(pose_actor_bone(m, in, 99) == glm::mat4(1.0f));
+    CHECK(pose_actor_bone(m, PoseInput{}, 3) == glm::mat4(1.0f));
+    // An M2 creature's live bones pose it whole.
+    m.live_bones.resize(1);
+    same(in);
 }
 
 TEST_CASE("Head tracking: an EQG HEAD_NECK chain (a dragon's) spreads the neck's share along it") {
@@ -493,7 +577,11 @@ TEST_CASE("Head tracking: an M2 creature's neck and head turn about their pivots
 
     HeadLookState st;
     REQUIRE(prepare_head_look(st, m));
-    check_near(st.head_rest, {0, 0, 3.5f}); // the head's pivot, not its matrix's origin (the feet)
+    // Its place is the head's pivot, not its matrix's origin (the feet).
+    ActorDraw drawn;
+    drawn.model = &m;
+    drawn.clip = m.clip("P01");
+    check_near(actor_head_place(drawn, st.head, st.head_at), {0, 0, 3.5f});
 
     // A quarter turn left: the nose goes round the head's pivot, the head stays on the neck.
     st.yaw = 90.0f * kDeg;
@@ -633,7 +721,7 @@ TEST_CASE("Head tracking: animate_spawn turns the player's head toward their tar
     CHECK(casts >= 15);
     CHECK(casts <= 22);
     // Head to head: from the looker's head joint as drawn, to the other's eye (no drawn head given here).
-    check_near(cast_from, glm::vec3(actor_draw_matrix(a) * glm::vec4(state.look.head_rest, 1.0f)));
+    check_near(cast_from, actor_head_place(a, state.look.head, state.look.head_at));
     check_near(cast_to, head_look_eye(world.spawns.at(2)));
     // The wall gone: it looks again.
     wall = false;
@@ -645,6 +733,103 @@ TEST_CASE("Head tracking: animate_spawn turns the player's head toward their tar
     targets.enabled = false;
     frames(state, a);
     CHECK_FALSE(a.look.active());
+}
+
+TEST_CASE("Head tracking: one sitting looks from its seated head, and is looked at there") {
+    const auto model = sitting_model();
+    game::WorldState world;
+    world.player_id = 1;
+    world.target_id = 2;
+    for (const std::uint32_t id : {1u, 2u, 3u}) add_spawn(world, id, {0, 0, 0}).race = 1;
+    PlayerMotion player;
+    std::minstd_rand rng{1};
+    std::unordered_map<std::uint32_t, SpawnAnimation> states;
+    HeadLookTargets targets;
+    targets.enabled = true;
+    // As the renderers give it.
+    targets.head_at = [&](std::uint32_t id) { return states[id].look.drawn_at; };
+    std::optional<glm::mat4> view;
+    auto step = [&](std::uint32_t id, bool fresh) {
+        SpawnAnimationStep in;
+        in.id = id;
+        in.spawn = &world.spawns.at(id);
+        in.world = &world;
+        in.player = &player;
+        in.model = &model;
+        in.position = in.spawn->position;
+        in.heading = in.spawn->heading;
+        in.fresh = fresh;
+        in.dt = 1.0f / 60.0f;
+        in.now_ms = 1000;
+        in.rng = &rng;
+        in.look_targets = &targets;
+        in.camera_view = view;
+        return animate_spawn(states[id], in);
+    };
+    // The player and their target 10 apart, face to face, on the same floor.
+    const glm::vec3 front = glm::normalize(glm::mat3(actor_draw_matrix(step(1, true))) * glm::vec3(1, 0, 0));
+    world.spawns.at(2).position = 10.0f * front;
+    world.spawns.at(2).heading = 256.0f; // half a turn round from the player's 0
+    ActorDraw me, them;
+    auto frames = [&] {
+        for (int i = 0; i < 180; ++i) {
+            me = step(1, false);
+            them = step(2, i == 0 && !states[2].anim.started);
+            step(3, i == 0 && !states[3].anim.started);
+        }
+    };
+    const float up = std::atan2(3.0f, 10.0f); // the heads are 3 apart in height, one of them sitting
+
+    frames();
+    CHECK(me.look.pitch == doctest::Approx(0.0f).epsilon(1e-3));
+    CHECK(them.look.pitch == doctest::Approx(0.0f).epsilon(1e-3));
+    REQUIRE(states[2].look.drawn_at);
+    check_near(*states[2].look.drawn_at, 10.0f * front + glm::vec3(0, 0, 3.5f));
+    CHECK_FALSE(states[3].look.drawn_at); // nobody looks at it: not posed for it
+
+    // The target sits: it looks up at the player, who looks down at it.
+    world.spawns.at(2).stand_state = 110;
+    frames();
+    REQUIRE(them.clip == model.clip("P07"));
+    REQUIRE(states[2].look.drawn_at);
+    check_near(*states[2].look.drawn_at, 10.0f * front + glm::vec3(0, 0, 0.5f));
+    CHECK(them.look.pitch == doctest::Approx(up).epsilon(1e-2));
+    CHECK(me.look.pitch == doctest::Approx(-up).epsilon(1e-2));
+
+    // Both sit: level again.
+    world.spawns.at(1).stand_state = 110;
+    frames();
+    CHECK(std::abs(them.look.pitch) < 0.01f);
+    CHECK(std::abs(me.look.pitch) < 0.01f);
+
+    // The player in first person: at the camera, wherever their own body is.
+    player.first_person = true;
+    const glm::vec3 camera(0, 0, 3.5f);
+    view = glm::lookAtRH(camera, camera + front, glm::vec3(0, 0, 1));
+    frames();
+    CHECK(them.look.pitch == doctest::Approx(up).epsilon(1e-2));
+    player.first_person = false;
+    view.reset();
+
+    // It stands again, no longer the target: nobody reads its place any more.
+    world.spawns.at(2).stand_state = 100;
+    world.target_id = 0;
+    frames();
+    CHECK_FALSE(states[2].look.drawn_at);
+}
+
+TEST_CASE("Head tracking: only the player, their target, its target and the pet's target are looked at") {
+    game::WorldState w;
+    w.player_id = 1;
+    w.target_id = 2;
+    HeadLookTargets t;
+    t.target_of_target = 3;
+    t.pet = 4;
+    t.pet_target = 5;
+    for (const std::uint32_t id : {1u, 2u, 3u, 5u}) CHECK(head_look_watched(id, w, t));
+    CHECK_FALSE(head_look_watched(4, w, t));
+    CHECK_FALSE(head_look_watched(6, w, t));
+    CHECK_FALSE(head_look_watched(0, game::WorldState{}, HeadLookTargets{}));
 }
 
 TEST_CASE("Head tracking: the sight line is cast again for someone new at once, else every kSightEvery") {
@@ -968,36 +1153,23 @@ TEST_CASE("Head tracking: a spawn with nobody to look at does nothing, its model
     CHECK(state.look.model == nullptr);
 }
 
-TEST_CASE("Head tracking: a model's rig is shared by its spawns, and made again when its clips change") {
-    auto model = luclin_model();
+TEST_CASE("Head tracking: a model's rig is shared by its spawns, and another model has its own") {
+    const auto model = luclin_model();
     HeadLookState a, b;
     REQUIRE(prepare_head_look(a, model));
     REQUIRE(prepare_head_look(b, model));
     CHECK(a.rig == b.rig);
     CHECK(a.rig->turned == std::vector<std::uint32_t>{3, 5}); // the head and the nose
-    check_near(a.head_rest, {0, 0, 3.5f});
-
-    // A pack reload changes the clip it stands in, in place (assets::merge_pack_reload): measured again, the turn kept.
+    // Prepared again for the same model, the turn is kept.
     a.yaw = 0.5f;
-    auto fresh = model;
-    fresh.clips["P01"].from_pack = true;
-    assets::BonePose raised;
-    raised.translation = {0, 0, 4};
-    fresh.clips["P01"].tracks[1] = {raised}; // (a track's [] gives a copy of the key)
-    assets::merge_pack_reload(model, std::move(fresh));
     REQUIRE(prepare_head_look(a, model));
-    check_near(a.head_rest, {0, 0, 5.5f});
     CHECK(a.yaw == 0.5f);
-    CHECK(a.rig != b.rig);
-    REQUIRE(prepare_head_look(b, model));
-    CHECK(a.rig == b.rig);
 
     // Another model, with the same bones: a rig of its own, from ahead.
     const auto other = luclin_model();
     REQUIRE(prepare_head_look(a, other));
     CHECK(a.rig != b.rig);
     CHECK(a.yaw == 0.0f);
-    check_near(a.head_rest, {0, 0, 3.5f});
 
     // A turn with the rig poses as one that finds the bones itself.
     a.yaw = 40.0f * kDeg;
