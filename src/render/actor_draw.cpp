@@ -105,6 +105,11 @@ bool actor_bone_world(const ActorDraw& a, int bone, glm::mat4& world) {
     return true;
 }
 
+glm::vec3 actor_head_place(const ActorDraw& a, std::int32_t head, const glm::vec3& head_at) {
+    const glm::mat4 bone = pose_actor_bone(*a.model, actor_pose_input(a), static_cast<std::size_t>(head));
+    return glm::vec3(actor_draw_matrix(a) * bone * glm::vec4(head_at, 1.0f));
+}
+
 bool actor_seat_rider(const ActorDraw& mount, ActorDraw& rider, const game::HeightTables* tables) {
     if (!mount.model || !rider.model) return false;
     int bone = mount.model->mount_point_bone(rider.model->code);

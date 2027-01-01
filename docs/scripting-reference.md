@@ -110,10 +110,10 @@ manifest's `caps` (docs/addons.md).
 | `Spell` | id or exact name | `spell` | a spell from the spell file |
 | `Cursor` | | `item` | the item on the cursor |
 | `InvSlot` | MQ's slot number or name | `invslot` | a slot: 0..33 the player's (`pack1`..`pack10`, `cursor` and the worn slots' names), 262.. the slots in the packs (ten a pack), 2000.. the bank (`bank1`..), 2032.. the slots in its bags, 2500.. the shared bank (`sharedbank1`..), 2532.. the slots in its bags; an unknown name is 0 |
-| `FindItem` | name, `=exact name`, or item id | `item` | the first carried item whose name contains the text, or with that id (worn, general slots, bags, cursor) |
-| `FindItemCount` | name, `=exact name`, or item id | int | how many such items are carried, stacks counted |
-| `FindItemBank` | name, `=exact name`, or item id | `item` | the first such item in the bank, then the shared bank, bags included (known with no banker open) |
-| `FindItemBankCount` | name, `=exact name`, or item id | int | how many such items are banked there, stacks counted |
+| `FindItem` | name, `=exact name`, or item id | `item` | the first carried item whose name contains the text, or with that id: the cursor first, then worn and general slots, with bags' contents and the augments in any of them |
+| `FindItemCount` | name, `=exact name`, or item id | int | how many such items are carried, augments in other items included, stacks counted |
+| `FindItemBank` | name, `=exact name`, or item id | `item` | the first such item in the bank, then the shared bank, with bags' contents and augments (known with no banker open) |
+| `FindItemBankCount` | name, `=exact name`, or item id | int | how many such items are banked there, augments in other items included, stacks counted |
 | `AltAbility` | name, or ability (group) id | `altability` | any AA the AA table holds, owned or not (`Me.AltAbility`: only the player's). By name, the player's own rank when they have one, else its first rank; by id, its first rank |
 | `Window` | window name | `window` | a window, to ask whether it is open |
 | `Plugin` | plugin name | `plugin` | a compiled plugin, to ask whether it is loaded |
@@ -282,7 +282,7 @@ character's name.
 | `GroupSize` | int | the player included |
 | `XTarget[n]` | `xtarget` | the spawn in extended target slot n; with no index, how many slots hold a spawn |
 | `XTargetSlots` | int | the extended target list's slots |
-| `ItemReady[name\|id]` | bool | a carried item (by id, `=exact name` or part of it) has a click effect that is ready |
+| `ItemReady[name\|id]` | bool | the carried item `FindItem` finds (by id, `=exact name` or part of it; an augment too) has a click effect that is ready |
 | `Inventory[slot]` | `item` | the item in a slot, by [name or number](#inventory-slots) |
 | `Bank[n]` | `item` | the item in bank slot n (1-based) within the slots the account has; 25 and 26 the shared bank's. The bank need not be open |
 | `SharedBank[n]` | `item` | the item in shared bank slot n (1 or 2) |
@@ -1015,7 +1015,7 @@ there are no entries. Missing the required permission still raises an error.
 | `spawn(id)` | `{id, incarnation, name, level, class, race, owner, guild, npc, corpse, x, y, z, heading, hp_percent, rider, mercenary, gm, body_type}`, or nil. Compare both `id` and `incarnation` to detect ID reuse. x, y, z are the zone's coordinates and `heading` is 0..512 |
 | `spawns()` | every spawn in the zone as such tables, in an array sorted by id |
 | `spell(id)` | `{id, name, class_level (16 entries, 255 cannot use), timer_id, cast_time, recovery_time, recast_time (ms), mana, target_type, skill, is_skill, gem_icon, range, ae_range, push_back, duration_formula, duration_cap (ticks), spell_type, resist, resist_adj, spell_icon, category, subcategory, cast_on_you, cast_on_other, wear_off, effects}`. `effects` has 12 1-based `{effect, base, base2, max, formula}` entries; all raw record values |
-| `item(slot [, sub])` or `item{type, slot, sub, aug}` | `{id, name, type, item_class, classes, races, icon, stack, charges, req_level, bag_slots, click_spell, scroll_spell}`. An item with a click effect adds `click_type, click_level, click_cast_time (ms), click_recast (s), click_recast_type, click_max_charges (-1 unlimited), click_ready_in (s, 0 ready)`. `sub` is the place in a bag, from 0 |
+| `item(slot [, sub])` or `item{type, slot, sub, aug}` | `{id, name, type, item_class, classes, races, icon, stack, max_stack, charges, weight, magic, size, no_drop, no_rent, lore, attuneable, tradeskills, value, tribute, equip_slots, aug_type, aug_slots (6 {type, type_name, visible}), ac, hp, mana, endurance, str..cha, sv_*, heroic_*, attack, damage, delay, range, haste, avoidance, accuracy, stun_resist, strike_through, dot_shield, damage_shield, ds_mitigation, spell_shield, shielding, combat_effects, clairvoyance, heal_amt, spell_dmg, regen, mana_regen, end_regen, purity, req_level, rec_level, bag_slots, click_spell, click_spell_name, scroll_spell, proc_spell, proc_spell_name, focus_spell, focus_spell_name, worn_spell, worn_spell_name}`. An item with a click effect adds `click_type, click_level, click_cast_time (ms), click_recast (s), click_recast_type, click_max_charges (-1 unlimited), click_ready_in (s, 0 ready)`. `sub` is the place in a bag, from 0; `aug >= 0` returns the augment inserted in that socket (0-based) or nil when empty |
 | `buff(i)` | `{spell_id, tics, level, caster_id}` for buff slot i (1-based), or nil when the slot is empty; `tics` is as the server last sent it, negative for a permanent buff; `caster_id` 0 means the caster is not known |
 | `xtarget(i)` | `{type, status, spawn_id, name}` for extended target slot i (1-based) |
 | `raid()` | the raid roster as columnar tables: `active, locked, loot_type, count, leader, target, spawn_id[], name[], group[], flags[], level[], class[], pct_hp[], pct_mana[], pct_endurance[], pet_spawn_id[], pet_pct_hp[], x[], y[], z[], distance[]` (1-based; `leader`/`target` 0 for none; `-1` an unknown percentage). `flags` are the `HS_BULK_RAID_*` bits, also `hailstone.RAID_LEADER`, `RAID_GROUP_LEADER`, `RAID_MAIN_ASSIST`, `RAID_MARKER`, `RAID_WAYPOINTER`, `RAID_LOOTER`, `RAID_PRESENT` and `RAID_ME` |
@@ -1469,6 +1469,8 @@ plus `cooldown` (0..1 of the recast left) on the slot readers while a recast run
 | Option | (name) → int\|nil | Client option value (ui/<pack>/options.lua). `fast_camp_blocked` (read only) is 1 while the server's rules (`[camping] client_fast_camp = off`) or an add-on's `block_fast_camp` turn Fast Camp off; `fast_camp` then reads 0 and SetOption leaves the saved choice alone. Likewise `<option>_blocked` for the QoL tab's options (`qol_npc_level`, `qol_npc_class`, `show_extended_spell_data`, `qol_buff_slot_details`, `qol_map_npcs`, `qol_map_target_line`, `qol_map_click_target`, `qol_map_shift_nav`) is 1 while the server's `[qol]` turns that feature off. `qol_colors` (read only) is a fingerprint of the eight Spell Slot Details colours that changes when any of them does, for a window keeping coloured spell text | — |
 | SetOption | (name, int) → — | Change, apply and save a client option | commands |
 | OptionChoices | (name) → {string} | Choices the client lists for an option (e.g. "resolution") | — |
+| SaveLightTweak | (name) → ok, reason | Keeps the light sliders as they are as a light tweak of the player's own (docs/ui-api.md "Light tweaks") | commands |
+| RemoveLightTweak | (name) → ok | Removes one of the player's light tweaks; the sliders stay | commands |
 | PlaySoundTest | (name) → bool | Plays one of the Individual Sounds options (`own_footsteps`, `pet_footsteps`, `other_footsteps`, `open_bag`, `open_bank`, `money`, `thunder`, `equip`, `creature_ambient`, `aa_gain`, `level_up`, `beep`: the chosen Beep sound) once at its volume; false for another name | — |
 | UiIni | (section, key) → string\|nil | Character UI ini value (over defaults.ini) | — |
 | SetUiIni | (section, key, value) → — | Write a UI ini value (saved with the window places, and on a quit or camp) | commands |
@@ -2042,7 +2044,7 @@ or -1 and say so in the chat window. Only call these on the client's thread, fro
 | `write_chat_color(text, color)` | | a chat line in one of the game's chat colours |
 | `do_command(line)` | per command | |
 | `add_command`, `remove_command` | `commands` | |
-| `command_exists(name)` | | whether a typed `/name` would run a command, in the order the line would: `HAILSTONE_COMMAND_ADDED` (1) when a plugin, a script or the client added it, else `HAILSTONE_COMMAND_GAME` (2) for the game's own (any prefix of its names; GM commands only for a GM), else 0. The `/` is optional; a name with a space is 0. Added later in ABI 3: test `HAILSTONE_HOST_HAS(host, command_exists)` |
+| `command_exists(name)` | | whether a typed `/name` would run a command, in the order the line would: `HAILSTONE_COMMAND_ADDED` (1) when a plugin, a script or the client added it, else `HAILSTONE_COMMAND_GAME` (2) for the game's own (any prefix of its names; GM commands only for a GM), else 1 for the start of an added command's name, else 0. The `/` is optional; a name with a space is 0. Added later in ABI 3: test `HAILSTONE_HOST_HAS(host, command_exists)` |
 | `parse(text, out, size)` | `read` | |
 | `add_tlo`, `remove_tlo` | | |
 | `send_packet(stream, opcode, data, size)` | `packets` | to the server, through the other plugins' outgoing hooks |
@@ -2147,7 +2149,7 @@ the original client's functions that a hook stands in for.
 | `const char* list_level(const HailstoneItem*)` | the merchant and bazaar lists' Lvl column |
 | `int reuse_focus_dropped(uint32_t spell)` | [CharacterZoneClient::GetFocusReuseMod]: nonzero = no reuse focus |
 | `int before_use_skill(uint32_t skill, int* allowed)` | before [CharacterZoneClient::UseSkill] |
-| `const char* command_line(const char* line)` | a typed or scripted line after `${...}` parsing: a replacement line, or NULL to keep it |
+| `const char* command_line(const char* line)` | a typed or scripted line after `${...}` parsing, an added command's short form written whole: a replacement line (an added command by its whole name), or NULL to keep it |
 | `int map_spawn(const HailstoneSpawn*, HailstoneMapSpawn* out)` | the game's maps show only the group by themselves: nonzero shows this spawn as `*out` says |
 
 Hooks added later in ABI 3 are described in docs/plugins.md: `map_policy`, `map_visible`, `merchant_right_click`,

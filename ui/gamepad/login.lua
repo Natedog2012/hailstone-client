@@ -1201,8 +1201,9 @@ end
 -- How the set's windows are spaced as they start, as a few choices (the mouse's screen sets each number).
 local SPACING = {
   { "ready", 2, 3, "Wait until ready, 2 at once" }, { "ready", 4, 3, "Wait until ready, 4 at once" },
-  { "ready", 8, 2, "Wait until ready, 8 at once" }, { "delay", nil, 3, "Every 3 seconds" },
-  { "delay", nil, 10, "Every 10 seconds" }, { "delay", nil, 30, "Every 30 seconds" },
+  { "ready", 6, 1, "Wait until ready, 6 at once" }, { "ready", 8, 2, "Wait until ready, 8 at once" },
+  { "delay", nil, 3, "Every 3 seconds" }, { "delay", nil, 10, "Every 10 seconds" },
+  { "delay", nil, 30, "Every 30 seconds" },
 }
 
 local function spacingText(set)

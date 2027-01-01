@@ -40,8 +40,8 @@ struct BoxSet {
     std::string name;
     std::vector<BoxEntry> entries;
     BoxPacing pacing = BoxPacing::Ready;
-    int delay = 3;       // seconds: between windows (Delay), the least between two starts (Ready)
-    int max_loading = 4; // Ready: how many windows may be logging in or loading at once
+    int delay = 1;       // seconds: between windows (Delay), the least between two starts (Ready)
+    int max_loading = 6; // Ready: how many windows may be logging in or loading at once
     // This window: false plays the first entry that is on (as the box set always did); true stays at the login
     // screen as the launcher and starts every entry in a window of its own.
     bool launcher = false;

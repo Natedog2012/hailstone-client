@@ -16,7 +16,7 @@ local function rig(pack)
   zoneEntry=1,playerX=5,playerY=8,
   policy={custom_spawns=true,stock_npcs=false,npc_find=false,name="Map provider",revision="provider:1",context="context:1",source="source:1"},
   autoZ=true,pathShown=false,geometry={},focus=nil,popup=nil,popupDepth=0,io={fps=60,mouseDX=0,mouseDY=0,wheel=0,alt=false},
-  mapPacks={"Default"},mapPack=0,combos={},itemRight={}}
+  mapPacks={"Default"},mapPack=0,combos={},itemRight={},hiddenLayers={}}
  local function draw()check(s.depth>0,"Draw outside a presenter or popup")end
  local function mapAction(name,...)s.mapActions[#s.mapActions+1]={name,...};return true end
  local function isDisabled()for _,value in ipairs(s.disabled)do if value then return true end end;return false end
@@ -73,13 +73,14 @@ local function rig(pack)
    if screen=="MapViewWnd" then
     if id=="MVW_ToolbarButton" then return not s.denied end
     if id:find("ActiveButton") then return true,id==(s.layer or "MVW_Layer1ActiveButton") end
-    return true,not s.hidden
+    return true,not s.hidden and not s.hiddenLayers[id]
    end
    equal(screen,"ZoneGuideWnd");equal(id,"ZGW_DataAvailable");return false
   end,
   ClickChild=function(screen,id)
    if id=="MVW_ToolbarButton" then s.toolbarShown=true end
-   if id:find("ActiveButton") then s.layer=id end
+   if id:find("ActiveButton") then s.layer=id
+   elseif id:find("^MVW_Layer") then s.hiddenLayers[id]=not s.hiddenLayers[id] end
    return mapAction("ClickChild",screen,id)
   end,
   ComboInfo=function(screen,id)checkPackCombo(screen,id);return s.mapPacks,s.mapPack end,
@@ -587,6 +588,29 @@ for _,pack in ipairs({"modern","gamepad"})do
  s.vanilla=false;s.own=false;s.shownZone="remote";s.draw();check(not s.button(button))
  s.own=true;s.shownZone=s.zone;s.present=false;s.mapPacks={}
  s.draw({},button);equal(#s.mapActions,2);equal(s.mapActions[2][2],false)
+ s.restore()
+end
+
+-- Modern's Layers dropdown stays open between ticks and presses the original's layer buttons.
+do
+ local s=rig("modern")
+ local function shows(id)return not s.hiddenLayers[id]end
+ s.draw();check(s.button("##layers"));check(not s.button("Base##showlayer"),"Closed until asked for")
+ s.draw({},"##layers");equal(#s.popupButtons,7,"Four layers to show, three to edit on")
+ equal(#s.mapActions,0,"Opening the dropdown changes nothing")
+ s.draw({},"2##showlayer");equal(#s.mapActions,1)
+ equal(s.mapActions[1][1],"ClickChild");equal(s.mapActions[1][2],"MapViewWnd");equal(s.mapActions[1][3],"MVW_Layer2Button")
+ s.draw({},"Base##showlayer");equal(s.mapActions[2][3],"MVW_Layer0Button","The dropdown stayed open")
+ check(not shows("MVW_Layer0Button")and not shows("MVW_Layer2Button")and shows("MVW_Layer1Button"))
+ s.draw({},"2##showlayer");check(shows("MVW_Layer2Button"),"A second tick shows it again");equal(#s.mapActions,3)
+ s.draw({},"##editlayer3");equal(s.layer,"MVW_Layer3ActiveButton");equal(#s.mapActions,4,"A shown layer is only made active")
+ s.draw({},"##editlayer3");equal(#s.mapActions,4,"The active layer needs no click")
+ s.draw({},"1##showlayer");s.draw({},"##editlayer1")
+ equal(s.layer,"MVW_Layer1ActiveButton");check(shows("MVW_Layer1Button"),"Editing on a hidden layer shows it")
+ s.popup=nil
+ s.vanilla=true;s.mapPacks={};s.draw();check(s.button("##layers"),"Layers are the original's: vanilla mode keeps them")
+ s.vanilla=false;s.own=false;s.shownZone="remote";s.draw();check(s.button("##layers"),"Another zone's map has layers too")
+ s.draw({},"##vworld");s.draw();check(not s.button("##layers"),"The World atlas has no layers")
  s.restore()
 end
 

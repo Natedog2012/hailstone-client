@@ -218,6 +218,7 @@ hailstone/
                              copies kept cache/horizon/, cache/atlas/ and cache/proxies/ here; nothing reads them
                              now, and they are not removed (delete them by hand, or the whole cache/)
     assets/v1/pfs/           the shared asset cache, when on ("Shared archive memory" below)
+    box_colmesh/             each zone's collision, shared by the headless boxes (the same section)
 ```
 
 The paths come from `src/platform/paths.h`:
@@ -331,7 +332,14 @@ What it shares:
   mapped. The game folder's archives are always mapped read-only, so the page cache shares them without it.
 - Inflated character WLDs, whose animation keys are read from the mapping when sampled.
 
-Model geometry, collision, other inflated members, textures and game state stay per client.
+Model geometry, other inflated members, textures and game state stay per client, and so does a windowed client's
+collision.
+
+**Headless boxes** do not use this cache or its settings. They share each zone's collision in one of their own,
+`data_dir()/cache/box_colmesh` (`BoxBody::load`), which is always on. The first box in a zone writes its collision there
+and the others map it. It may take 1 GiB, and the zones used longest ago go first. If it cannot be used, a box keeps a
+private copy. **Clear Cache at Next Start** leaves it alone; delete the folder while no box runs, and the boxes build it
+again.
 
 Cache files are named by their content's SHA-256, written once (0400 on POSIX) and never changed. A client checks a
 file it did not write once before trusting it, asks for a character WLD it decodes again by its key, without inflating
@@ -399,6 +407,7 @@ Some keys stay in `hailstone.ini` whoever plays (`Config::is_shared_key`):
   name so two clients adding different presets can share the file. The reader also accepts numbered
   presets in slots 5 through 12. Each client saves only the speech settings it changed.
   Incoming messages and the repeat history are never saved by the speech reader.
+- the light tweaks the player named: `light_tweaks.*`, the name as hex bytes (graphics.md "Light tweaks");
 - what is taken only at start: `display.renderer`, `display.msaa`, `display.upscaler`, `display.ray_light`, `ui.name`, `ui.scale`, `ui.cpp_windows`,
   `ui.dev_windows`, `ui.perf_*`, `game.fixed_step`, `audio.enabled`, `audio.soundfont`, `audio.mix_ahead`,
   `nav.threads`, `nav.prebuild`.
@@ -533,7 +542,7 @@ modifier or leave the state to return to the latest manually selected page. A Sh
 key press only when that chord (Shift+1, say) is itself bound to the slot. Reducing the visible button count
 preserves the actions and keys of every slot.
 
-**Options → Interface → Idle fading** sets the character's managed HUD defaults (`hud.idleFade.*`).
+**Options → Interface → HUD & Windows → HUD & Windows - Idle Fading** sets the character's managed HUD defaults (`hud.idleFade.*`).
 The Network Bar and minimap keep their overrides in `hud.idleFade.NetworkBarWindow` and
 `hud.idleFade.Minimap`. Like chat, each stores custom values by frame, such as `hud.fadeOpacity.Minimap`.
 Each chat window saves **Ignore background tabs** separately (`hud.fadeVisibleOnly.Chat1` for the first
@@ -956,7 +965,7 @@ out of the list.
 
 A server keeps any number of box sets in `servers/<profile>/boxsets.ini` (`core/box_sets.h`): `[Boxsets] last=` the
 set the screen shows, and a `[Set:<name>]` section per set with `pacing` (`ready` or `delay`), `delay` (seconds, at most
-600), `max_loading` (1 to 64), `launcher`, `background_fps` (0 the window's own setting, -1 paused) and
+600; 1 in a new set), `max_loading` (1 to 64; 6 in a new set), `launcher`, `background_fps` (0 the window's own setting, -1 paused) and
 `relaunch`, then `entryN=account|world|character|tag|flags` in order (`flags` holds `off`, `min` and `box`, the last
 starting the entry as a headless box, `hailstone_box`, instead of a window). A set has at
 most 512 entries. No password is ever in the file or in an export: each account's password stays in the system
